@@ -60,6 +60,7 @@ import type { CachePurger } from '@commerce/events';
 import type { WarehousesModuleOptions } from './warehouses/ports.js';
 import { InventoryModule } from './inventory/inventory.module.js';
 import { F19BackInStockSender } from './inventory/back-in-stock.js';
+import { F19GiftCardMailer } from './discounts/gift-card-mailer.js';
 import { resolveInventoryDependencies, type InventoryModuleOptions } from './inventory/ports.js';
 import { EngineStockAvailability } from './inventory/storefront-availability.js';
 import { DiscountPriceGuard } from './discounts/catalogue-cache.js';
@@ -406,7 +407,11 @@ export class AppModule implements OnApplicationShutdown {
                 ...inventory,
               }),
               CollectionsModule.forRoot(collections),
-              DiscountsModule.forRoot(discounts),
+              DiscountsModule.forRoot({
+                // F13.13: gift card codes are emailed in-process through F19.
+                giftCardMailer: new F19GiftCardMailer(resolveAutomationDependencies(automations)),
+                ...discounts,
+              }),
               PriceListsModule.forRoot(priceLists),
               OrdersModule.forRoot({
                 ...orderDeps,

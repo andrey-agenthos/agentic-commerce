@@ -3,14 +3,18 @@ import { asc, db, eq, isNull, runCrossEnv, runInScope, schema, sql } from '@comm
 import { jobContext } from '../checkout/auto-complete.js';
 import type { OperationContext, OperationHandlers } from '../gateway/handlers.js';
 import { invoke } from '../gateway/invoke.js';
+import { openAmountOf } from './gift-card-line.js';
 import type { giftCardHandlers } from './gift-card.handlers.js';
 import { loadSettings } from './settings.js';
 
 // F13.13 §8.11.5 purchase issuance: the worker queues paid orders and new fulfillments in
 // `gift_card_order_work`; this job reads each order through `order.get` and issues one card per
 // gift-card unit not issued yet (idempotent per order line and unit), at payment or at fulfillment
-// as `gift_card_issue_on` says. Amount: the line's gross unit price; recipient, sender, message and
-// `send_at` from the line's `metadata.gift_card` (§8.11.5 checkout line metadata).
+// as `gift_card_issue_on` says. Amount: the line's gross unit price, for an open amount the
+// `metadata.gift_card.amount` the shopper entered (checked at checkout); recipient, sender,
+// message and `send_at` from the line's `metadata.gift_card` (§8.11.5 checkout line metadata).
+// Physical cards (a gift-card line that requires shipping) are issued `pending` at payment, whatever
+// `gift_card_issue_on` says, and activated as their units are fulfilled (§7.4, §8.11.5).
 
 export const GIFT_CARDS_ISSUE_JOB = 'gift_cards.issue';
 const MAX_ATTEMPTS = 5;
@@ -18,7 +22,8 @@ const BATCH = 100;
 
 type Environment = { id: string; organization_id: string; store_id: string; type: string };
 type WorkRow = schema.GiftCardOrderWorkRow;
-type Issue = ReturnType<typeof giftCardHandlers>['issuePurchased'];
+type Cards = Pick<ReturnType<typeof giftCardHandlers>, 'issuePurchased' | 'activate'>;
+type Kind = 'paid' | 'fulfilled';
 
 type Line = Order['lines'][number];
 type GiftMeta = {
@@ -36,6 +41,9 @@ const text = (value: unknown, max: number) =>
 export const isGiftCardLine = (line: Line) =>
   line.is_gift_card || line.product_type_kind === 'gift_card';
 
+/** A physical gift card is shipped: its line requires shipping (F07 `is_gift_card_physical`). */
+export const isPhysicalCardLine = (line: Line) => line.is_shipping_required;
+
 /** Units of a line that should hold a card at this point (`payment` or `fulfillment`). */
 export function unitsDue(line: Line, issueOn: 'payment' | 'fulfillment'): number {
   const bought = line.quantity - line.quantity_cancelled;
@@ -52,12 +60,13 @@ function cardInput(order: Order, line: Line) {
   const validSend = sendAt !== null && !Number.isNaN(Date.parse(sendAt)) ? sendAt : null;
   return {
     currency: order.currency,
-    initial_balance: line.unit_price.gross,
+    initial_balance: openAmountOf(line.metadata) ?? line.unit_price.gross,
     code: null,
     is_promotional: false,
     source: 'manual' as const,
     require_pin: undefined,
     send_at: validSend,
+    send_now: true,
     note: null,
     external_reference: null,
     issued_to_customer_id: order.customer?.is_guest === false ? order.customer.id : null,
@@ -69,22 +78,31 @@ function cardInput(order: Order, line: Line) {
   };
 }
 
-/** Issues the cards of one order that are due; answers how many were issued. */
+/**
+ * Issues the cards of one order that are due at this point (`kind` of the queued work) and, at a
+ * fulfillment, activates the physical cards of fulfilled units; answers how many cards were issued
+ * or activated.
+ */
 export async function issueOrderCards(
   order: Order,
+  kind: Kind,
   issueOn: 'payment' | 'fulfillment',
-  issue: Issue,
+  cards: Cards,
   context: OperationContext,
 ): Promise<number> {
   const orderId = decodePublicId('ord', order.id);
   const channelId = decodePublicId('chn', order.channel.id);
   if (!orderId || !channelId) return 0;
-  let issued = 0;
+  const wanted: Kind = issueOn === 'payment' ? 'paid' : 'fulfilled';
+  let done = 0;
   for (const line of order.lines.filter(isGiftCardLine)) {
     const lineId = decodePublicId('orl', line.id);
     if (!lineId) continue;
-    const due = unitsDue(line, issueOn);
-    if (due === 0) continue;
+    const physical = isPhysicalCardLine(line);
+    // E-cards at the store's moment; physical cards are all issued (pending) once the order is paid.
+    let due = 0;
+    if (physical) due = unitsDue(line, 'payment');
+    else if (kind === wanted) due = unitsDue(line, issueOn);
     // One issuer per line at a time; the count of its cards is the unit index (key line:unit).
     await db.execute(sql`select pg_advisory_xact_lock(hashtext(${`gift_card_line:${lineId}`}))`);
     const [have] = await db
@@ -93,20 +111,46 @@ export async function issueOrderCards(
       .where(eq(schema.giftCard.source_order_line_id, lineId));
     const variantId = line.variant_id ? (decodePublicId('var', line.variant_id) ?? null) : null;
     for (let unit = have?.n ?? 0; unit < due; unit += 1) {
-      await issue(cardInput(order, line), context, {
+      await cards.issuePurchased(cardInput(order, line), context, {
         orderId,
         orderLineId: lineId,
         variantId,
         channelId,
+        physical,
       });
-      issued += 1;
+      done += 1;
     }
+    if (physical && kind === 'fulfilled')
+      done += await activateFulfilled(line, lineId, cards, context);
   }
-  return issued;
+  return done;
+}
+
+/** §7.4 pending → active: as many physical cards of the line as it has fulfilled units. */
+async function activateFulfilled(
+  line: Line,
+  lineId: string,
+  cards: Cards,
+  context: OperationContext,
+): Promise<number> {
+  const fulfilled = unitsDue(line, 'fulfillment');
+  const rows = await db
+    .select({ id: schema.giftCard.id, status: schema.giftCard.status })
+    .from(schema.giftCard)
+    .where(eq(schema.giftCard.source_order_line_id, lineId))
+    .orderBy(asc(schema.giftCard.created_at), asc(schema.giftCard.id));
+  const released = rows.filter((row) => row.status !== 'pending').length;
+  const pending = rows.filter((row) => row.status === 'pending');
+  let activated = 0;
+  for (const row of pending.slice(0, Math.max(0, fulfilled - released))) {
+    await cards.activate({ id: encodePublicId('gc', row.id), reason: 'order_fulfilled' }, context);
+    activated += 1;
+  }
+  return activated;
 }
 
 /** The `gift_cards.issue` job: every environment with queued orders. */
-export function giftCardPurchaseJob(handlers: OperationHandlers, issue: Issue) {
+export function giftCardPurchaseJob(handlers: OperationHandlers, cards: Cards) {
   async function drain(environment: Environment, now: Date): Promise<number> {
     const settings = await loadSettings(environment.id);
     const rows = await db
@@ -122,16 +166,19 @@ export function giftCardPurchaseJob(handlers: OperationHandlers, issue: Issue) {
     for (const row of rows) {
       try {
         await db.transaction(async () => {
-          const wanted = settings.gift_card_issue_on === 'payment' ? 'paid' : 'fulfilled';
-          if (row.kind === wanted) {
-            const order = await invoke(
-              handlers,
-              orderGet,
-              { id: encodePublicId('ord', row.order_id) },
-              context,
-            );
-            issued += await issueOrderCards(order, settings.gift_card_issue_on, issue, context);
-          }
+          const order = await invoke(
+            handlers,
+            orderGet,
+            { id: encodePublicId('ord', row.order_id) },
+            context,
+          );
+          issued += await issueOrderCards(
+            order,
+            row.kind,
+            settings.gift_card_issue_on,
+            cards,
+            context,
+          );
           await markDone(row, now);
         });
       } catch (error) {

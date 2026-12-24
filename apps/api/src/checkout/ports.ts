@@ -48,6 +48,7 @@ export type UnpurchasableReason =
   | 'not_yet_available'
   | 'no_price'
   | 'not_available_for_purchase'
+  | 'custom_amount_bounds_missing'
   | 'kind_not_supported';
 
 /** One variant as checkout needs it (F07 §5.1–5.6). Ids are raw uuids; amounts numeric(19,4) text. */
@@ -71,6 +72,13 @@ export type CheckoutVariant = {
   /** The channel listing price (entered basis) and compare-at; null when not listed. */
   price: string | null;
   compareAt: string | null;
+  /**
+   * F07 `is_open_amount` (gift card bought at an amount the shopper enters) and the listing's
+   * `open_amount_min`/`open_amount_max`; the line's unit price is its `metadata.gift_card.amount`.
+   */
+  isOpenAmount: boolean;
+  openAmountMin: string | null;
+  openAmountMax: string | null;
   /** `variant_channel_listing.updated_at` (ISO), a price hash input (§8.2). */
   listingUpdatedAt: string | null;
   purchasable: boolean;

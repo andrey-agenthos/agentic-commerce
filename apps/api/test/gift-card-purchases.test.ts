@@ -131,15 +131,36 @@ describe('F13.13 gift card purchase issuance', () => {
       bought_in_channel_id: channel.uuid,
       issued_to_email: 'buyer@example.com',
     });
+    // Without a recipient the code goes to the buyer (§8.11.5, F13.13 part 2).
     const own = cards.find((card) => card.recipient_email === null);
     expect(own).toMatchObject({
       current_balance_amount: '25.0000',
-      delivery_status: 'not_required',
+      delivery_status: 'pending',
+      send_count: 1,
     });
     const issued = (await app.eventsOf('gift_card.issued')).filter((row) =>
       cards.some((card) => (row.data as { id?: string }).id === encodePublicId('gc', card.id)),
     );
     expect(issued).toHaveLength(3);
+  });
+
+  it('issues an open-amount card at the amount the shopper entered (F13 §28)', async () => {
+    // The gross differs from the entered amount only to show which one the card takes.
+    const orderId = await paidOrder([
+      { gross: '92.2500', quantity: 1, gift: { amount: '75.00', recipient_name: 'Ana' } },
+      { gross: '40.0000', quantity: 1, gift: { recipient_name: 'Ivo' } },
+    ]);
+    await queue(orderId, 'paid');
+    expect(await job().tick()).toBe(2);
+    const cards = await cardsOf(orderId);
+    expect(
+      cards
+        .map((card) => [card.recipient_name, card.initial_balance_amount])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    ).toEqual([
+      ['Ana', '75.0000'],
+      ['Ivo', '40.0000'],
+    ]);
   });
 
   it('waits for fulfillment when the store issues on fulfillment', async () => {

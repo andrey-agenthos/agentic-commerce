@@ -18,6 +18,10 @@ export const jobs: ScheduledJob[] = [
   // F13.4 §8.12.2 – §8.12.3: drains the materialization and promotion price queue and refreshes prices past a boundary; processed by the API (`DiscountsModule`).
   { name: 'discounts.refresh', everyMs: 5 * 1000 },
   { name: 'gift_cards.issue', everyMs: 15 * 1000 },
+  // F13.13 §7.5: gift card deliveries due (scheduled send time, or never sent); processed by the API (`DiscountsModule`).
+  { name: 'gift_cards.delivery', everyMs: 15 * 1000 },
+  // F13.13 §7.4, §8.12.1: expires gift cards past their expiry and sends the expiry reminders; processed by the API (`DiscountsModule`).
+  { name: 'gift_cards.expiry', everyMs: 15 * MINUTE_MS },
   // F13.9 §8.9: runs pending voucher code generation and import batches; processed by the API (`DiscountsModule`).
   { name: 'discounts.codes', everyMs: 5 * 1000 },
   // F13.10 §7.3: marks expired voucher and promotion reservations released; processed by the API (`DiscountsModule`).

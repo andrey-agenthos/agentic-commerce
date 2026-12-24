@@ -18,6 +18,7 @@ import {
 } from '../../../shared/ui';
 import { problemOf } from '../components/gift-card-dialogs';
 import { Labeled, Section } from '../components/section';
+import { downloadCsv } from '../lib/download';
 import { giftCardMessages as m } from '../lib/messages';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/gift-cards/bulk');
@@ -27,15 +28,6 @@ const MONEY = /^\d{1,15}(\.\d{1,4})?$/;
 const COUNT = /^\d{1,4}$/;
 
 type Issued = { count: number; fileName: string; content: string };
-
-function download(fileName: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  URL.revokeObjectURL(url);
-}
 
 /** §12.8 bulk issue: count, amount, expiry, status, tags; the codes are downloaded once. */
 export function GiftCardBulkPage() {
@@ -217,7 +209,7 @@ export function GiftCardBulkPage() {
             <Button
               variant="primary"
               onClick={() => {
-                if (issued !== null) download(issued.fileName, issued.content);
+                if (issued !== null) downloadCsv(issued.fileName, issued.content);
               }}
             >
               {t(m.bulkIssue.download)}

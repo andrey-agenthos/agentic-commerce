@@ -2315,6 +2315,7 @@ Validation in non-production builds: `data` validated against `event_type_defini
 | `review_requests` | F14 | `order.fulfillment.delivered` and `order.fulfillment.fulfilled`: schedule a `review_request` row per fulfillment (§8.15, F14.14) | yes (one row per fulfillment) | 60 s |
 | `url_redirect_auto` | F21 | `product.updated`, `collection.updated`, `brand.updated` with a `slug` change: exact 301 from the old path to the entity, reclaim of the new path, chain collapse (F21 §8.4.5, F21.6) | yes (upsert by source path) | 60 s |
 | `gift_card_purchase` | F13 | `order.paid` and `order.fulfillment.created`: queues the order in `gift_card_order_work`; the API job `gift_cards.issue` issues the purchased cards (F13.13 §8.11.5) | yes | 30 s |
+| `gift_card_delivery` | F13 | F19 `message.sent/delivered/bounced/failed/dropped` of the notification `gift_card.delivery`: sets the `delivery_status` of the card whose `delivery_message_id` it is, `delivery_failed` entry on bounce or failure (F13.13 §7.5) | yes (status moves forward only; entry keyed by message and status) | 30 s |
 
 Consumers read from the bus partitioned by `subject_id`; they commit `last_sequence` as a low watermark (all events ≤ watermark processed). Replay resets `last_sequence` to the first event with `occurred_at ≥ from` and sets status `replaying` until caught up.
 

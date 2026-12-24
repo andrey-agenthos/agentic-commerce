@@ -5,6 +5,7 @@ import {
   decodePublicId,
   DEFAULT_GIFT_CARD_MAX_BALANCE,
   discountError,
+  MAX_GIFT_CARD_EXPORT_ROWS,
   encodePublicId,
   resolveList,
   type GiftCard,
@@ -20,10 +21,12 @@ import {
   type giftCardDeactivate,
   type giftCardDelete,
   type giftCardEvents,
+  type giftCardExport,
   type giftCardFindByCode,
   type giftCardGet,
   type giftCardLiabilityReport,
   type giftCardList,
+  type giftCardResend,
   type giftCardResetPin,
   type giftCardRevealCode,
   type giftCardTagList,
@@ -55,6 +58,7 @@ import {
   maskCode,
   MIN_CUSTOM_CODE_LENGTH,
 } from './gift-card-codes.js';
+import { deliveryEmail, requestDelivery } from './gift-card-delivery.js';
 import {
   attemptsBlocked,
   emitBalanceChanged,
@@ -84,6 +88,8 @@ export type PurchaseOrigin = {
   orderLineId: string;
   variantId: string | null;
   channelId: string;
+  /** A physical card (shipped): `pending` until its line is fulfilled, never emailed (§8.11.5). */
+  physical?: boolean;
 };
 type UpdateInput = Parameters<OperationHandler<typeof giftCardUpdate>>[0];
 
@@ -199,6 +205,41 @@ function takeTagFilter(predicate: Predicate | undefined): {
   };
   return { rest: predicate === undefined ? undefined : take(predicate), tags };
 }
+
+/** The `gift_card.list` conditions (filter, tag filter, search) of an environment. */
+function cardWhere(
+  environmentId: string,
+  filter: Predicate | undefined,
+  search: string | undefined,
+) {
+  const like = search ? `%${escapeLike(search)}%` : undefined;
+  const searched = like
+    ? sql`(code_last4 = ${(search ?? '').toUpperCase().slice(-4)} or issued_to_email::text ilike ${like} or recipient_email::text ilike ${like} or external_reference ilike ${like})`
+    : sql`true`;
+  const split = takeTagFilter(filter);
+  const tagCondition =
+    split.tags.length === 0
+      ? sql`true`
+      : sql`id in (select gift_card_id from gift_card_tag where name in (${sql.join(
+          split.tags.map((tag) => sql`${tag}::citext`),
+          sql`, `,
+        )}))`;
+  return sql`environment_id = ${environmentId} and ${predicateToSql(split.rest, FILTER_COLUMNS)} and ${searched} and ${tagCondition}`;
+}
+
+const csvCell = (value: unknown): string => {
+  const text =
+    value === null || value === undefined
+      ? ''
+      : typeof value === 'string'
+        ? value
+        : typeof value === 'number' || typeof value === 'boolean'
+          ? String(value)
+          : JSON.stringify(value);
+  // A leading =, +, - or @ would be a formula in a spreadsheet.
+  const safe = /^[=+\-@]/.test(text) && !/^-?\d/.test(text) ? `'${text}` : text;
+  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+};
 
 // ---------------------------------------------------------------------------------------------
 // Presentation
@@ -392,6 +433,7 @@ const balanceCap = (settings: Settings, currency: string): bigint =>
 // Handlers
 
 export function giftCardHandlers(deps: DiscountDependencies) {
+  const mail = { keys: deps.giftCardKeys, mailer: deps.giftCardMailer };
   async function findCard(
     environmentId: string,
     ref: string,
@@ -509,6 +551,14 @@ export function giftCardHandlers(deps: DiscountDependencies) {
     const requirePin = input.require_pin ?? settings.gift_card_require_pin;
     const pin = requirePin ? generatePin() : null;
     const recipient = input.recipient_email ?? null;
+    const physical = purchase?.physical === true;
+    // §8.11.5: an e-card bought without a recipient goes to the buyer; a physical card is shipped.
+    const target = physical
+      ? null
+      : (recipient ?? (purchase ? (input.issued_to_email ?? null) : null));
+    let delivery: CardInsert['delivery_status'] = 'not_required';
+    if (target !== null && sendAt && sendAt > issuedAt) delivery = 'scheduled';
+    else if (target !== null && (input.send_now || purchase)) delivery = 'pending';
 
     let custom: ReturnType<typeof customCode> = null;
     if (input.code) {
@@ -543,9 +593,9 @@ export function giftCardHandlers(deps: DiscountDependencies) {
       sender_name: input.sender_name ?? null,
       personal_message: input.personal_message ?? null,
       send_at: sendAt,
-      delivery_status:
-        recipient === null ? 'not_required' : sendAt && sendAt > issuedAt ? 'scheduled' : 'pending',
+      delivery_status: delivery,
       activated_at: issuedAt,
+      ...(physical ? { status: 'pending' as const, activated_at: null } : {}),
       ...(bulk?.status === 'deactivated'
         ? { status: 'deactivated' as const, deactivated_at: issuedAt, activated_at: null }
         : {}),
@@ -610,6 +660,11 @@ export function giftCardHandlers(deps: DiscountDependencies) {
     });
     await emit(context, 'gift_card.issued', row.id, await eventData(row));
     await emitBalanceChanged(context, row, issued.event);
+    // §7.5 send now: the code goes out at once; a scheduled send waits for the delivery job.
+    if (row.status === 'active' && row.delivery_status === 'pending') {
+      const sent = await requestDelivery(mail, row, context, { kind: 'send', at: issuedAt });
+      row = sent.card;
+    }
     return { ...(await presentCard(row)), code: display, pin };
   }
 
@@ -853,6 +908,7 @@ export function giftCardHandlers(deps: DiscountDependencies) {
             is_promotional: input.is_promotional,
             source: 'manual',
             require_pin: false,
+            send_now: false,
             ...(input.expires_at === undefined ? {} : { expires_at: input.expires_at }),
             ...(input.tags ? { tags: input.tags } : {}),
             ...(input.usable_channel_ids ? { usable_channel_ids: input.usable_channel_ids } : {}),
@@ -880,6 +936,161 @@ export function giftCardHandlers(deps: DiscountDependencies) {
     issuePurchased: (input: CreateInput, context: OperationContext, purchase: PurchaseOrigin) =>
       create(input, context, undefined, purchase),
     update: update satisfies OperationHandler<typeof giftCardUpdate>,
+
+    resend: (async (input, context) => {
+      const environment = environmentOf(context);
+      const card = await findCard(environment.id, input.id, { lock: true, field: 'id' });
+      const at = now();
+      if (card.status !== 'active' || isExpired(card, at)) {
+        throw new ApiError({
+          code: 'STATE_TRANSITION',
+          details: { from: card.status, operation: 'resend' },
+        });
+      }
+      const email = input.email ?? null;
+      if (email === null && deliveryEmail(card) === null) throw invalid('email', 'no_recipient');
+      let channelId: string | null = null;
+      if (input.channel_id) {
+        channelId = decodePublicId('chn', input.channel_id) ?? null;
+        const [channel] = channelId ? await deps.references.channels([channelId]) : [];
+        if (!channel) throw new ApiError({ code: 'INVALID_REFERENCE', field: 'channel_id' });
+        if (channel.currency !== card.currency) throw invalid('channel_id', 'currency_mismatch');
+      }
+      const { card: sent, outcome } = await requestDelivery(mail, card, context, {
+        kind: card.send_count === 0 ? 'send' : 'resend',
+        at,
+        email,
+        channelId,
+      });
+      await writeAudit(deps.audit, context, {
+        operation: 'gift_card.resend',
+        action: 'execute',
+        resource: { type: 'gift_card', id: card.id, display: maskCode(card.code_last4) },
+        before: auditable(card),
+        after: auditable(sent),
+        context: { email: email ?? deliveryEmail(card) },
+      });
+      if (email !== null && email !== card.recipient_email) {
+        await emit(context, 'gift_card.updated', card.id, await eventData(sent), {
+          recipient_email: [card.recipient_email, sent.recipient_email],
+        });
+      }
+      return { queued: outcome === 'queued', outcome, gift_card: await presentCard(sent) };
+    }) satisfies OperationHandler<typeof giftCardResend>,
+
+    export: (async (input, context) => {
+      const environment = environmentOf(context);
+      if (input.include_codes) {
+        if (!context.principal.permissions.has('gift_cards:reveal_code')) {
+          throw new ApiError({
+            code: 'PERMISSION_DENIED',
+            details: { required: 'gift_cards:reveal_code' },
+          });
+        }
+        if (context.via && 'mcp_session_id' in context.via) {
+          throw new ApiError({
+            code: 'PERMISSION_DENIED',
+            field: 'include_codes',
+            details: { reason: 'secret_reveal_not_allowed_over_mcp' },
+          });
+        }
+      }
+      let where;
+      if (input.ids) {
+        const ids = input.ids.map((ref, index) => {
+          const id = decodePublicId('gc', ref);
+          if (id === undefined) throw invalid(`ids[${String(index)}]`, 'invalid_id');
+          return id;
+        });
+        where = sql`environment_id = ${environment.id} and id in (${inList(ids)})`;
+      } else {
+        const list = resolveList(
+          { first: 1, filter: input.filter, search: input.search },
+          LIST_SPEC,
+        );
+        where = cardWhere(environment.id, list.filter, list.search);
+      }
+      const counted = await db.execute<{ n: number }>(
+        sql`select count(*)::int as n from gift_card where ${where}`,
+      );
+      const total = counted.rows[0]?.n ?? 0;
+      if (total > MAX_GIFT_CARD_EXPORT_ROWS) {
+        throw invalid('filter', 'too_many_rows', { max: MAX_GIFT_CARD_EXPORT_ROWS, count: total });
+      }
+      const query = db
+        .select()
+        .from(schema.giftCard)
+        .where(where)
+        .orderBy(schema.giftCard.created_at, schema.giftCard.id);
+      // Revealing writes a ledger entry per card: lock them like gift_card.reveal_code does.
+      const rows = await (input.include_codes ? query.for('update') : query);
+      const cards = await presentCards(rows);
+      const header = [
+        'id',
+        'code',
+        'currency',
+        'initial_balance',
+        'current_balance',
+        'status',
+        'is_promotional',
+        'expires_at',
+        'source',
+        'source_order_id',
+        'issued_to_email',
+        'recipient_email',
+        'delivery_status',
+        'batch_id',
+        'tags',
+        'last_used_at',
+        'created_at',
+      ];
+      const lines = [header.join(',')];
+      for (const [index, card] of cards.entries()) {
+        const row = rows[index];
+        if (!row) continue;
+        let code = card.masked_code;
+        if (input.include_codes) {
+          code = deps.giftCardKeys.open(environment.id, row.code_ciphertext);
+          await postLedger(row, { type: 'code_revealed', reason: 'export' }, context);
+        }
+        lines.push(
+          [
+            card.id,
+            code,
+            card.currency,
+            card.initial_balance,
+            card.current_balance,
+            card.status,
+            card.is_promotional,
+            card.expires_at,
+            card.source,
+            card.source_order_id,
+            card.issued_to_email,
+            card.recipient_email,
+            card.delivery_status,
+            card.batch_id,
+            card.tags.join(' '),
+            card.last_used_at,
+            card.created_at,
+          ]
+            .map(csvCell)
+            .join(','),
+        );
+      }
+      await writeAudit(deps.audit, context, {
+        operation: 'gift_card.export',
+        action: 'execute',
+        resource: { type: 'gift_card_export', id: environment.id, display: 'gift cards' },
+        context: { row_count: cards.length, include_codes: input.include_codes },
+      });
+      const stamp = now().toISOString().slice(0, 10);
+      return {
+        format: 'csv' as const,
+        file_name: `gift-cards-${stamp}.csv`,
+        row_count: cards.length,
+        content: `${lines.join('\r\n')}\r\n`,
+      };
+    }) satisfies OperationHandler<typeof giftCardExport>,
 
     get: (async (input, context) => {
       const environment = environmentOf(context);
@@ -916,19 +1127,7 @@ export function giftCardHandlers(deps: DiscountDependencies) {
         sort: list.sort,
       };
       const after = list.after ? context.cursors.verify(list.after, cursorQuery) : undefined;
-      const like = list.search ? `%${escapeLike(list.search)}%` : undefined;
-      const search = like
-        ? sql`(code_last4 = ${(list.search ?? '').toUpperCase().slice(-4)} or issued_to_email::text ilike ${like} or recipient_email::text ilike ${like} or external_reference ilike ${like})`
-        : sql`true`;
-      const split = takeTagFilter(list.filter);
-      const tagCondition =
-        split.tags.length === 0
-          ? sql`true`
-          : sql`id in (select gift_card_id from gift_card_tag where name in (${sql.join(
-              split.tags.map((tag) => sql`${tag}::citext`),
-              sql`, `,
-            )}))`;
-      const base = sql`environment_id = ${environment.id} and ${predicateToSql(split.rest, FILTER_COLUMNS)} and ${search} and ${tagCondition}`;
+      const base = cardWhere(environment.id, list.filter, list.search);
       const found = await db.execute<{ id: string }>(sql`
         select id, created_at, current_balance_amount as current_balance, expires_at, last_used_at from gift_card
         where ${base} and ${after ? keysetWhere(list.sort, after, SORT_COLUMNS) : sql`true`}

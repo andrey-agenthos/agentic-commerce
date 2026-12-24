@@ -513,7 +513,7 @@ Modules emit at least these events (payload = resource snapshot per 01 §9). Con
 | `order.refunded` (partial/full) | F18 | W A L N | |
 | `order.return.requested/approved/received/completed` | F18 | W A | |
 | `voucher.code_redeemed` | F13 | W A N | |
-| `gift_card.issued/used/balance_changed/expiring` | F13 | W A | |
+| `gift_card.issued/used/balance_changed/expiring/expired` | F13 | W A | |
 | `promotion.started/ended` | F13 | W A S | scheduler-driven; triggers re-pricing caches |
 | `loyalty.points_earned/redeemed/expired/expiring`, `loyalty.tier_changed`, `referral.qualified/rewarded` | F20 | W A | |
 | `message.sent/delivered/opened/clicked/bounced/complained/unsubscribed` | F19 | W N | |

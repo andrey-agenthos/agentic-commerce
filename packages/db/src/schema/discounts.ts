@@ -932,6 +932,20 @@ export const giftCard = pgTable(
       .default('not_required'),
     last_sent_at: timestamptz('last_sent_at'),
     send_count: integer('send_count').notNull().default(0),
+    /**
+     * F13.13 `gift_card.expiring`: the smallest reminder day already sent for the expiry in
+     * `expiry_reminder_for`; a new expiry starts the reminders again.
+     */
+    expiry_reminder_days: smallint('expiry_reminder_days'),
+    expiry_reminder_for: timestamptz('expiry_reminder_for'),
+    /**
+     * F13.13 delivery through F19: the message of the latest send (its `message.*` events set
+     * `delivery_status`), the attempts of the current send and when the delivery job tries again
+     * (F19 not configured or a transient error).
+     */
+    delivery_message_id: uuid('delivery_message_id'),
+    delivery_attempts: smallint('delivery_attempts').notNull().default(0),
+    delivery_retry_at: timestamptz('delivery_retry_at'),
     batch_id: uuid('batch_id').references(() => discountCodeBatch.id, { onDelete: 'set null' }),
     activated_at: timestamptz('activated_at'),
     deactivated_at: timestamptz('deactivated_at'),
@@ -967,6 +981,9 @@ export const giftCard = pgTable(
       .on(t.environment_id, t.delivery_status, t.send_at)
       .where(sql`${t.delivery_status} = 'scheduled'`),
     index('ix_gift_card_liability').on(t.environment_id, t.currency, t.status),
+    index('ix_gift_card_delivery_message')
+      .on(t.environment_id, t.delivery_message_id)
+      .where(sql`${t.delivery_message_id} IS NOT NULL`),
     uniqueIndex('ux_gift_card_extref')
       .on(t.environment_id, t.external_reference)
       .where(sql`${t.external_reference} IS NOT NULL`),
