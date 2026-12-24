@@ -128,21 +128,22 @@ export async function searchFacetAttributes(ids: readonly string[], locale: stri
 
 /** F22.5 facets: the labels and swatches of attribute values (raw ids) in a locale. */
 export async function searchFacetValueLabels(ids: readonly string[], locale: string) {
-  const out = new Map<string, { label: string; swatch: string | null }>();
+  const out = new Map<string, { label: string; swatch: string | null; slug: string }>();
   if (ids.length === 0) return out;
   const found = await db.execute<{
     id: string;
+    slug: string;
     name: string;
     t_name: string | null;
     plain_text: string | null;
     swatch_hex: string | null;
   }>(sql`
-    select av.id, av.name, t.name as t_name, av.plain_text, av.swatch_hex from attribute_value av
+    select av.id, av.slug, av.name, t.name as t_name, av.plain_text, av.swatch_hex from attribute_value av
     left join attribute_value_translation t
       on t.attribute_value_id = av.id and t.locale = ${locale} and t.status = 'published'
     where av.id = any(${sql.param([...ids])}::uuid[])`);
   for (const row of found.rows) {
-    out.set(row.id, { label: row.t_name ?? row.name, swatch: row.swatch_hex });
+    out.set(row.id, { label: row.t_name ?? row.name, swatch: row.swatch_hex, slug: row.slug });
   }
   return out;
 }

@@ -129,7 +129,7 @@ const jsonPathExists = (node: FilterNode) => {
 function pathSql(path: string): SQL {
   const parts = path.split('.');
   for (const part of parts) {
-    if (!/^[a-z_][a-z0-9_]*$/i.test(part))
+    if (!/^[a-z_][a-z0-9_-]*$/i.test(part))
       throw new SearchEngineError('BAD_REQUEST', `Bad path ${path}`);
   }
   return sql`${`{${parts.join(',')}}`}::text[]`;

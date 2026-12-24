@@ -93,7 +93,14 @@ export interface SearchFacetLabels {
   values(
     ids: readonly string[],
     locale: string,
-  ): Promise<Map<string, { label: string; swatch: string | null }>>;
+  ): Promise<Map<string, { label: string; swatch: string | null; slug: string }>>;
+  /** The raw ids of an attribute's values by slug (current or previous); unknown slugs are left out. */
+  valueIdsBySlug(
+    environmentId: string,
+    attributeSlug: string,
+    slugs: readonly string[],
+    at: Date,
+  ): Promise<string[]>;
 }
 
 export type StorefrontSearchPorts = {
@@ -227,6 +234,52 @@ function decodeCursor(cursor: string, hash: string): number {
     // falls through
   }
   throw new ApiError({ code: 'INVALID', field: 'after' });
+}
+
+/**
+ * F22.6 part 2 (§5.1.0.a): the attribute facets of a category's effective F08 `facet_config`, as
+ * `storefront_category.get` returns it (each with `attribute_slug`), as settings facets.
+ */
+export function categoryAttributeFacets(
+  entries: readonly Record<string, unknown>[],
+  locale: string,
+): Facet[] {
+  const out: Facet[] = [];
+  for (const entry of entries) {
+    const slug = entry['attribute_slug'];
+    const attribute = entry['attribute'];
+    if (
+      entry['type'] !== 'attribute' ||
+      typeof slug !== 'string' ||
+      typeof attribute !== 'string' ||
+      !attribute.startsWith('atr_')
+    ) {
+      continue;
+    }
+    if (out.some((facet) => facet.key === slug)) continue;
+    const display = entry['display'];
+    const range = display === 'range_slider' || display === 'range_buckets';
+    const labels = asRecord(entry['label_override']);
+    const label = labels?.[locale] ?? labels?.[locale.split('-')[0] ?? ''];
+    const maxValues = entry['max_visible_values'];
+    out.push({
+      key: slug,
+      type: range ? 'range' : 'term',
+      source: 'attribute',
+      attribute_id: attribute,
+      label: typeof label === 'string' ? label : null,
+      ...(range
+        ? { buckets: 'auto' as const, display: 'slider' as const }
+        : {
+            multi_select: display !== 'radio',
+            display: display === 'swatch' ? ('swatch' as const) : ('list' as const),
+            ...(typeof maxValues === 'number' && maxValues >= 1 && maxValues <= 200
+              ? { max_values: Math.floor(maxValues) }
+              : {}),
+          }),
+    });
+  }
+  return out;
 }
 
 const and = (nodes: FilterNode[]): FilterNode | undefined =>
@@ -462,7 +515,13 @@ export function storefrontSearchHandlers(
     tokens: QueryToken[];
     identifier: string | null;
     request: Omit<SearchRequest, 'offset' | 'limit'>;
-    facetDefs: { facet: Facet; path: string; label: string | null; display: string | null }[];
+    facetDefs: {
+      facet: Facet;
+      path: string;
+      label: string | null;
+      display: string | null;
+      attributeSlug: string | null;
+    }[];
     selected: Map<string, string[]>;
     activeFilters: { facet: Facet | null; key: string; values: string[] }[];
     rules: LiveRule[];
@@ -494,17 +553,28 @@ export function storefrontSearchHandlers(
     hiddenFacets: readonly string[],
     options: RunOptions,
     contextFilters: FilterNode[] = [],
+    categoryFacets: readonly Facet[] = [],
   ): Promise<Plan> {
     const now = options.at;
     const settings = (await effectiveSearchSettings(channel.id)) as Settings;
     const browse = query.length === 0;
+    // F22.6 part 2: a category's own attribute facets besides the settings' ones.
+    const allFacets: Facet[] = [...settings.facets];
+    for (const facet of categoryFacets) {
+      const taken = allFacets.some(
+        (other) =>
+          other.key === facet.key ||
+          (other.attribute_id !== undefined && other.attribute_id === facet.attribute_id),
+      );
+      if (!taken) allFacets.push(facet);
+    }
 
     // Rules first: their filters, hides, boosts and sort feed the request.
     const rules = await rulesOf(channel, trigger, options);
 
     // Attribute slugs of the facets and selectors.
     const attributeIds = new Set<string>(selectorAttributes(rules.map((rule) => rule.actions)));
-    for (const facet of settings.facets) {
+    for (const facet of allFacets) {
       const raw = facet.attribute_id ? rawOf('atr', facet.attribute_id) : null;
       if (raw) attributeIds.add(raw);
     }
@@ -518,7 +588,7 @@ export function storefrontSearchHandlers(
     // Facet definitions (§8.5): the settings' facets, without those the category hides, the
     // subset the client asked for.
     const asked = facetKeys(input.facets);
-    const facetDefs = settings.facets
+    const facetDefs = allFacets
       .filter((facet) => !hiddenFacets.includes(facet.key))
       .filter((facet) => asked === null || asked.includes(facet.key))
       .flatMap((facet) => {
@@ -533,9 +603,29 @@ export function storefrontSearchHandlers(
             path: path ?? 'published_at',
             label: facet.label ?? info?.name ?? null,
             display: facet.display ?? info?.display ?? null,
+            attributeSlug: info?.slug ?? null,
           },
         ];
       });
+
+    // An attribute term filter takes value slugs as well as ids (F22.6 part 2).
+    const valueIdsOf = async (facet: Facet, value: unknown): Promise<unknown> => {
+      if (facet.source !== 'attribute' || facet.type !== 'term' || !context.environment) {
+        return value;
+      }
+      const slug = facet.attribute_id ? slugs.get(facet.attribute_id) : undefined;
+      const list: unknown[] = Array.isArray(value) ? value : [value];
+      const tokens = list.filter(
+        (entry): entry is string => typeof entry === 'string' && !entry.startsWith('atv_'),
+      );
+      if (!slug || tokens.length === 0 || tokens.length > 100) return value;
+      const ids = await ports.labels.valueIdsBySlug(context.environment.id, slug, tokens, now);
+      return [
+        ...list.filter((entry) => typeof entry !== 'string' || !tokens.includes(entry)),
+        ...ids.map((id) => encodePublicId('atv', id)),
+        ...(ids.length === 0 ? tokens : []),
+      ];
+    };
 
     // Shopper filters, then the rules' facet filters.
     const filters = objectInput(input.filters, 'filters');
@@ -544,7 +634,6 @@ export function storefrontSearchHandlers(
     const selected = new Map<string, string[]>();
     const activeFilters: Plan['activeFilters'] = [];
     let variantFilters = false;
-    const allFacets = settings.facets;
     const applyFacet = (facet: Facet, value: unknown) => {
       const path = facetPath(facet, slugs) ?? 'published_at';
       const { node, values } = facetFilter(facet, path, value, channel, now, settings);
@@ -580,7 +669,7 @@ export function storefrontSearchHandlers(
       }
       const facet = allFacets.find((candidate) => candidate.key === key);
       if (!facet) throw invalidFilter(key);
-      applyFacet(facet, value);
+      applyFacet(facet, await valueIdsOf(facet, value));
     }
     for (const rule of rules) {
       for (const filter of rule.actions.filters ?? []) {
@@ -629,6 +718,10 @@ export function storefrontSearchHandlers(
         break;
       case 'name_desc':
         sortClauses.push({ path: 'name', direction: 'desc' });
+        break;
+      case 'discount':
+        sortClauses.push({ path: 'discount_percent', direction: 'desc' });
+        sortClauses.push({ path: 'published_at', direction: 'desc' });
         break;
       case 'relevance':
       case 'featured':
@@ -1077,7 +1170,7 @@ export function storefrontSearchHandlers(
     const labelOf = (
       source: string,
       value: FilterValue,
-    ): { label: string; swatch: string | null } => {
+    ): { label: string; swatch: string | null; slug: string | null } => {
       const text = String(value);
       const lookups: Record<string, [string, Map<string, string>]> = {
         brand: ['brd', brands],
@@ -1087,15 +1180,19 @@ export function storefrontSearchHandlers(
       };
       const lookup = lookups[source];
       if (lookup)
-        return { label: lookup[1].get(rawOf(lookup[0], text) ?? '') ?? text, swatch: null };
+        return {
+          label: lookup[1].get(rawOf(lookup[0], text) ?? '') ?? text,
+          swatch: null,
+          slug: null,
+        };
       if (source === 'attribute') {
         const found = values.get(rawOf('atv', text) ?? '');
-        return found ?? { label: text, swatch: null };
+        return found ?? { label: text, swatch: null, slug: null };
       }
-      return { label: text, swatch: null };
+      return { label: text, swatch: null, slug: null };
     };
     const out: Facets = [];
-    for (const { facet, label, display } of plan.facetDefs) {
+    for (const { facet, label, display, attributeSlug } of plan.facetDefs) {
       const result = results.find((entry) => entry.key === facet.key);
       const chosen = plan.selected.get(facet.key) ?? [];
       const common = {
@@ -1103,6 +1200,7 @@ export function storefrontSearchHandlers(
         label,
         display,
         multi_select: facet.multi_select === true,
+        attribute_slug: facet.source === 'attribute' ? attributeSlug : null,
         approximate: false,
       };
       if (facet.type === 'term' && result?.type === 'terms') {
@@ -1110,9 +1208,10 @@ export function storefrontSearchHandlers(
           ...common,
           type: 'term',
           values: result.values.map((value) => {
-            const { label: text, swatch } = labelOf(facet.source, value.value);
+            const { label: text, swatch, slug } = labelOf(facet.source, value.value);
             return {
               value: String(value.value),
+              slug,
               label: text,
               count: value.count,
               selected: chosen.includes(String(value.value)),
@@ -1599,6 +1698,7 @@ export function storefrontSearchHandlers(
     const base = baseFilters(now);
     const contextFilters: FilterNode[] = [];
     let hidden: string[] = [];
+    let categoryFacets: Facet[] = [];
     if (input.category !== undefined) {
       const category = await invoke(
         handlers,
@@ -1628,6 +1728,7 @@ export function storefrontSearchHandlers(
         },
       });
       hidden = category.facets.hidden;
+      categoryFacets = categoryAttributeFacets(category.facets.facets, channel.locale);
     } else if (input.collection !== undefined) {
       const collection = await invoke(
         handlers,
@@ -1675,6 +1776,7 @@ export function storefrontSearchHandlers(
       hidden,
       options,
       contextFilters,
+      categoryFacets,
     );
     try {
       const body = await respond(planned, true, started);

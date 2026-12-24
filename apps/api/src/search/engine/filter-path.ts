@@ -5,7 +5,8 @@ import type { FilterNode, FilterValue } from './contract.js';
 // `nested` keeps its children on one element of the array, which is what BR-F22-010 needs for
 // variants. Values travel as path variables, never as text in the path.
 
-const SEGMENT = /^[a-z_][a-z0-9_]*$/i;
+// Attribute slugs carry hyphens (`attributes.screen-size.ids`); every segment is quoted.
+const SEGMENT = /^[a-z_][a-z0-9_-]*$/i;
 
 export class FilterPathError extends Error {}
 
