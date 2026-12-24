@@ -50,7 +50,12 @@ export const REVIEW_SORT_VALUES = [
 ] as const;
 
 /** Admin `review.list` sorts besides creation time (§9.4). */
-export const REVIEW_ADMIN_SORT_VALUES = ['rating_desc', 'rating_asc', 'helpful', 'reports'] as const;
+export const REVIEW_ADMIN_SORT_VALUES = [
+  'rating_desc',
+  'rating_asc',
+  'helpful',
+  'reports',
+] as const;
 
 const Rating = z.number().int().min(1).max(5);
 
@@ -613,7 +618,8 @@ export const reviewReportsList = registry.define({
   surface: 'admin',
   kind: 'list',
   title: 'List review reports',
-  summary: 'Reports on reviews, filtered by status, reason or review, each with the review in short.',
+  summary:
+    'Reports on reviews, filtered by status, reason or review, each with the review in short.',
   input: listInput({
     status: z.enum(['open', 'dismissed', 'upheld']).optional(),
     reason: QueryList(z.enum(REVIEW_REPORT_REASON_VALUES), 6).optional(),

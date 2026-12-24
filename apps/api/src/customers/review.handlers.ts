@@ -213,7 +213,9 @@ function presentAdmin(row: ReviewRow, extras: Extras): Review {
           id: encodePublicId('prd', row.product_id),
           name: product.name,
           slug: product.slug,
-          thumbnail: product.thumbnailAssetId ? encodePublicId('ast', product.thumbnailAssetId) : null,
+          thumbnail: product.thumbnailAssetId
+            ? encodePublicId('ast', product.thumbnailAssetId)
+            : null,
         }
       : null,
     variant: row.variant_id
@@ -732,7 +734,9 @@ export function reviewHandlers(deps: CustomerDependencies) {
     const reviews = await db
       .select()
       .from(schema.productReview)
-      .where(and(inArray(schema.productReview.id, ids), sql`${schema.productReview.deleted_at} is null`));
+      .where(
+        and(inArray(schema.productReview.id, ids), sql`${schema.productReview.deleted_at} is null`),
+      );
     const first = reviews[0];
     if (first === undefined) return out;
     const displays = await catalog.displays(

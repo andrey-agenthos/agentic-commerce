@@ -601,16 +601,16 @@ describe('F14.12 reviews', () => {
       await get(`/review?${both}&sort=rating_asc&first=1`),
     );
     const second = ok<{ items: Detailed[] }>(
-      await get(
-        `/review?${both}&sort=rating_asc&first=1&after=${next.page_info.end_cursor ?? ''}`,
-      ),
+      await get(`/review?${both}&sort=rating_asc&first=1&after=${next.page_info.end_cursor ?? ''}`),
     );
     expect(second.items.map((item) => item.rating)).toEqual([5]);
     const highest = ok<{ items: Detailed[] }>(await get(`/review?${both}&sort=rating_desc`));
     expect(highest.items.map((item) => item.rating)).toEqual([5, 2]);
 
     const reporter = await shopper('Edin', 'Kurt');
-    ok(await sf(`/reviews/${five.review.id}/report`, { reason: 'fake' }, { token: reporter.token }));
+    ok(
+      await sf(`/reviews/${five.review.id}/report`, { reason: 'fake' }, { token: reporter.token }),
+    );
     type Report = {
       reason: string;
       review: { rating: number; excerpt: string | null; product_name: string | null } | null;
