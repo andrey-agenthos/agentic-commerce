@@ -21,7 +21,7 @@ import {
 
 const hubRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug/settings/');
 
-/** Every settings page this user may open, as compact cards in groups (F25 12.2). */
+/** Every settings page this user may open, as cards next to the name of their group (F25 12.2). */
 export function SettingsHubPage() {
   const t = useT();
   const location = hubRoute.useParams();
@@ -67,13 +67,17 @@ export function SettingsHubPage() {
       {groups.length === 0 ? (
         <EmptyPanel title={t(settingsHubMessages.empty, { query: q.trim() })} />
       ) : (
-        <div className="mx-auto flex max-w-[1440px] flex-col gap-5 p-4">
+        <div className="mx-auto flex max-w-[1120px] flex-col gap-8 p-4 lg:gap-10 lg:p-6">
           {groups.map((group) => (
-            <section key={group.key} aria-labelledby={`settings-group-${group.key}`}>
-              <h2 id={`settings-group-${group.key}`} className="mb-2 text-sm font-semibold">
+            <section
+              key={group.key}
+              aria-labelledby={`settings-group-${group.key}`}
+              className="grid gap-x-8 gap-y-2 lg:grid-cols-[200px_minmax(0,1fr)]"
+            >
+              <h2 id={`settings-group-${group.key}`} className="text-sm font-medium lg:pt-4">
                 {group.name}
               </h2>
-              <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,250px),1fr))] gap-2">
+              <ul className="grid gap-3 sm:grid-cols-2">
                 {group.items.map((item) => (
                   <li key={item.key}>
                     <SettingsCard item={item} location={location} icon={navIcon(item.key)} />
@@ -99,7 +103,7 @@ function SettingsCard({ item, location, icon: Icon }: SettingsCardProps) {
       href={navItemHref(location, item)}
       aria-labelledby={id}
       aria-describedby={description ? `${id}-description` : undefined}
-      className="border-border hover:border-border-strong hover:bg-row-hover focus-visible:border-accent focus-visible:glow-focus flex h-full gap-3 rounded-lg border px-3 py-2.5 outline-none"
+      className="border-border hover:border-border-strong hover:bg-row-hover focus-visible:border-accent focus-visible:glow-focus flex h-full gap-3 rounded-lg border p-4 outline-none"
     >
       <Icon aria-hidden="true" className="mt-px size-[18px] shrink-0" strokeWidth={1.75} />
       <span className="min-w-0 flex-1">
