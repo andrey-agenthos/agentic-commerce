@@ -41,7 +41,7 @@ Row density: compact 44 px (default) / comfortable 56 px. With product photos: t
 See [`tokens.css`](tokens.css) for every value. Summary:
 
 - **Type:** Geist (UI), Geist Mono (SKUs, prices, counts — tabular numerals). Page title 16/600, body 13/400, labels 12/500, mono 11.
-- **Neutrals (light):** background `#FFFFFF`, panel `#FAFAFA`, subtle `#F4F4F5`, border `#E4E4E7`, muted text `#71717A`, foreground `#09090B`, sidebar `#0B0B0C`.
+- **Neutrals (light):** background `#FFFFFF`, panel `#FAFAFA`, canvas `#F1F1F4` with white cards on it (pages made of cards, such as Settings; dark: `#0A0A0B` with `#18181B`), subtle `#F4F4F5`, border `#E4E4E7`, muted text `#71717A`, foreground `#09090B`, sidebar `#0B0B0C`.
 - **Accent:** iris `#5B5BD6` (alternatives under evaluation: blue `#0090FF`, teal `#12A594`, red `#E5484D`). One accent drives every glow.
 - **Radii:** 5 px (small), 8 px (controls), 12 px (cards, bulk bar).
 

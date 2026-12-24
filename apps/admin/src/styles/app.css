@@ -38,6 +38,8 @@
   --radius-lg: var(--radius-lg);
   --color-bg: var(--bg);
   --color-panel: var(--panel);
+  --color-canvas: var(--canvas);
+  --color-card: var(--card);
   --color-fg: var(--fg);
   --color-muted-fg: var(--muted-fg);
   --color-subtle: var(--subtle);

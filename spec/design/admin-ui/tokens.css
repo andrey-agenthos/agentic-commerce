@@ -18,6 +18,8 @@
 .t-light {
   --bg: #FFFFFF;
   --panel: #FAFAFA;         /* table header, footer */
+  --canvas: #F1F1F4;        /* page behind cards (Settings); lists stay on --bg */
+  --card: #FFFFFF;          /* card on the canvas */
   --fg: #09090B;
   --muted-fg: #71717A;      /* 4.8:1 on white */
   --subtle: #F4F4F5;        /* hover, tab track, photo tile */
@@ -40,6 +42,8 @@
 .t-dark {
   --bg: #0A0A0B;
   --panel: #0F0F11;
+  --canvas: #0A0A0B;
+  --card: #18181B;
   --fg: #FAFAFA;
   --muted-fg: #A1A1AA;
   --subtle: #1A1A1D;
