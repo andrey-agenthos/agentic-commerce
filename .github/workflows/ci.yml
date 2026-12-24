@@ -20,8 +20,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Lint, typecheck, build (all but API)
-            tasks: lint typecheck build --filter=!@commerce/api --concurrency=3
+          - name: Lint (all but API)
+            tasks: lint --filter=!@commerce/api --concurrency=3
+          - name: Typecheck, build (all but API)
+            tasks: typecheck build --filter=!@commerce/api --concurrency=3
           # Each needs an 8 GB heap, so they never share a runner.
           - name: Lint (API)
             tasks: lint --filter=@commerce/api
@@ -85,12 +87,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Test (API 1/6), filter: '--filter=@commerce/api', args: '--shard=1/6' }
-          - { name: Test (API 2/6), filter: '--filter=@commerce/api', args: '--shard=2/6' }
-          - { name: Test (API 3/6), filter: '--filter=@commerce/api', args: '--shard=3/6' }
-          - { name: Test (API 4/6), filter: '--filter=@commerce/api', args: '--shard=4/6' }
-          - { name: Test (API 5/6), filter: '--filter=@commerce/api', args: '--shard=5/6' }
-          - { name: Test (API 6/6), filter: '--filter=@commerce/api', args: '--shard=6/6' }
+          - { name: Test (API 1/8), filter: '--filter=@commerce/api', args: '--shard=1/8' }
+          - { name: Test (API 2/8), filter: '--filter=@commerce/api', args: '--shard=2/8' }
+          - { name: Test (API 3/8), filter: '--filter=@commerce/api', args: '--shard=3/8' }
+          - { name: Test (API 4/8), filter: '--filter=@commerce/api', args: '--shard=4/8' }
+          - { name: Test (API 5/8), filter: '--filter=@commerce/api', args: '--shard=5/8' }
+          - { name: Test (API 6/8), filter: '--filter=@commerce/api', args: '--shard=6/8' }
+          - { name: Test (API 7/8), filter: '--filter=@commerce/api', args: '--shard=7/8' }
+          - { name: Test (API 8/8), filter: '--filter=@commerce/api', args: '--shard=8/8' }
           - { name: Test (admin 1/2), filter: '--filter=@commerce/admin', args: '--shard=1/2' }
           - { name: Test (admin 2/2), filter: '--filter=@commerce/admin', args: '--shard=2/2' }
           - name: Test (all others)
