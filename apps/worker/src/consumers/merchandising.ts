@@ -1,6 +1,10 @@
+import { createHash } from 'node:crypto';
 import { decodePublicId, type EventEnvelope } from '@commerce/contracts';
-import { db, runInScope, sql } from '@commerce/db';
+import { db, runInScope, sql, type schema } from '@commerce/db';
 import type { ConsumerDefinition } from '@commerce/events';
+
+// The F11 consumer (`recommendations`, F04 §9.9.3): product changes queue relation rule runs
+// (F11.4) and F18 order events keep the order baskets of co-purchase mining (F11.6).
 
 /**
  * F11 §8.3.2 incremental rule materialization (slice F11.4): a changed product gets a queued run of
@@ -50,12 +54,174 @@ export async function queueRuleRuns(productId: string): Promise<number> {
   return (merged.rowCount ?? 0) + (inserted.rowCount ?? 0);
 }
 
-export const merchandisingRulesConsumer: ConsumerDefinition = {
+/**
+ * F11.6 §8.4.1: F18 order events keep `copurchase_order`, the order facts co-purchase mining
+ * builds baskets from (F11 never reads F18 tables). Order snapshot events replace the row's lines
+ * when their order version is not older; `order.lines_cancelled`, `order.refunded` and
+ * `order.return.completed` add a correction keyed by event id, so a redelivered event changes
+ * nothing. Drafts and test orders are not stored. The customer is kept as a hash for merging the
+ * orders of one customer (§8.4.1), never as an email.
+ */
+
+type SnapshotLine = {
+  id: string;
+  product_id: string | null;
+  product_type_kind: string;
+  quantity: number;
+  quantity_cancelled: number;
+  quantity_returned: number;
+  quantity_refunded: number;
+  is_gift: boolean;
+  is_gift_card: boolean;
+  bundle_parent_line_id: string | null;
+};
+type OrderSnapshot = {
+  id: string;
+  status: string;
+  version: number;
+  is_test?: boolean;
+  channel?: { id: string } | null;
+  customer?: { id: string | null } | null;
+  customer_email?: string | null;
+  placed_at: string | null;
+  lines: SnapshotLine[];
+};
+
+const SNAPSHOT_EVENTS = [
+  'order.created',
+  'order.updated',
+  'order.confirmed',
+  'order.paid',
+  'order.fulfilled',
+  'order.cancelled',
+  'order.expired',
+  'order.reactivated',
+] as const;
+const CORRECTION_EVENTS = ['order.lines_cancelled', 'order.refunded', 'order.return.completed'];
+/** Orders in these states are not baskets (§8.4.1 `status ∉ {draft, cancelled, expired}`). */
+const VOID_STATUSES = new Set(['cancelled', 'expired']);
+
+const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+
+/** The customer's merge key: the customer id, else the normalized email. */
+export function customerKey(order: OrderSnapshot): string | null {
+  const customerId = order.customer?.id ? decodePublicId('cus', order.customer.id) : undefined;
+  if (customerId) return hash(`customer:${customerId}`);
+  const email = order.customer_email?.trim().toLowerCase();
+  return email ? hash(`email:${email}`) : null;
+}
+
+export function basketLines(order: OrderSnapshot): schema.CopurchaseOrderLine[] {
+  return order.lines.flatMap((line) => {
+    const lineId = decodePublicId('orl', line.id);
+    if (!lineId) return [];
+    return [
+      {
+        line_id: lineId,
+        product_id: line.product_id ? (decodePublicId('prd', line.product_id) ?? null) : null,
+        quantity: line.quantity,
+        cancelled: line.quantity_cancelled,
+        returned: line.quantity_returned,
+        refunded: line.quantity_refunded,
+        // §8.4.1: gifts, gift cards and bundle children are not basket items (bundle parents are).
+        excluded:
+          line.is_gift ||
+          line.is_gift_card ||
+          line.product_type_kind === 'gift_card' ||
+          line.bundle_parent_line_id !== null,
+      },
+    ];
+  });
+}
+
+async function storeSnapshot(envelope: EventEnvelope): Promise<boolean> {
+  const order = envelope.data as OrderSnapshot | null;
+  if (!order?.lines || order.is_test === true || order.status === 'draft') return false;
+  const orderId = decodePublicId('ord', order.id);
+  if (!orderId) return false;
+  const channelId = order.channel?.id ? (decodePublicId('chn', order.channel.id) ?? null) : null;
+  const placedAt = order.placed_at ?? envelope.occurred_at;
+  const stored = await db.execute(sql`
+    insert into copurchase_order (order_id, channel_id, customer_key, placed_at, is_void, lines,
+                                  order_version, updated_at)
+    values (${orderId}::uuid, ${channelId}::uuid, ${customerKey(order)}, ${placedAt}::timestamptz,
+            ${VOID_STATUSES.has(order.status)}, ${JSON.stringify(basketLines(order))}::jsonb,
+            ${order.version}, now())
+    on conflict (environment_id, order_id) do update set
+      channel_id = excluded.channel_id, customer_key = excluded.customer_key,
+      placed_at = excluded.placed_at, is_void = excluded.is_void, lines = excluded.lines,
+      order_version = excluded.order_version, updated_at = now()
+    where copurchase_order.order_version <= excluded.order_version`);
+  return (stored.rowCount ?? 0) > 0;
+}
+
+type CorrectionData = {
+  order_id?: string;
+  order?: { id?: string };
+  lines?: { order_line_id: string; quantity?: number; is_cancellation?: boolean }[];
+  return?: { order_id: string; lines: { order_line_id: string; quantity_received: number }[] };
+};
+
+export function correctionOf(
+  type: string,
+  data: CorrectionData,
+): { orderRef: string; correction: schema.CopurchaseOrderCorrection } | null {
+  const lines: Record<string, number> = {};
+  const add = (ref: string, quantity: number) => {
+    const id = decodePublicId('orl', ref);
+    if (id && quantity > 0) lines[id] = (lines[id] ?? 0) + quantity;
+  };
+  if (type === 'order.return.completed') {
+    if (!data.return) return null;
+    for (const line of data.return.lines) add(line.order_line_id, line.quantity_received);
+    return { orderRef: data.return.order_id, correction: { kind: 'returned', lines } };
+  }
+  const orderRef = type === 'order.refunded' ? data.order?.id : data.order_id;
+  if (!orderRef || !data.lines) return null;
+  for (const line of data.lines) {
+    // A refund of cancelled units is not a return.
+    if (type === 'order.refunded' && line.is_cancellation === true) continue;
+    add(line.order_line_id, line.quantity ?? 0);
+  }
+  return {
+    orderRef,
+    correction: { kind: type === 'order.refunded' ? 'refunded' : 'cancelled', lines },
+  };
+}
+
+async function storeCorrection(envelope: EventEnvelope): Promise<boolean> {
+  const found = correctionOf(envelope.type, envelope.data ?? {});
+  if (!found || Object.keys(found.correction.lines).length === 0) return false;
+  const orderId = decodePublicId('ord', found.orderRef);
+  if (!orderId) return false;
+  const entry = JSON.stringify({ [envelope.id]: found.correction });
+  // Before the order's snapshot arrives the row holds the correction only (no lines, version -1).
+  const stored = await db.execute(sql`
+    insert into copurchase_order (order_id, placed_at, corrections, order_version, updated_at)
+    values (${orderId}::uuid, ${envelope.occurred_at}::timestamptz, ${entry}::jsonb, -1, now())
+    on conflict (environment_id, order_id) do update set
+      corrections = copurchase_order.corrections || excluded.corrections, updated_at = now()
+    where not (copurchase_order.corrections ? ${envelope.id})`);
+  return (stored.rowCount ?? 0) > 0;
+}
+
+const ORDER_EVENTS = new Set<string>([...SNAPSHOT_EVENTS, ...CORRECTION_EVENTS]);
+
+export const merchandisingConsumer: ConsumerDefinition = {
   // F04 §9.9.3 catalog: `recommendations` is the F11 consumer.
   key: 'recommendations',
-  types: WATCHED,
+  types: [...WATCHED, ...SNAPSHOT_EVENTS, ...CORRECTION_EVENTS],
   async handle(envelope, { scope }) {
     if (scope.kind !== 'environment') return;
+    if (ORDER_EVENTS.has(envelope.type)) {
+      if (envelope.is_test) return;
+      await runInScope(scope, () =>
+        CORRECTION_EVENTS.includes(envelope.type)
+          ? storeCorrection(envelope)
+          : storeSnapshot(envelope),
+      );
+      return;
+    }
     const productId = merchandisingProductOf(envelope);
     if (productId === null) return;
     await runInScope(scope, () => queueRuleRuns(productId));

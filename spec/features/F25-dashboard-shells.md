@@ -919,6 +919,7 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 | | Loyalty | `/loyalty` | F20 | `loyalty:read` | — |
 | | ↳ Referrals — *planned* | `/loyalty/referrals` | F20 | `loyalty:read` | — |
 | | Merchandising & recommendations — *planned* | `/merchandising` (tabs: Relations, Rules, Placements, Bundles offers link → F13) | F11 | `merchandising:read` | — |
+| | ↳ Placements — *planned* (with the Merchandising page) | `/merchandising/placements` | F11 | `merchandising:read` | — |
 | | SEO (tabs: Redirects, SEO audit, SEO settings; moved from Content, R-27) | `/marketing/seo` (old `/redirects`, `/seo` redirect) | F21 | `seo:read` | — |
 | | Marketing analytics (link to F22 *Marketing* and *Traffic* report tabs) — *planned* | `/analytics/marketing` | F22 | `analytics:read` | — |
 | | *(app items `navigation.marketing`)* | | F04 | | |

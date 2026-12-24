@@ -4,6 +4,7 @@ import { DatabaseAuditWriter } from '../audit/writer.js';
 import { DatabaseMerchandisingChannels } from '../channels/merchandising-links.js';
 import { F13MerchandisingCatalogue } from '../discounts/merchandising-links.js';
 import { DatabaseMerchandisingProducts } from '../products/merchandising-links.js';
+import type { BrowsingSession } from './copurchase.js';
 
 // Ports of the merchandising module (F11). F07 owns products and variants and F05 channels: F11
 // reads them through these, never from their tables.
@@ -28,6 +29,14 @@ export interface MerchandisingProducts {
   variantsOf(environmentId: string, productIds: readonly string[]): Promise<Map<string, string[]>>;
   /** product id → when it was first published (its creation when never), for rule ranking `newest`. */
   publishedAt(environmentId: string, productIds: readonly string[]): Promise<Map<string, Date>>;
+  /**
+   * F11.6 §8.5.2 `same_kind`: the leaf (primary) category and product type of the non-deleted
+   * products among `ids`; a product that is missing is deleted.
+   */
+  kinds(
+    environmentId: string,
+    ids: readonly string[],
+  ): Promise<Map<string, { category_id: string | null; product_type_id: string | null }>>;
 }
 
 /** F13 §8.1.1 catalogue facts of one variant, as relation rules read them (raw ids). */
@@ -107,13 +116,36 @@ export class NoMerchandisingStock implements MerchandisingStock {
   }
 }
 
+/**
+ * F11.6 §8.5.1 co-view source: the browsing sessions F19 tracked since `since` (F19 sessions,
+ * R-25), each with the products viewed and added to cart and those bought within 24 h after.
+ */
+export interface MerchandisingSessions {
+  since(environmentId: string, since: Date): Promise<BrowsingSession[]>;
+}
+
+/**
+ * F19 tracked event ingestion (`product_viewed`, `added_to_cart`) is not built yet (91 rule 3):
+ * no sessions, so co-view, co-cart and view-then-buy statistics stay empty until F19 adds its
+ * adapter.
+ */
+export class NoMerchandisingSessions implements MerchandisingSessions {
+  since(): Promise<BrowsingSession[]> {
+    return Promise.resolve([]);
+  }
+}
+
 export type MerchandisingDependencies = {
   audit: AuditWriter;
   products: MerchandisingProducts;
   channels: MerchandisingChannels;
   stock: MerchandisingStock;
   catalogue: MerchandisingCatalogue;
-  /** Redis of the scheduled jobs (§8.13); without it rule runs stay queued until drained. */
+  sessions: MerchandisingSessions;
+  /**
+   * Redis of the scheduled jobs (§8.13: rules F11.4, co-purchase mining F11.6); without it runs
+   * stay queued until drained.
+   */
   jobsConnection?: Redis;
 };
 
@@ -128,6 +160,7 @@ export function resolveMerchandisingDependencies(
     channels: options.channels ?? new DatabaseMerchandisingChannels(),
     stock: options.stock ?? new NoMerchandisingStock(),
     catalogue: options.catalogue ?? new F13MerchandisingCatalogue(),
+    sessions: options.sessions ?? new NoMerchandisingSessions(),
     ...(options.jobsConnection && { jobsConnection: options.jobsConnection }),
   };
 }

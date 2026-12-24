@@ -9,7 +9,7 @@ import { collectionMembershipConsumer } from './collections.js';
 import { discountCatalogConsumer } from './discounts.js';
 import { journeyConsumer } from './journeys.js';
 import { loyaltyEnrollmentConsumer } from './loyalty.js';
-import { merchandisingRulesConsumer } from './merchandising.js';
+import { merchandisingConsumer } from './merchandising.js';
 import { channelPriceRuleConsumer } from './price-rules.js';
 import { inventoryAvailabilityConsumer } from './inventory.js';
 import { storefrontLayoutCleanupConsumer } from './layouts.js';
@@ -62,6 +62,7 @@ export const consumers: ConsumerDefinition[] = [
   attributionConsumer,
   // F20.1: customer events enroll (automatic mode) and close loyalty members.
   loyaltyEnrollmentConsumer,
-  // F11.4: product changes queue relation rule runs for the product as a source.
-  merchandisingRulesConsumer,
+  // F11.4: product changes queue relation rule runs for the product as a source; F11.6: order
+  // events keep the order baskets of co-purchase mining.
+  merchandisingConsumer,
 ];

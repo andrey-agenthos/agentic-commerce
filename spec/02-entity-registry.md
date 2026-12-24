@@ -222,7 +222,8 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | `product_relation` | E | `rel` | Directed edge product/variant → product/variant with `relation_type` (cross_sell, upsell, complementary, accessory, alternative, replacement, frequently_bought_together, add_on, spare_part), `origin` (manual, rule, algorithm, ai), score, sort, status (active, suggested, rejected) |
 | `relation_rule` | E | `rlr` | Rule generating relations (source selector → target selector, attribute matching, limits) |
 | `relation_rule_run` | E | `mjr` | Execution log of rule materialization, generalized to every F11 job (F11 §5.3); `mjr` is the public id of `merchandising_job.*` |
-| `copurchase_stat` | E | — | Pair statistics from orders (support, confidence, lift, window) |
+| `copurchase_stat` | E | — | Pair statistics from orders and sessions (support, confidence, lift, window; `signal`, `level`, classification; F11 §5.4) |
+| `copurchase_order` | E | — | Working store of co-purchase mining: order lines and corrections from F18 events, customer as a hash (F11.6) |
 | `product_embedding` | E | — | Vector embeddings for similarity/complementarity (model, vector) |
 | `bundle_component` | E | `bco` | For products of `product_type.kind = bundle`: bundle variant → component variant(s), qty, optional, choice group |
 | `bundle_choice_group` | E | `bcg` | "Pick any 2 shirts from collection X" groups for mix-and-match bundles |

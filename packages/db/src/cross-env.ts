@@ -156,6 +156,8 @@ export const CROSS_ENV_REASONS = {
     "F20.2 §8.6: the points job lists the environments with an active or paused loyalty program, then releases, expires and warns inside each environment's scope.",
   merchandising_rules_scan:
     "F11.4 §8.3.2: the rules job lists the environments with queued rule runs or active relation rules, then queues the nightly runs and materializes inside each environment's scope.",
+  merchandising_copurchase_scan:
+    "F11.6 §8.4: the co-purchase mining job lists the environments with stored order baskets or a queued mining run, then mines each inside its environment's scope.",
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;
