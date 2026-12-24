@@ -110,8 +110,11 @@ export type SearchRequest = {
   facet_filters?: Record<string, FilterNode>;
   /** Documents never returned (merch hides). */
   exclusions?: FilterNode[];
-  /** Score multipliers for matching documents (merch boosts > 1, buries < 1). */
-  boosts?: { filter: FilterNode; factor: number }[];
+  /**
+   * Score multipliers for matching documents (merch boosts > 1, buries < 1). The product of the
+   * `merch` ones is clamped to [0.01, 10] (§8.4 `merch_mult`); the others (availability) are not.
+   */
+  boosts?: { filter: FilterNode; factor: number; kind?: 'merch' | 'ranking' }[];
   facets?: FacetRequest[];
   sort?: SortClause[];
   offset: number;
@@ -121,6 +124,18 @@ export type SearchRequest = {
   typo?: { enabled: boolean; min_word_length_one_typo: number; min_word_length_two_typos: number };
   /** §8.7: `or` matches documents with any token (the relaxed zero-result query); default `and`. */
   operator?: 'and' | 'or';
+  /** F22.7 `search.preview`: each hit carries `explain` (text score and the fields it matched). */
+  explain?: boolean;
+};
+
+/** F22.7: what an engine tells about one hit's text score when the request asks to explain. */
+export type HitExplain = {
+  /** The text score before any multiplier (1 in browse). */
+  text_score: number;
+  /** The highest text score of the whole result (for §8.4 `text_norm`). */
+  text_max: number;
+  /** Searchable field paths whose text matches a query token. */
+  matched_fields: string[];
 };
 
 export type SearchHit = {
@@ -130,6 +145,8 @@ export type SearchHit = {
   highlights: Record<string, string>;
   /** F22.5: the stored document, for the hit cards (engines return it with the hit). */
   source?: Record<string, unknown>;
+  /** F22.7: only when the request set `explain`. */
+  explain?: HitExplain;
 };
 
 export type FacetResult =

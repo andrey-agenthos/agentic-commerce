@@ -2,6 +2,7 @@ import { decodePublicId, encodePublicId } from '@commerce/contracts';
 import { db, newId, schema, sql } from '@commerce/db';
 import { emit } from '../attributes/support.js';
 import { lockAlias, searchIndexService, systemContext, type SearchIndexPorts } from './indexes.js';
+import { hasBoostTagRules } from './merchandising.js';
 import { buildDocuments } from './projection.js';
 
 // F22 §8.11 incremental indexing (slice F22.4). Domain events become rows of `search_index_task`
@@ -34,6 +35,7 @@ export const FAN_OUT_PAGE = 1000;
 const FAN_OUT_PRIORITY = 6;
 const VISIBILITY_PRIORITY = 1;
 const DRIFT_PRIORITY = 7;
+const BOOST_TAGS_PRIORITY = 8;
 /** Writes go to the versions that serve or will serve: live and every build in progress. */
 const TARGET_STATUSES = ['live', 'building', 'catching_up', 'validating'] as const;
 const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
@@ -466,7 +468,44 @@ export function searchTaskService(ports: SearchIndexPorts) {
     );
   }
 
-  return { batch, process, drift, claim };
+  /**
+   * F22.7 §8.6: the nightly `boost_tags` refresh. When category-triggered rules with boosts or
+   * buries were active or changed since `since`, every eligible product of the channels with a live
+   * index is projected again (the projection computes the tags; selectors such as
+   * `published_within_days` or `on_sale` change without a product event).
+   */
+  async function boostTags(environmentId: string, since: Date): Promise<number> {
+    if (!(await hasBoostTagRules(since))) return 0;
+    const now = ports.now();
+    const live = await indexes.rows(
+      sql`kind = 'storefront_products' and status = 'live' and channel_id is not null`,
+    );
+    const channels = [...new Set(live.flatMap((row) => (row.channel_id ? [row.channel_id] : [])))];
+    let queued = 0;
+    for (const channelId of channels) {
+      let after: string | null = null;
+      for (;;) {
+        const ids = await ports.catalog.eligible(channelId, after, FAN_OUT_PAGE, now);
+        if (ids.length === 0) break;
+        queued += await enqueueSearchTasks(
+          environmentId,
+          ids.map((id) => ({
+            entity_type: 'product' as const,
+            entity_id: id,
+            channel_id: channelId,
+            operation: 'upsert' as const,
+            priority: BOOST_TAGS_PRIORITY,
+          })),
+          now,
+        );
+        if (ids.length < FAN_OUT_PAGE) break;
+        after = ids[ids.length - 1] ?? null;
+      }
+    }
+    return queued;
+  }
+
+  return { batch, process, drift, claim, boostTags };
 }
 
 /** JSON with sorted keys, after a round trip (what the engine stores). */

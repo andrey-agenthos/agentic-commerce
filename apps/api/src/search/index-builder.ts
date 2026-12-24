@@ -114,6 +114,9 @@ export function searchIndexPorts(
 export const SEARCH_INDEX_TICK_JOB = 'search.index_tick';
 export const SEARCH_INDEX_TASKS_JOB = 'search.index_tasks';
 export const SEARCH_INDEX_DRIFT_JOB = 'search.index_drift';
+/** F22.7 §8.6: the nightly `boost_tags` materialization. */
+export const SEARCH_BOOST_TAGS_JOB = 'search.boost_tags';
+const BOOST_TAGS_LOOKBACK_MS = 25 * 3_600_000;
 /** §8.9: the weekly drift check samples 1 % of the products. */
 export const DRIFT_SAMPLE_RATIO = 0.01;
 
@@ -212,6 +215,38 @@ export function searchIndexBuilder(options: SearchIndexOptions = {}) {
             searchTaskService(searchIndexPorts(item.environment_id, options)).drift(
               item.environment_id,
               ratio,
+            ),
+        );
+      }
+      return queued;
+    },
+
+    /**
+     * F22.7 §8.6: the nightly `boost_tags` refresh of every environment with a live index; returns
+     * the upserts queued.
+     */
+    async boostTags(): Promise<number> {
+      const now = (options.now ?? (() => new Date()))();
+      const since = new Date(now.getTime() - BOOST_TAGS_LOOKBACK_MS);
+      const environments = await runCrossEnv('search_boost_tags', async () => {
+        const found = await db.execute<{ environment_id: string; organization_id: string }>(sql`
+          select distinct i.environment_id, e.organization_id from search_index i
+          join environment e on e.id = i.environment_id
+          where i.status = 'live' and i.kind = 'storefront_products'`);
+        return found.rows;
+      });
+      let queued = 0;
+      for (const item of environments) {
+        queued += await runInScope(
+          {
+            kind: 'environment',
+            organizationId: item.organization_id,
+            environmentId: item.environment_id,
+          },
+          () =>
+            searchTaskService(searchIndexPorts(item.environment_id, options)).boostTags(
+              item.environment_id,
+              since,
             ),
         );
       }

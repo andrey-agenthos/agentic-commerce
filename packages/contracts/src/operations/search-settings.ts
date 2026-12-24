@@ -1,7 +1,7 @@
 // F22 §9.2.1–9.2.2 search settings, synonyms, query redirects and merchandising rules (slice
-// F22.1) with their events (§10). Handlers: apps/api/src/search. Not in this slice: `search.preview`
-// (F22.7), `search_settings.set_engine` (F22.12), synonym export (F23), the index builds a settings
-// change starts (F22.3; until then `reindex_required` only records it).
+// F22.1) with their events (§10). Handlers: apps/api/src/search. `search.preview` (F22.7) is in
+// search-storefront.ts next to the storefront output it explains. Not built: `search_settings.set_engine`
+// (F22.12), synonym export (F23).
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { listInput, listOutput } from '../list.js';
@@ -715,7 +715,8 @@ export const MerchandisingRuleSchema = z.object({
 });
 export type MerchandisingRule = z.infer<typeof MerchandisingRuleSchema>;
 
-const RuleWritable = {
+/** The writable fields of a rule besides name, trigger and actions (also the preview's draft rule). */
+export const MerchRuleWritableShape = {
   description: Nullable(z.string().max(1000)),
   priority: z.number().int().min(0).max(10000).optional(),
   query_match: Nullable(z.enum(MERCH_RULE_QUERY_MATCH_VALUES)),
@@ -774,7 +775,7 @@ export const searchMerchandisingRuleCreate = registry.define({
     name: z.string().min(1).max(120),
     trigger_type: z.enum(MERCH_RULE_TRIGGER_VALUES),
     actions: MerchActionsSchema,
-    ...RuleWritable,
+    ...MerchRuleWritableShape,
   }),
   output: MerchandisingRuleSchema,
   permissions: ['search_settings:write'],
@@ -792,7 +793,7 @@ export const searchMerchandisingRuleUpdate = registry.define({
     name: z.string().min(1).max(120).optional(),
     trigger_type: z.enum(MERCH_RULE_TRIGGER_VALUES).optional(),
     actions: MerchActionsSchema.optional(),
-    ...RuleWritable,
+    ...MerchRuleWritableShape,
   }),
   output: MerchandisingRuleSchema,
   permissions: ['search_settings:write'],

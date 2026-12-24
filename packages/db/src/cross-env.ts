@@ -150,6 +150,8 @@ export const CROSS_ENV_REASONS = {
     "F22.4: the incremental indexing job lists the environments with due search index tasks, then processes them inside each environment's scope.",
   search_index_drift:
     "F22.4: the weekly drift check lists the environments with a live search index, then compares a sample of documents inside each environment's scope.",
+  search_boost_tags:
+    "F22.7: the nightly boost_tags refresh lists the environments with a live search index, then re-projects their products inside each environment's scope when category merchandising rules with boosts or buries are active or changed.",
   search_index_tick:
     "F22.3: the index build tick lists the environments with search index builds in progress, settings changes to apply or versions to clean up (and, every few minutes, every environment for missing indexes), then advances them inside each environment's scope.",
   loyalty_points_scan:

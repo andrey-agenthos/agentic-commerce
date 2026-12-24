@@ -26,6 +26,7 @@ import {
   searchIndexReindexEntities,
   searchIndexRollback,
   searchSuggest,
+  searchPreview,
   productsSearch,
   productsFacets,
   productsList,
@@ -50,6 +51,7 @@ import type { Redis } from 'ioredis';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { searchIndexHandlers } from './index.handlers.js';
 import {
+  SEARCH_BOOST_TAGS_JOB,
   SEARCH_INDEX_DRIFT_JOB,
   SEARCH_INDEX_TASKS_JOB,
   SEARCH_INDEX_TICK_JOB,
@@ -141,6 +143,14 @@ export class SearchModule implements OnModuleInit, OnApplicationBootstrap, OnApp
         },
         { connection, onError },
       ),
+      // F22.7 §8.6: the nightly boost_tags refresh.
+      startJobProcessor(
+        SEARCH_BOOST_TAGS_JOB,
+        async () => {
+          await builder.boostTags();
+        },
+        { connection, onError },
+      ),
     ];
   }
 
@@ -151,15 +161,19 @@ export class SearchModule implements OnModuleInit, OnApplicationBootstrap, OnApp
   onModuleInit(): void {
     const h = this.handlers;
     h.implement(searchSuggest, suggestHandler(h));
-    // F22.5 §9.1.1 / §9.1.2: storefront search and browse over the live index.
+    const rules = merchRuleHandlers(this.deps);
+    // F22.5 §9.1.1 / §9.1.2: storefront search and browse over the live index; F22.7 preview.
     const storefront = storefrontSearchHandlers(h, {
       engine: this.config.index?.engine ?? engineFor,
       labels: databaseFacetLabels,
       now: this.config.index?.now ?? (() => new Date()),
+      segments: this.deps.segments,
+      draftRule: rules.draftRow,
     });
     h.implement(productsSearch, storefront.search);
     h.implement(productsList, storefront.list);
     h.implement(productsFacets, storefront.facets);
+    h.implement(searchPreview, storefront.preview);
 
     const settings = settingsHandlers(this.deps);
     h.implement(searchSettingsGet, settings.get);
@@ -181,7 +195,6 @@ export class SearchModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     h.implement(searchRedirectUpdate, redirects.update);
     h.implement(searchRedirectDelete, redirects.delete);
 
-    const rules = merchRuleHandlers(this.deps);
     h.implement(searchMerchandisingRuleList, rules.list);
     h.implement(searchMerchandisingRuleGet, rules.get);
     h.implement(searchMerchandisingRuleCreate, rules.create);

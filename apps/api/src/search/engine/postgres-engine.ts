@@ -467,10 +467,18 @@ export class PostgresSearchEngine implements SearchEngine {
               * (case when d.tsv @@ phraseto_tsquery(${config}::regconfig, ${fullText}) then 1.5 else 1.0 end)
               + 0.01 * word_similarity(${fullText}, d.autocomplete)
               + (case when ${identifierMatch} then 100 else 0 end))`;
-      const boosts = (request.boosts ?? []).map(
-        (boost) =>
-          sql` * (case when ${jsonPathExists(boost.filter)} then ${boost.factor}::float8 else 1.0 end)`,
-      );
+      // §8.4: merch_mult = Π matching boost and bury factors, clamped to [0.01, 10]; the other
+      // multipliers (availability) apply as they are.
+      const factorOf = (boost: { filter: FilterNode; factor: number }) =>
+        sql`(case when ${jsonPathExists(boost.filter)} then ${boost.factor}::float8 else 1.0 end)`;
+      const merch = (request.boosts ?? []).filter((boost) => boost.kind === 'merch');
+      const ranking = (request.boosts ?? []).filter((boost) => boost.kind !== 'merch');
+      const multipliers = [
+        ...(merch.length === 0
+          ? []
+          : [sql`greatest(0.01, least(10.0, ${sql.join(merch.map(factorOf), sql` * `)}))`]),
+        ...ranking.map(factorOf),
+      ];
       const exclusions = (request.exclusions ?? []).map(
         (node) => sql` and not ${jsonPathExists(node)}`,
       );
@@ -482,12 +490,19 @@ export class PostgresSearchEngine implements SearchEngine {
         return parts.length === 0 ? sql`true` : sql.join(parts, sql` and `);
       };
       const matched = sql`
-        select d.doc_id, d.doc, (${score})${sql.join(boosts, sql``)} as score
-        from search_engine_document d
-        where d.index_name = ${target.name}
-          and ${textMatch}
-          and ${request.filter ? jsonPathExists(request.filter) : sql`true`}
-          ${sql.join(exclusions, sql``)}`;
+        select d.doc_id, d.doc, d.text_score,
+          d.text_score${sql.join(
+            multipliers.map((factor) => sql` * ${factor}`),
+            sql``,
+          )} as score
+        from (
+          select d.doc_id, d.doc, (${score})::float8 as text_score
+          from search_engine_document d
+          where d.index_name = ${target.name}
+            and ${textMatch}
+            and ${request.filter ? jsonPathExists(request.filter) : sql`true`}
+            ${sql.join(exclusions, sql``)}
+        ) d`;
       const variants = variantPath(request.filter);
       const variantIds = variants
         ? sql`array(select x #>> '{}' from jsonb_path_query(m.doc, ${variants.path}::jsonpath, ${JSON.stringify(variants.vars)}::jsonb) x)`
@@ -505,10 +520,14 @@ export class PostgresSearchEngine implements SearchEngine {
         highlight: string | null;
         source: Record<string, unknown>;
         total: string;
+        text_score: number | string | null;
+        text_max: number | string | null;
       }>(sql`
         with matched as (${matched})
         select m.doc_id, m.score, ${variantIds} as variant_ids, ${highlight} as highlight,
-          m.doc as source, count(*) over ()::text as total
+          m.doc as source, count(*) over ()::text as total,
+          ${request.explain ? sql`m.text_score` : sql`null::float8`} as text_score,
+          ${request.explain ? sql`max(m.text_score) over ()` : sql`null::float8`} as text_max
         from matched m, lateral (select m.doc as doc) d
         where ${facetWhere}
         order by ${orderSql}
@@ -520,12 +539,24 @@ export class PostgresSearchEngine implements SearchEngine {
           select count(*)::text as n from matched m, lateral (select m.doc as doc) d where ${facetWhere}`);
         total = Number(counted.rows[0]?.n ?? 0);
       }
-      const hits: SearchHit[] = page.rows.map((row) => ({
+      const fieldsMatched = request.explain
+        ? await this.matchedFields(page.rows, target, request.weights ?? {}, config, anyQuery)
+        : new Map<number, string[]>();
+      const hits: SearchHit[] = page.rows.map((row, index) => ({
         id: row.doc_id,
         score: Number(row.score),
         matched_variant_ids: row.variant_ids,
         highlights: row.highlight && row.highlight.includes('<em>') ? { name: row.highlight } : {},
         source: row.source,
+        ...(request.explain
+          ? {
+              explain: {
+                text_score: Number(row.text_score ?? 0),
+                text_max: Number(row.text_max ?? 0),
+                matched_fields: fieldsMatched.get(index) ?? [],
+              },
+            }
+          : {}),
       }));
       const facets = await this.facets(matched, request.facets ?? [], facetSql);
       return {
@@ -540,6 +571,44 @@ export class PostgresSearchEngine implements SearchEngine {
         throw new SearchEngineError('BAD_REQUEST', error.message);
       throw error;
     }
+  }
+
+  /** F22.7 explain: per hit (by row index), the searchable fields whose text matches the query. */
+  private async matchedFields(
+    rows: readonly { source: Record<string, unknown> }[],
+    target: IndexRow,
+    weights: Record<string, number>,
+    config: string,
+    anyQuery: SQL | null,
+  ): Promise<Map<number, string[]>> {
+    const out = new Map<number, string[]>();
+    if (anyQuery === null || rows.length === 0) return out;
+    const indexes: number[] = [];
+    const paths: string[] = [];
+    const texts: string[] = [];
+    rows.forEach((row, index) => {
+      for (const field of target.schema.fields) {
+        if ((weights[field.path] ?? field.weight) === undefined) continue;
+        const text = valuesAt(row.source, field.path)
+          .map((value) => fold(String(value)))
+          .join(' ');
+        if (text.trim().length === 0) continue;
+        indexes.push(index);
+        paths.push(field.path);
+        texts.push(text);
+      }
+    });
+    if (indexes.length === 0) return out;
+    const found = await db.execute<{ i: number; path: string }>(sql`
+      select t.i, t.path
+      from unnest(${sql.param(indexes)}::int[], ${sql.param(paths)}::text[], ${sql.param(texts)}::text[])
+        as t(i, path, txt)
+      where to_tsvector(${config}::regconfig, t.txt) @@ ${anyQuery}
+         or to_tsvector('simple', t.txt) @@ ${anyQuery}`);
+    for (const row of found.rows) {
+      out.set(row.i, [...(out.get(row.i) ?? []), row.path]);
+    }
+    return out;
   }
 
   private order(sort: readonly SortClause[] | undefined, indexSchema: IndexSchema): SQL {

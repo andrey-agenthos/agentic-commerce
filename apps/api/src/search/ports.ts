@@ -54,13 +54,23 @@ export interface SearchChannels {
   locales(environmentId: string): Promise<{ id: string; locales: string[] }[]>;
 }
 
-/** F15 segments are not built yet: every segment id is accepted until they are (91 rule 3). */
+/**
+ * F19 segments (audiences). F19 has no id lookup and no membership operation yet, so every segment
+ * id is accepted and nobody is in a segment: rules with `segment_ids` apply only in
+ * `search.preview` with `as_segment_ids` until F19 answers membership (91 rule 3).
+ */
 export interface SearchSegments {
   existing: TargetLookup;
+  /** F22.7: raw ids of the segments a customer (raw id) is in. */
+  membershipOf(customerId: string): Promise<string[]>;
 }
 export class AnySearchSegments implements SearchSegments {
   existing(_environmentId: string, ids: readonly string[]): Promise<Set<string>> {
     return Promise.resolve(new Set(ids));
+  }
+
+  membershipOf(): Promise<string[]> {
+    return Promise.resolve([]);
   }
 }
 
