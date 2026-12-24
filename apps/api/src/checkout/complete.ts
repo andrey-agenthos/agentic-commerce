@@ -266,6 +266,8 @@ export function completionHandler(deps: CheckoutDependencies, pipeline: Pipeline
             : null,
       });
       await deps.payments.reassignToOrder(current.id, order.id);
+      // F20 BR-F20-34: the held points are spent on the order.
+      await deps.loyalty.commit(context, current.id, order.id);
       // 7. F14 address book (customer checkouts, the shopper's save flags).
       if (current.customer_id !== null) {
         await deps.customers.saveAddresses(

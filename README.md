@@ -16,7 +16,7 @@ pnpm stack:up        # Postgres on :5432, Redis on :6379
 pnpm db:migrate      # as commerce_owner
 ```
 
-`pnpm stack:down` stops the stack. Ports can be changed with `COMMERCE_PG_PORT` and `COMMERCE_REDIS_PORT`.
+`pnpm stack:down` stops the stack. Ports can be changed with `COMMERCE_PG_PORT` and `COMMERCE_REDIS_PORT`. Compose names the project, and with it the database volume, after the folder of the checkout. To keep one volume across folders, set `COMPOSE_PROJECT_NAME` in your own `.env`.
 
 ### Olymp Sport shops
 
@@ -37,8 +37,16 @@ The shops themselves live in a separate repository, `agentic-web-shop`, cloned n
 ### Everything at once
 
 ```bash
-pnpm dev             # all apps in watch mode (turbo)
+pnpm dev --concurrency=20   # all apps in watch mode (turbo needs a slot per watcher)
 ```
+
+### Only what the shops need
+
+```bash
+pnpm dev:shop        # API and worker in watch mode, no dashboard, storefront or hosted checkout
+```
+
+Compiling the API takes about 5.5 GB of memory, more than Node's default heap, so its scripts set the limit themselves; `NODE_OPTIONS` is not needed. On a machine with 16 GB prefer `dev:shop` or a single app to `pnpm dev`.
 
 ### One app
 

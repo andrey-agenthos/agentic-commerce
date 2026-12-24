@@ -714,6 +714,72 @@ export const checkoutStoreCreditSet = registry.define({
   supportsExpectedVersion: true,
 });
 
+// F20 §9 points at checkout (F20.9): defined by F20, served by the checkout.
+
+export const CheckoutLoyaltyQuoteSchema = z
+  .object({
+    eligible: z.boolean(),
+    reason: z
+      .enum([
+        'not_signed_in',
+        'not_member',
+        'program_inactive',
+        'channel_disabled',
+        'member_suspended',
+        'points_debt',
+        'below_minimum_order',
+        'not_enough_points',
+      ])
+      .nullable(),
+    min_points: z.number().int(),
+    max_points: z.number().int(),
+    step: z.number().int(),
+    point_value: z.string(),
+    currency: z.string().length(3),
+    spendable_points: z.number().int(),
+    applied_points: z.number().int(),
+    discount_amount: z.string(),
+  })
+  .meta({ id: 'CheckoutLoyaltyQuote' });
+
+export const checkoutLoyaltyQuote = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.loyalty_quote',
+  kind: 'get',
+  http: { method: 'GET', path: '/checkout/{id}/loyalty' },
+  title: 'Points a shopper can use on a checkout',
+  summary:
+    'For the signed-in shopper: whether loyalty points can pay part of this checkout, the slider bounds (`min_points`, `max_points`, `step`: a multiple of the step, at most the spendable points and the program’s maximum share of the order after other discounts), the value of a point and the points applied now. Not signed in: `eligible: false` with `not_signed_in`.',
+  input: z.object({ ...Id }),
+  output: CheckoutLoyaltyQuoteSchema,
+});
+
+export const checkoutLoyaltyPointsApply = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.loyalty_points_apply',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/loyalty/points' },
+  title: 'Pay part of a checkout with points',
+  summary:
+    'Holds `points` of the signed-in shopper for this checkout (replacing a hold already there) and applies them as an order discount (`source: loyalty`), after all other discounts; the points are spent when the order is placed and come back when the checkout expires or the hold is removed. Errors: UNAUTHENTICATED, LOYALTY_NOT_MEMBER, LOYALTY_INSUFFICIENT_POINTS, LOYALTY_REDEMPTION_LIMIT (below the minimum, not a multiple of the step, or over the maximum share of the order).',
+  input: z.object({ ...Id, ...Version, points: z.number().int().min(1).max(100_000_000) }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutLoyaltyPointsRemove = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.loyalty_points_remove',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/loyalty/points/remove' },
+  title: 'Stop paying with points',
+  summary:
+    'Removes the points discount and releases the held points. Removing when none are applied is a no-op. Errors: UNAUTHENTICATED.',
+  input: z.object({ ...Id, ...Version }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
 const GiftRule = { promotion_rule_id: z.string().min(1).max(64) };
 
 export const checkoutGiftDecline = registry.define({

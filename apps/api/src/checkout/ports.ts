@@ -24,7 +24,12 @@ import {
 } from '../shipping/checkout-delivery.js';
 import { CheckoutTaxes } from '../taxes/checkout-taxes.js';
 import type { PipelineDeps } from './pricing/pipeline.js';
-import { defaultPricingSteps, type PricingSteps } from './pricing/steps.js';
+import {
+  defaultPricingSteps,
+  type LoyaltyStep,
+  type PricingContext,
+  type PricingSteps,
+} from './pricing/steps.js';
 
 // Ports of the checkout module (F15). F15 reads other modules only through these: F07 variants and
 // listings (`CheckoutCatalog`, implemented by F07 in `products/checkout-catalog.ts`); F14
@@ -364,6 +369,101 @@ export class LateBoundCheckoutPayments implements CheckoutPayments {
   }
 }
 
+/** F20 `checkout.loyalty_quote` (F20 §8.9). */
+export type CheckoutLoyaltyQuote = {
+  eligible: boolean;
+  /** Why not: not_member, program_inactive, channel_disabled, member_suspended, points_debt, below_minimum_order, not_enough_points; null when eligible. */
+  reason: string | null;
+  minPoints: number;
+  maxPoints: number;
+  step: number;
+  /** Value of one point in the channel currency (numeric text). */
+  pointValue: string;
+  /** Spendable points (available − held elsewhere). */
+  spendable: number;
+  appliedPoints: number;
+};
+
+/**
+ * F20 points at checkout (implemented by F20 in `loyalty/checkout-points.ts`): the pricing step
+ * plus the hold's life (apply, remove, commit with the order, release).
+ */
+export interface CheckoutLoyalty extends LoyaltyStep {
+  quote(ctx: PricingContext, discountable: bigint): Promise<CheckoutLoyaltyQuote>;
+  /** Holds `points` for the checkout (replaces its hold); the pipeline caps it next. */
+  hold(
+    context: OperationContext,
+    ctx: PricingContext,
+    points: number,
+    expiresAt: Date | null,
+  ): Promise<void>;
+  /** Ends the checkout's hold (shopper removed it, customer detached, checkout expired). */
+  release(context: OperationContext, checkoutId: string): Promise<void>;
+  /** §8.8 step 7: the hold is spent on the order (same transaction; idempotent). */
+  commit(context: OperationContext, checkoutId: string, orderId: string): Promise<void>;
+}
+
+/** Nest token under which F20 provides its `CheckoutLoyalty` (bound at start-up). */
+export const CHECKOUT_LOYALTY = Symbol.for('commerce.checkout.loyalty');
+
+/** F20 not bound: no points at checkout. */
+export class NoCheckoutLoyalty implements CheckoutLoyalty {
+  version() {
+    return Promise.resolve('');
+  }
+  requote() {
+    return Promise.resolve(null);
+  }
+  quote(): Promise<CheckoutLoyaltyQuote> {
+    return Promise.resolve({
+      eligible: false,
+      reason: 'program_inactive',
+      minPoints: 0,
+      maxPoints: 0,
+      step: 1,
+      pointValue: '0',
+      spendable: 0,
+      appliedPoints: 0,
+    });
+  }
+  hold(): Promise<void> {
+    return Promise.reject(
+      new ApiError({ code: 'SERVICE_UNAVAILABLE', details: { module: 'F20' } }),
+    );
+  }
+  release() {
+    return Promise.resolve();
+  }
+  commit() {
+    return Promise.resolve();
+  }
+}
+
+export class LateBoundCheckoutLoyalty implements CheckoutLoyalty {
+  #target: CheckoutLoyalty = new NoCheckoutLoyalty();
+  bind(target: CheckoutLoyalty) {
+    this.#target = target;
+  }
+  version(ctx: PricingContext) {
+    return this.#target.version(ctx);
+  }
+  requote(ctx: PricingContext, discountable: bigint) {
+    return this.#target.requote(ctx, discountable);
+  }
+  quote(ctx: PricingContext, discountable: bigint) {
+    return this.#target.quote(ctx, discountable);
+  }
+  hold(context: OperationContext, ctx: PricingContext, points: number, expiresAt: Date | null) {
+    return this.#target.hold(context, ctx, points, expiresAt);
+  }
+  release(context: OperationContext, checkoutId: string) {
+    return this.#target.release(context, checkoutId);
+  }
+  commit(context: OperationContext, checkoutId: string, orderId: string) {
+    return this.#target.commit(context, checkoutId, orderId);
+  }
+}
+
 export type CheckoutDependencies = {
   audit: AuditWriter;
   catalog: CheckoutCatalog;
@@ -384,6 +484,8 @@ export type CheckoutDependencies = {
   payments: CheckoutPayments;
   /** F19 `consent.capture` for the marketing box at checkout (03 C-28). */
   marketingOptIn: MarketingOptIn;
+  /** F20 points at checkout (also the pipeline's step 4b). */
+  loyalty: CheckoutLoyalty;
   now: () => Date;
   /** §8.11: the platform key the per-environment recovery-token keys derive from. */
   recoveryKey: string;
@@ -408,6 +510,7 @@ export function resolveCheckoutDependencies(
 ): CheckoutDependencies {
   const delivery = options.delivery ?? new F17CheckoutDelivery();
   const bundles = options.bundles ?? new F11CheckoutBundles();
+  const loyalty = options.loyalty ?? new LateBoundCheckoutLoyalty();
   return {
     audit: options.audit ?? new DatabaseAuditWriter(),
     catalog: options.catalog ?? new DbCheckoutCatalog(),
@@ -420,6 +523,7 @@ export function resolveCheckoutDependencies(
       tenders: new CheckoutTenders(),
       delivery,
       bundles,
+      loyalty,
       ...options.steps,
     }),
     discounts: options.discounts ?? new F13CheckoutDiscountServices(),
@@ -428,6 +532,7 @@ export function resolveCheckoutDependencies(
     orders: options.orders ?? new LateBoundCheckoutOrders(),
     payments: options.payments ?? new LateBoundCheckoutPayments(),
     marketingOptIn: options.marketingOptIn ?? new LateBoundMarketingOptIn(),
+    loyalty,
     now: options.now ?? (() => new Date()),
     recoveryKey:
       options.recoveryKey ?? process.env['CHECKOUT_RECOVERY_KEY'] ?? DEVELOPMENT_RECOVERY_KEY,

@@ -1,7 +1,4 @@
 # Local stack: Postgres (app database) and Redis. Temporal is added with T4-A.
-# Pinned so the data volume stays the same whatever folder the repo lives in.
-name: commerce
-
 services:
   postgres:
     image: postgres:17-alpine

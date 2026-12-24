@@ -270,8 +270,32 @@ export interface Tenders {
 /** Step 1 of a bundle parent with stored choices (F11 §8.10.2; F15 build notes, BR-F15-06). */
 export type BundleChoicePrices = Pick<CheckoutBundles, 'unitPrice'>;
 
+/** F20 points at checkout (F20 §8.9, BR-F15-24): the checkout's hold as an order discount. */
+export type LoyaltyDiscount = {
+  /** The held `loyalty_redemption` (raw id): the discount's `source_id`. */
+  redemptionId: string;
+  points: number;
+  /** 4-decimal units, rounded to the minor unit. */
+  amount: bigint;
+  /** The loyalty program's name (merchant text). */
+  name: string;
+};
+
+/** Step 4b (F15 §8.1 loyalty pass): what F20 discounts after the F13 discounts. */
+export interface LoyaltyStep {
+  /** §8.2 hash input `loyalty`: the checkout's hold (id and points); '' without one. */
+  version(ctx: PricingContext): Promise<string>;
+  /**
+   * F20 `loyalty.checkout_requote`: the hold against the discountable subtotal (after F13, loyalty
+   * excluded). Lowers the hold when the cap fell; never raises it. Null without a hold.
+   */
+  requote(ctx: PricingContext, discountable: bigint): Promise<LoyaltyDiscount | null>;
+}
+
 export type PricingSteps = {
   basePrices: BasePrices;
+  /** F20 points; absent without the loyalty module (no loyalty discount). */
+  loyalty?: LoyaltyStep;
   /** Absent: a parent with choices keeps its step-1 base. */
   bundles?: BundleChoicePrices;
   discounts: DiscountEngine;
@@ -392,5 +416,6 @@ export function defaultPricingSteps(overrides: Partial<PricingSteps> = {}): Pric
     taxes: overrides.taxes ?? new NoTaxes(),
     tenders: overrides.tenders ?? new NoTenders(),
     ...(overrides.bundles ? { bundles: overrides.bundles } : {}),
+    ...(overrides.loyalty ? { loyalty: overrides.loyalty } : {}),
   };
 }
