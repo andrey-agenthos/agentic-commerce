@@ -1346,6 +1346,10 @@ Numbering is grouped by area (gaps intentional): 01–19 data layer, 20–34 seg
 - **BR-F19-165** In the MVP, publishing affects new enrollments only (`migration_policy = keep`), or the merchant exits everyone (`exit_all`). `migrate` comes with F19.14 part 2.
 - **BR-F19-166** Changing a live automation requires `automations:publish` on every surface: dashboard, API and MCP, including AI agents.
 - **BR-F19-167** Imported or back-dated activity never starts an automation: events emitted by F23 imports and events whose `occurred_at` is more than 24 h old are ignored as triggers.
+- **BR-F19-168** `issue_coupon.min_days_between_codes` limits how often one customer gets a code from the same automation. When an earlier enrollment of the customer in this automation issued a code within that many days, no code is issued and the enrollment continues through `limited`. Test enrollments do not count. A repeated run of the same step is not "earlier" and returns its own code. *Abandoned cart* uses 90 days.
+- **BR-F19-169** An email that shows a code from a `issue_coupon` step reads the code, value and `expires_at` from `coupons.<key>`, never from typed text. If the code is expired, used or deactivated when the email is about to be sent, the email is not sent (`skip_condition`) and the enrollment continues.
+- **BR-F19-170** In an email with a cart, every cart link carries the code of the discount block as `voucher=<code>`, so the shopper does not type it (03 C-02). The code is not added when the email shows none.
+- **BR-F19-171** The wait before the first *Abandoned cart* email **is** the channel setting `abandonment_threshold_minutes` (F15, 15 minutes to 7 days). Turning the automation on writes the chosen value for its channels through `channel_checkout_settings.update`; 15 minutes is preselected. Without permission for that operation the current value is shown read-only. The F15 default of 60 minutes is unchanged for channels without the automation. Carts are checked every 5 minutes, so an email can be up to 5 minutes later.
 
 ---
 
@@ -2082,7 +2086,7 @@ Evaluated: on matching events/segment changes for the person (event router keeps
 | `customer_group` | `next` | `{action: "add|remove", customer_group_id}` | F14 static groups only |
 | `tag` | `next` | `{action: "add|remove", tags: ["vip-2027"]}` | Updates `custom.tags` string_list |
 | `static_segment` | `next` | `{action: "add|remove", segment_id}` | Static segments only |
-| `issue_coupon` | `next`, `failure` | `{voucher_id (template), expires_in: {amount: 14, unit: "day"} | expires_at_expression, starts_at_expression?, prefix: "CART", value_override?: {type: "percentage|fixed", value}, min_spend_override?: {amount, currency}, channel_id_from: "trigger|customer_last_channel"}` | Calls F13 `voucher_code.issue` with idempotency key; output `context.coupons.<key> = {code, voucher_code_id, expires_at, value_display, starts_at}` |
+| `issue_coupon` | `next`, `failure` | `{voucher_id (template), expires_in: {amount: 14, unit: "day"} | expires_at_expression, starts_at_expression?, prefix: "CART", value_override?: {type: "percentage|fixed", value}, min_spend_override?: {amount, currency}, channel_id_from: "trigger|customer_last_channel", min_days_between_codes?: 1–730}` | **MVP:** config `{voucher_id, validity_days, min_days_between_codes?}` and a third port `limited` (BR-F19-168). Calls F13 `voucher.issue_personal_code` with the idempotency key as `issue_reference` (BR-F19-59); output `context.coupons.<key> = {code, voucher_code_id, expires_at, value_display, starts_at}` |
 | `loyalty_points` | `next`, `failure` | `{points: 100 (signed, ≠ 0, |p| ≤ 100000) | points_expression, note: "Review bonus", expires_in_days?}` | F20 `loyalty.points_adjust` (§2.2) |
 | `notify_staff` | `next` | `{channel: "in_app|email|slack", kind: "notification|task", title (Liquid), body (Liquid), recipients: {user_ids, role_ids, emails}, slack_connection_id?, slack_channel?, task: {assignee_user_id?, due_in_hours: 24}, link: "customer|order|checkout"}` | F25 `staff_notification` / email (staff template) / Slack via F24 |
 | `update_metadata` | `next` | `{target: "order|checkout|customer", visibility: "public|private", set: {"recovery_email_count": "{{ journey.messages_sent }}"}, unset: []}` | Keys must be under `automation.` namespace (`metadata.automation.*`) |
@@ -2177,6 +2181,7 @@ Run on every draft save (async, < 1 s for 200 nodes) and blocking on publish. Er
 | `JRN_GOAL_WINDOW` | error | Goal window > 90 d |
 | `JRN_SEGMENT_INVALID` | error | Referenced segment archived/missing |
 | `JRN_COUPON_TEMPLATE_INVALID` | error | Voucher not template/inactive |
+| `JRN_COUPON_EXPIRES_EARLY` | warning | The waits between an `issue_coupon` step and a later email that shows its code are not at least 1 day shorter than `validity_days` |
 | `JRN_LOYALTY_PROGRAM_INACTIVE` | error | loyalty node without active F20 program |
 | `JRN_WEBHOOK_URL_INVALID` | error | Not https / private host |
 | `JRN_ORDER_ACTION_UNTRUSTED` | error | order_action with untrusted (storefront) trigger |
@@ -2462,17 +2467,37 @@ The four MVP automations are reduced settings of R1, R4, R6 and R10. They use on
 
 | On screen | Recipe key | Trigger | Default steps | Exit conditions | Re-entry |
 |---|---|---|---|---|---|
-| Abandoned cart | `abandoned_cart` | `checkout.abandoned`, any step, with an email address | Email → wait 1 day → email → wait 2 days → last email, optional code | `order.created`; cart empty | after 7 days |
+| Abandoned cart | `abandoned_cart` | `checkout.abandoned`, any step, with an email address | Email → wait 1 day → discount code → email → wait 5 days → last email (details below) | `order.created`; cart empty | after 7 days |
 | Welcome new subscribers | `welcome_series` | `messaging.consent.changed` to subscribed, `channel = email` | Email, optional code → wait 3 days → email | unsubscribed | never |
 | After a purchase | `post_purchase_thank_you` | `order.fulfillment.delivered` | Wait 3 days → thank you and care tips | order cancelled or returned | always, once per order |
 | Win back customers | `win_back` | `segment_entered` of the audience "ordered before, but not in the last 90 days" | Email → wait 7 days → email, optional code | `order.created` | after 180 days |
 
-- R1 and R2 are one automation until `checkout.abandoned` carries `furthest_step` (03 C-02). The first email goes out as soon as the event arrives: the channel's abandonment threshold is already the wait.
+- R1 and R2 are one automation until `checkout.abandoned` carries `furthest_step` (03 C-02). The first email goes out as soon as the event arrives: the channel's abandonment threshold is already the wait (BR-F19-171).
 - *After a purchase* starts only when a delivery is recorded, by tracking or by staff (`fulfillment.mark_delivered`). The setup screen says so.
 - *Win back* uses the daily comparison of F19.5 part 1, not the membership engine.
 - These are marketing emails and go only to people who agreed. Whether a cart reminder may be sent without consent in Bosnia and Herzegovina is part of the legal review (90 §K8).
 - Seeded emails exist in `en`, `bs`, `hr` and `sr` (Latin script).
 - The default publish policy is `keep` (BR-F19-165), not `migrate` as in §8.15.1.
+
+**Abandoned cart, default flow** (decided 2026-12-22)
+
+```
+start (checkout.abandoned, 15 min after the last activity by default)
+ → m1  send_email "You left something behind"                      no discount
+ → d1  delay 1 day
+ → k1  issue_coupon {validity_days: 7, min_days_between_codes: 90}
+      next              → m2  send_email "Here's 10 % off your cart"
+                        → d2  delay 5 days
+                        → m3  send_email "Your 10 % code expires on {date}"
+      limited, failure  → m2b send_email "Your cart is still here"
+                        → d2b delay 5 days
+                        → m3b send_email "Still thinking it over?"
+```
+
+- The first email has no discount: some shoppers were only distracted and buy at full price.
+- The last email is about the code expiring, not about the cart being deleted. Cart lifetime stays at the F15 defaults (60 days for a guest with an email address, 90 for a customer) and the emails never state a deletion date.
+- Setup form: wait before the first email (15 minutes by default), the two waits, texts, discount on/off with value (10 %), validity (7 days) and "at most one code per customer every [90] days". With the discount off, only the `m2b` path is compiled.
+- When no voucher is chosen, the setup creates one of 10 % with personal codes (needs `discounts:write`).
 
 #### 8.15.1 Framework
 
@@ -3106,6 +3131,7 @@ Every other `drop_reason` also has a text before the feature that can produce it
 | `JRN_MISSING_TEMPLATE` | This step has no email yet. |
 | `JRN_TEMPLATE_CONTEXT_MISSING` | This email shows cart items, but the automation doesn't start from a cart. |
 | `JRN_COUPON_TEMPLATE_INVALID` | This discount is no longer active. Choose another. |
+| `JRN_COUPON_EXPIRES_EARLY` | The code expires before this email is sent. Make the code valid for longer, or wait less. |
 
 #### 8.20.6 Checks
 
@@ -3494,17 +3520,17 @@ A per-user switch **Show technical details**, off by default. It reveals ids, st
 - **Step editor:** the accepted canvas (`../design/admin-ui` §6) with four steps: Send an email, Wait, Check, Give a discount code. How often, when to stop and sending hours are automation settings, not steps. An empty path simply ends.
 - **One-time email:** Audience → Email → Time → Check and send. The last step lists how many will receive it and how many will be skipped, by reason.
 - **Audiences:** "match all" or "match any", phrase picker by category, live count, 20 sample customers, who can receive email.
-- **Email editor:** eight blocks (§1.4). Personal details are chips such as **First name**; inserting one asks "If we don't know it, write…". The footer with unsubscribe link and address cannot be removed from marketing emails.
+- **Email editor:** eight blocks (§1.4). Personal details are chips such as **First name**; inserting one asks "If we don't know it, write…". The discount block shows the code, its value and its expiry date; **Code expiry date** is also a chip for the subject and text. The footer with unsubscribe link and address cannot be removed from marketing emails.
 - **Results:** per automation, step and one-time email. The screen states the rule: "An order counts when the customer clicked an email up to 5 days earlier."
 
 Example, as the merchant reads it:
 
-> **Starts when** a customer leaves items in their cart
+> **Starts when** a customer leaves items in their cart for 15 minutes
 > **1. Send an email** "You left something behind"
 > **2. Wait** 1 day
-> **3. Check:** is the cart worth at least 100 KM?
-> – **Yes:** give a 10 % discount code, valid for 2 days, then send "A little something for you"
-> – **No:** send "Your cart is still here"
+> **3. Give a discount code:** 10 %, valid for 7 days, at most one per customer every 90 days
+> – **Got a code:** send "Here's 10 % off your cart", wait 5 days, then send "Your 10 % code expires on 8 March"
+> – **No code this time:** send "Your cart is still here", wait 5 days, then send "Still thinking it over?"
 > **Stop early when** they place an order · **How often:** each time, with at least 7 days between · **Sending hours:** 08:00–21:00
 
 ### 12.1 Navigation (Store dashboard, F25 shell)
@@ -3834,6 +3860,11 @@ Journey, broadcast and segment screens here, and F13, F20, F11, F21, F27 screens
 - **AC-F19-92** Given a one-time email to 1,000 customers of whom 150 reached the limit, then the *Check and send* step says 150 will be skipped and the results list them with that reason.
 - **AC-F19-93** Given an email clicked on day 1 and an order on day 4, then the order and its revenue appear for that email; a refund reduces the revenue.
 - **AC-F19-94** Given the dashboard language is Bosnian, Croatian or Serbian, then every MVP automation screen contains no banned word and no English text.
+- **AC-F19-95** Given *Abandoned cart* with default settings and a cart left on 1 March at 10:00, when the shopper does nothing, then email 1 is sent at about 10:15, email 2 with a code on 2 March, and email 3 with the same code and its real expiry date on 7 March.
+- **AC-F19-96** Given a customer who got a code from *Abandoned cart* 30 days ago, when they abandon a cart again, then they get the emails without a discount and no code is issued; after 90 days they can get one again.
+- **AC-F19-97** Given the shopper opens the cart link of email 2 on the same or another device, then the cart opens and the code is applied without typing, on another device at the latest when they enter the email address the code belongs to.
+- **AC-F19-98** Given the code was used or deactivated before email 3, then email 3 is not sent and the results show why.
+- **AC-F19-99** Given a code valid for 3 days and a wait of 5 days before the email that shows it, then publishing shows the warning "The code expires before this email is sent."
 
 ---
 
@@ -3886,14 +3917,14 @@ Part 1 of these slices is the campaigns MVP; part 2 is the rest of the row above
 | Slice | Part 1 (MVP) | Part 1 needs | Done when (part 1) |
 |---|---|---|---|
 | F19.5 | *Audiences*: stored definitions, compiled on demand; F14 rules through `customer.match_rules`, plus consent, purchases (F18 `order.customers_by_purchase`) and email activity; count, samples; daily comparison for audiences that start an automation | F19.34, F19.35, 03 C-27 | AC-89, 90 |
-| F19.10 | *Email editor*: eight blocks, personal-detail chips with fallback, phone and desktop preview | F19.9, F19.34 | AC-88 |
+| F19.10 | *Email editor*: eight blocks, personal-detail chips with fallback, discount block with expiry date and code in the cart link, phone and desktop preview | F19.9, F19.34 | AC-88, 97 (link) |
 | F19.13 | *Model*: versions, graph schema and validator for the MVP triggers and nodes | F19.9 | AC-27, 28 for MVP nodes |
 | F19.14 | *Engine*: event and audience triggers, entry, re-entry, waits, condition, exit conditions, goal, pause and stop, per-step counts, `JourneyExecutor` port | F19.13 part 1, F19.5 part 1 | AC-87 |
-| F19.15 | *Steps*: `send_email`, `issue_coupon` | F19.14 part 1, F19.11, F13 personal codes | one code per customer on re-execution |
+| F19.15 | *Steps*: `send_email`, `issue_coupon` | F19.14 part 1, F19.11, F13 personal codes | one code on re-execution; AC-96, 98, 99 |
 | F19.19 | *One-time emails*: four-step flow, schedule in store time, pause and cancel | F19.5 part 1, F19.10 part 1 | AC-92 |
 | F19.20 | *Results*: last-click orders and revenue, cancellations and refunds; default of `attribution_open_window_hours` changed to 0 | F19.11, F18 | AC-93 |
 | F19.18 | *Step editor*: canvas with the four steps, problems list, test email, simplified publish dialog | F19.13–F19.15 part 1, F19.34 | §12.0.3 |
-| F19.21 | *Four ready-made automations* (§8.15.0) with setup forms and seeded emails | all of the above | AC-87, 94 |
+| F19.21 | *Four ready-made automations* (§8.15.0) with setup forms and seeded emails; default flow of *Abandoned cart* | all of the above, F15 cart link with code (03 C-02) | AC-87, 94, 95, 97 |
 
 One-time emails and automations do not depend on each other, so either can ship first.
 
