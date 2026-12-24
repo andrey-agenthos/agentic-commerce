@@ -58,6 +58,28 @@ const ATTRIBUTE = {
   updated_at: '2026-01-02T00:00:00.000Z',
 };
 
+const typeUsage = (id: string, name: string, level: string, option = false) => ({
+  id,
+  name,
+  level,
+  is_variant_selection: option,
+  required: false,
+  product_count: 6,
+});
+const USAGE = {
+  product_types: [
+    typeUsage('pty_1', 'Shirt', 'variant', true),
+    typeUsage('pty_2', 'Mug', 'product'),
+    ...[3, 4, 5, 6].map((n) => typeUsage(`pty_${String(n)}`, `Type ${String(n)}`, 'variant')),
+  ],
+  page_types: [],
+  products: 12,
+  variants: 30,
+  pages: 0,
+  published_products: 9,
+  references: {},
+};
+
 const IMPACT = { product_types: 2, products: 12, variants: 30, pages: 0, values: 5000 };
 
 const REPORT = {
@@ -141,6 +163,7 @@ function setup(path: string, permissions: string[] = ALL) {
           ? json(200, { deleted: true, impact: IMPACT, report: REPORT })
           : json(200, { deleted: false, impact: IMPACT, report: REPORT });
       }
+      if (/^\/env\/api\/attribute\/[^/]+\/usage/.test(url)) return json(200, USAGE);
       if (method === 'POST' && url === '/env/api/attribute') {
         return json(201, { ...ATTRIBUTE, id: 'atr_new', name: 'Fabric', slug: 'fabric' });
       }
@@ -166,52 +189,165 @@ describe('attributes list', () => {
   });
 });
 
+const createdWith = (calls: readonly Call[]): Record<string, unknown> | null => {
+  const post = calls.find((call) => call.method === 'POST' && call.url === '/env/api/attribute');
+  return post ? (JSON.parse(post.body) as Record<string, unknown>) : null;
+};
+const save = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByRole('button', { name: /^Create$|^Create ⌘S|^Create Ctrl/ }));
+};
+const pickType = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  await user.click(screen.getByRole('combobox', { name: 'Input type' }));
+  await user.click(await screen.findByRole('option', { name }));
+};
+const openMenu = async (user: ReturnType<typeof userEvent.setup>, item: string) => {
+  await user.click(await screen.findByRole('button', { name: 'More actions' }));
+  await user.click(await screen.findByRole('menuitem', { name: item }));
+};
+
 describe('creating an attribute', () => {
-  it('picks a type, then creates the attribute and opens it', async () => {
+  it('creates the attribute with its values and properties in one call (AC-F06-61)', async () => {
     const user = userEvent.setup();
     const { calls } = setup(`${BASE}/attributes/new`);
-    await user.click(await screen.findByRole('button', { name: /^Dropdown/ }));
-    expect(await screen.findByRole('heading', { name: 'New Dropdown attribute' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Create attribute' }));
-    expect(await screen.findByText('Name is required.')).toBeTruthy();
-    await user.type(screen.getByLabelText('Name'), 'Fabric');
-    await user.click(screen.getByRole('button', { name: 'Create attribute' }));
+    expect(await screen.findByRole('heading', { name: 'Create attribute' })).toBeTruthy();
+    await user.type(screen.getByLabelText('Name'), 'Vrsta đona');
+    expect(screen.getByLabelText<HTMLInputElement>('Slug').value).toMatch(/^vrsta-dj?ona$/);
+    expect(screen.getByText(/No values yet/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Add value' }));
+    await user.type(screen.getByLabelText('Value 1'), 'Guma{Enter}');
+    // Enter opened and focused the next row.
+    await user.keyboard('Koža{Enter}');
+    await user.click(screen.getByRole('switch', { name: 'Required to publish' }));
+    expect(createdWith(calls)).toBeNull();
+    await save(user);
     await waitFor(() => {
-      const post = calls.find(
-        (call) => call.method === 'POST' && call.url === '/env/api/attribute',
-      );
-      expect(post).toBeTruthy();
-      expect(JSON.parse(post?.body ?? '{}')).toMatchObject({
+      expect(createdWith(calls)).toMatchObject({
         input_type: 'dropdown',
         attribute_type: 'product_type',
-        name: 'Fabric',
+        name: 'Vrsta đona',
+        value_required: true,
+        // The third row was opened by Enter and left empty.
+        values: [{ name: 'Guma' }, { name: 'Koža' }],
+      });
+    });
+    expect(await screen.findByRole('heading', { name: 'Color' })).toBeTruthy();
+  });
+
+  it('asks for the name and refuses a repeated value (AC-F06-62)', async () => {
+    const user = userEvent.setup();
+    const { calls } = setup(`${BASE}/attributes/new`);
+    await user.click(await screen.findByRole('button', { name: 'Add value' }));
+    await user.type(screen.getByLabelText('Value 1'), 'Red{Enter}');
+    await user.type(screen.getByLabelText('Value 2'), 'RED');
+    await save(user);
+    expect(await screen.findByText('Name is required.')).toBeTruthy();
+    expect(screen.getByText('This name is already in the list.')).toBeTruthy();
+    expect(screen.getByLabelText('Value 2').getAttribute('aria-invalid')).toBe('true');
+    expect(createdWith(calls)).toBeNull();
+  });
+
+  it('keeps a slug the user wrote', async () => {
+    const user = userEvent.setup();
+    setup(`${BASE}/attributes/new`);
+    await user.type(await screen.findByLabelText('Name'), 'Sole');
+    await user.type(screen.getByLabelText('Slug'), '-type');
+    await user.type(screen.getByLabelText('Name'), 's');
+    expect(screen.getByLabelText<HTMLInputElement>('Slug').value).toBe('sole-type');
+  });
+
+  it('offers all 14 input types and shows what the chosen one needs', async () => {
+    const user = userEvent.setup();
+    const { calls } = setup(`${BASE}/attributes/new`);
+    await user.click(await screen.findByRole('combobox', { name: 'Input type' }));
+    expect(await screen.findAllByRole('option')).toHaveLength(14);
+    await user.click(screen.getByRole('option', { name: 'Number' }));
+    expect(screen.queryByText(/No values yet/)).toBeNull();
+    await user.type(screen.getByLabelText('Name'), 'Weight');
+    await user.click(screen.getByRole('combobox', { name: 'Unit system' }));
+    await user.click(await screen.findByRole('option', { name: 'Weight' }));
+    await save(user);
+    expect(await screen.findByText('Choose a unit.')).toBeTruthy();
+    await user.click(screen.getByRole('combobox', { name: 'Unit' }));
+    await user.click(await screen.findByRole('option', { name: 'g' }));
+    await save(user);
+    await waitFor(() => {
+      expect(createdWith(calls)).toMatchObject({
+        input_type: 'numeric',
+        unit_system: 'weight',
+        unit: 'g',
       });
     });
   });
 
-  it('offers all 14 input types in the picker', async () => {
+  it('asks a swatch value for its color, typed or pasted in bulk', async () => {
+    const user = userEvent.setup();
+    const { calls } = setup(`${BASE}/attributes/new?type=swatch&kind=page_type`);
+    await user.type(await screen.findByLabelText('Name'), 'Color');
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Pages' }).ariaChecked).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Bulk add' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByRole('textbox'), 'Navy #1F2A44');
+    await user.click(within(dialog).getByRole('button', { name: 'Add 1 values' }));
+    await user.click(screen.getByRole('button', { name: 'Add value' }));
+    await user.type(await screen.findByLabelText('Value 2'), 'Red');
+    await save(user);
+    expect(await screen.findByText('Pick a color.')).toBeTruthy();
+    await user.type(screen.getByLabelText('Color of value 2'), '#FF0000');
+    await save(user);
+    await waitFor(() => {
+      expect(createdWith(calls)).toMatchObject({
+        attribute_type: 'page_type',
+        values: [
+          { name: 'Navy', swatch_hex: '#1F2A44' },
+          { name: 'Red', swatch_hex: '#FF0000' },
+        ],
+      });
+    });
+  });
+
+  it('turns off what the storefront cannot do with a hidden attribute or the new type', async () => {
+    const user = userEvent.setup();
     setup(`${BASE}/attributes/new`);
-    await screen.findByRole('button', { name: /^Dropdown/ });
-    const cards = screen
-      .getAllByRole('button')
-      .filter((button) => button.className.includes('rounded-lg'));
-    expect(cards).toHaveLength(14);
+    const filter = await screen.findByRole('switch', { name: 'Filterable in storefront' });
+    await user.click(filter);
+    expect(filter.ariaChecked).toBe('true');
+    await user.click(screen.getByRole('switch', { name: 'Visible in storefront' }));
+    expect(filter.ariaChecked).toBe('false');
+    expect(filter).toBeDisabled();
+    await user.click(screen.getByRole('switch', { name: 'Visible in storefront' }));
+    await user.click(filter);
+    await pickType(user, 'Short text');
+    expect(filter.ariaChecked).toBe('false');
+    expect(filter).toBeDisabled();
   });
 });
 
 describe('attribute detail', () => {
-  it('shows the cards of a dropdown and locks the slug while types use it', async () => {
+  it('shows the locked type, the values and the usage on one page (AC-F06-63)', async () => {
+    const user = userEvent.setup();
     setup(`${BASE}/attributes/atr_1`);
     expect(await screen.findByRole('heading', { name: 'Color' })).toBeTruthy();
     expect(screen.getByLabelText<HTMLInputElement>('Slug').disabled).toBe(true);
+    expect(screen.getByLabelText<HTMLInputElement>('Input type').value).toBe('Dropdown');
+    expect(screen.getByLabelText('Input type')).toBeDisabled();
     expect(screen.getByText(/Allow creating new values/)).toBeTruthy();
+    expect(await screen.findByText('Shade 0')).toBeTruthy();
+    const usage = within(screen.getByRole('region', { name: 'Usage' }));
+    expect(await usage.findByText('6 product types')).toBeTruthy();
+    expect(usage.getByRole('link', { name: 'Shirt' }).getAttribute('href')).toContain(
+      '/product-types/pty_1',
+    );
+    expect(usage.getByText('Option')).toBeTruthy();
+    expect(usage.queryByText('Type 6')).toBeNull();
+    await user.click(usage.getByRole('button', { name: '+1 more' }));
+    expect(await screen.findByRole('link', { name: 'Type 6' })).toBeTruthy();
   });
 
   it('hides write actions without permission', async () => {
     setup(`${BASE}/attributes/atr_1`, ['attributes:read']);
     expect(await screen.findByRole('heading', { name: 'Color' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Delete…' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Change slug…' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add value' })).toBeNull();
   });
 });
 
@@ -219,7 +355,7 @@ describe('delete dialog (AC-F06-54)', () => {
   it('keeps Delete disabled until the preview loaded and the slug matches', async () => {
     const user = userEvent.setup();
     const { calls } = setup(`${BASE}/attributes/atr_1`);
-    await user.click(await screen.findByRole('button', { name: 'Delete…' }));
+    await openMenu(user, 'Delete…');
     const dialog = await screen.findByRole('dialog');
     const confirm = within(dialog).getByRole('button', { name: 'Delete attribute' });
     expect((confirm as HTMLButtonElement).disabled).toBe(true);
@@ -254,7 +390,7 @@ describe('change slug dialog', () => {
   it('sends the new slug with confirmation and refreshes', async () => {
     const user = userEvent.setup();
     const { calls } = setup(`${BASE}/attributes/atr_1`);
-    await user.click(await screen.findByRole('button', { name: 'Change slug…' }));
+    await openMenu(user, 'Change slug…');
     const dialog = await screen.findByRole('dialog');
     const input = within(dialog).getByLabelText('New slug');
     await user.clear(input);
@@ -267,7 +403,7 @@ describe('change slug dialog', () => {
   });
 });
 
-describe('values tab (AC-F06-53)', () => {
+describe('values card (AC-F06-53)', () => {
   it('loads a 5 000-value attribute incrementally and keeps the DOM small', async () => {
     const { calls } = setup(`${BASE}/attributes/atr_1?tab=values`);
     expect(await screen.findByText('Shade 0')).toBeTruthy();
@@ -316,6 +452,26 @@ describe('values tab (AC-F06-53)', () => {
         (call) => call.method === 'POST' && call.url.startsWith('/env/api/attribute-value'),
       );
       expect(JSON.parse(post?.body ?? '{}')).toMatchObject({ name: 'Teal' });
+    });
+    // The card stands in the attribute's form: Enter saves the value, not the attribute.
+    expect(calls.some((call) => call.method === 'PATCH')).toBe(false);
+  });
+
+  it('renames a value and moves it from its row menu', async () => {
+    const user = userEvent.setup();
+    const { calls } = setup(`${BASE}/attributes/atr_1`);
+    await user.click(await screen.findByRole('button', { name: 'Actions for Shade 1' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Move up' }));
+    await waitFor(() => {
+      const post = calls.find((call) => call.url.includes('reorder'));
+      expect(JSON.parse(post?.body ?? '{}')).toMatchObject({ moves: [{ position: 0 }] });
+    });
+    await user.click(screen.getByRole('button', { name: 'Edit Shade 1' }));
+    const input = await screen.findByRole('textbox', { name: 'Edit Shade 1' });
+    await user.clear(input);
+    await user.type(input, 'Sky{Enter}');
+    await waitFor(() => {
+      expect(calls.some((call) => call.body.includes('"name":"Sky"'))).toBe(true);
     });
   });
 });

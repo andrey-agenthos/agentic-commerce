@@ -1,33 +1,41 @@
-import type { Attribute } from '@commerce/contracts';
+import { callOperation } from '@commerce/api-client';
+import { attributeGet, type Attribute } from '@commerce/contracts';
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
+import { Ellipsis } from 'lucide-react';
 import { useState } from 'react';
-import { useFormContext } from 'react-hook-form';
 import { can, dashboardContextQuery } from '../../dashboard';
-import { Card, DetailForm, DetailLayout, MetadataEditor } from '../../../shared/form';
+import { Card, DetailForm, DetailLayout } from '../../../shared/form';
 import { useFormat, useT, type MessageDescriptor } from '../../../shared/i18n';
-import { Button, PageHeader, StatusBadge, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
-import { attributeGroupsQuery, attributeQuery, validateExistingQuery } from '../api/queries';
 import {
-  BasicsCard,
-  DashboardCard,
-  EditorCard,
-  RequirementsCard,
-  StorefrontCard,
-  ValidationCard,
-} from '../components/attribute-cards';
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  PageHeader,
+  StatusBadge,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from '../../../shared/ui';
+import { attributeGroupsQuery, attributeQuery, validateExistingQuery } from '../api/queries';
+import { EditorCard, GeneralCard, SearchCard, ValidationCard } from '../components/attribute-cards';
 import {
   ChangeSlugDialog,
   ChangeUnitDialog,
   ConvertDialog,
   DeleteAttributeDialog,
 } from '../components/attribute-dialogs';
+import { MetadataCard } from '../components/metadata-card';
+import { PropertiesCard } from '../components/properties-card';
 import { TranslationsTab } from '../components/translations-tab';
-import { UsageTab } from '../components/usage-tab';
+import { UsageCard, UsageTab } from '../components/usage-card';
 import { ReviewSheet } from '../components/value-dialogs';
-import { ValuesTab } from '../components/values-tab';
+import { ValuesCard } from '../components/values-card';
 import { useAttributeEditor } from '../hooks/use-attribute-editor';
-import { hasValuesTab } from '../lib/input-types';
+import { hasValues } from '../lib/input-types';
 import { attributesMessages as m } from '../lib/messages';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/attributes/$attributeId');
@@ -42,57 +50,96 @@ const FIELD_LABEL: Record<string, MessageDescriptor> = {
   help_text: m.fields.helpText,
   placeholder: m.fields.placeholder,
   config: m.cards.validation,
+  value_required: m.properties.required,
+  visible_in_storefront: m.properties.visible,
+  filterable_in_storefront: m.properties.filterable,
+  badge_in_storefront: m.properties.badge,
+  filterable_in_dashboard: m.properties.filterableDashboard,
+  available_in_grid: m.properties.grid,
+  is_unique: m.properties.unique,
+  storefront_search_weight: m.fields.searchWeight,
+  value_sort: m.fields.valueSort,
   metadata: m.metadata.public,
   private_metadata: m.metadata.private,
 };
 
-type Tab = 'general' | 'values' | 'usage' | 'translations' | 'metadata';
-type Dialog = 'delete' | 'slug' | 'unit' | 'convert' | null;
+type Tab = 'general' | 'usage' | 'translations';
+type Dialog = 'delete' | 'slug' | 'unit' | 'convert';
 
-function MetadataPanel() {
+function SummaryCard({ attribute }: { attribute: Attribute }) {
   const t = useT();
-  const { control } = useFormContext();
+  const format = useFormat();
   return (
-    <Card
-      title={t(m.detail.tabMetadata)}
-      control={control}
-      fields={['metadata', 'private_metadata']}
-    >
-      <MetadataEditor control={control} name="metadata" label={m.metadata.public} />
-      <MetadataEditor control={control} name="private_metadata" label={m.metadata.private} />
+    <Card title={t(m.detail.summary)}>
+      <p className="text-muted-fg text-xs">
+        {t(m.detail.created, { date: format.date(attribute.created_at) })}
+      </p>
+      <p className="text-muted-fg text-xs">
+        {t(m.detail.updated, { date: format.date(attribute.updated_at) })}
+      </p>
+      <p className="text-muted-fg num text-xs">
+        {t(m.detail.version, { version: attribute.version })}
+      </p>
     </Card>
   );
 }
 
-function SummaryRail({ attribute }: { attribute: Attribute }) {
+function ActionsMenu({
+  attribute,
+  canWrite,
+  canDelete,
+  onOpen,
+}: {
+  attribute: Attribute;
+  canWrite: boolean;
+  canDelete: boolean;
+  onOpen: (dialog: Dialog) => void;
+}) {
   const t = useT();
-  const format = useFormat();
+  const items: { dialog: Dialog; label: MessageDescriptor; show: boolean }[] = [
+    { dialog: 'slug', label: m.detail.changeSlug, show: canWrite },
+    {
+      dialog: 'unit',
+      label: m.detail.changeUnit,
+      show: canWrite && attribute.unit_system !== 'none',
+    },
+    { dialog: 'convert', label: m.detail.convert, show: canWrite },
+  ];
   return (
-    <>
-      <Card title={t(m.detail.summary)}>
-        <dl className="grid grid-cols-2 gap-2 text-sm">
-          <dt className="text-muted-fg">{t(m.detail.inputType)}</dt>
-          <dd>{t(m.types[attribute.input_type])}</dd>
-          <dt className="text-muted-fg">{t(m.detail.usedFor)}</dt>
-          <dd>{t(m.usedFor[attribute.attribute_type])}</dd>
-        </dl>
-        <p className="text-muted-fg text-xs">
-          {t(m.detail.created, { date: format.date(attribute.created_at) })}
-        </p>
-        <p className="text-muted-fg text-xs">
-          {t(m.detail.updated, { date: format.date(attribute.updated_at) })}
-        </p>
-        <p className="text-muted-fg num text-xs">
-          {t(m.detail.version, { version: attribute.version })}
-        </p>
-      </Card>
-      <Card title={t(m.detail.usageCard)}>
-        <p className="text-sm">
-          {t(m.detail.usageTypes, { count: attribute.assigned_type_count })}
-        </p>
-        <p className="text-sm">{t(m.detail.usageOwners, { count: attribute.usage_count })}</p>
-      </Card>
-    </>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="icon" aria-label={t(m.detail.menu)}>
+          <Ellipsis aria-hidden="true" className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {items
+          .filter((item) => item.show)
+          .map((item) => (
+            <DropdownMenuItem
+              key={item.dialog}
+              onSelect={() => {
+                onOpen(item.dialog);
+              }}
+            >
+              {t(item.label)}
+            </DropdownMenuItem>
+          ))}
+        {canDelete ? (
+          <>
+            {canWrite ? <DropdownMenuSeparator /> : null}
+            <DropdownMenuItem
+              destructive
+              onSelect={() => {
+                onOpen('delete');
+              }}
+            >
+              {t(m.detail.delete)}
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -116,19 +163,21 @@ function AttributeEditor({ attribute: initial }: { attribute: Attribute }) {
   const editor = useAttributeEditor({ client, environmentId, attribute: initial });
   const canWrite = can(dashboard.permissions, 'attributes:write');
   const canDelete = can(dashboard.permissions, 'attributes:delete');
-  const tab: Tab =
-    search.tab === 'values' && !hasValuesTab(attribute.input_type)
-      ? 'general'
-      : (search.tab ?? 'general');
-  const [dialog, setDialog] = useState<Dialog>(null);
+  // `?tab=values` and `?tab=metadata` are older links to what is now on General.
+  const tab: Tab = search.tab === 'usage' || search.tab === 'translations' ? search.tab : 'general';
+  const [dialog, setDialog] = useState<Dialog | null>(null);
   const [review, setReview] = useState(false);
   const check = useQuery({
     ...validateExistingQuery(api, environmentId, attribute.id),
     enabled: attribute.usage_count > 0,
   });
   const invalid = check.data?.invalid_count ?? 0;
-  const formTab = tab === 'general' || tab === 'metadata';
 
+  const valuesChanged = async () => {
+    const latest = await callOperation(client, attributeGet, { id: attribute.id });
+    queryClient.setQueryData(attributeQuery(api, environmentId, attribute.id).queryKey, latest);
+    editor.adopt(latest);
+  };
   const refresh = () => {
     void queryClient.invalidateQueries();
   };
@@ -155,12 +204,10 @@ function AttributeEditor({ attribute: initial }: { attribute: Attribute }) {
       refresh();
     },
   };
-  const tabs: { value: Tab; label: MessageDescriptor; show: boolean }[] = [
-    { value: 'general', label: m.detail.tabGeneral, show: true },
-    { value: 'values', label: m.detail.tabValues, show: hasValuesTab(attribute.input_type) },
-    { value: 'usage', label: m.detail.tabUsage, show: true },
-    { value: 'translations', label: m.detail.tabTranslations, show: true },
-    { value: 'metadata', label: m.detail.tabMetadata, show: true },
+  const tabs: { value: Tab; label: MessageDescriptor }[] = [
+    { value: 'general', label: m.detail.tabGeneral },
+    { value: 'usage', label: m.detail.tabUsage },
+    { value: 'translations', label: m.detail.tabTranslations },
   ];
 
   return (
@@ -169,45 +216,12 @@ function AttributeEditor({ attribute: initial }: { attribute: Attribute }) {
         title={attribute.name}
         actions={
           canWrite || canDelete ? (
-            <div className="flex flex-wrap gap-2">
-              {canWrite ? (
-                <>
-                  <Button
-                    onClick={() => {
-                      setDialog('slug');
-                    }}
-                  >
-                    {t(m.detail.changeSlug)}
-                  </Button>
-                  {attribute.unit_system === 'none' ? null : (
-                    <Button
-                      onClick={() => {
-                        setDialog('unit');
-                      }}
-                    >
-                      {t(m.detail.changeUnit)}
-                    </Button>
-                  )}
-                  <Button
-                    onClick={() => {
-                      setDialog('convert');
-                    }}
-                  >
-                    {t(m.detail.convert)}
-                  </Button>
-                </>
-              ) : null}
-              {canDelete ? (
-                <Button
-                  variant="danger"
-                  onClick={() => {
-                    setDialog('delete');
-                  }}
-                >
-                  {t(m.detail.delete)}
-                </Button>
-              ) : null}
-            </div>
+            <ActionsMenu
+              attribute={attribute}
+              canWrite={canWrite}
+              canDelete={canDelete}
+              onOpen={setDialog}
+            />
           ) : undefined
         }
       >
@@ -218,13 +232,11 @@ function AttributeEditor({ attribute: initial }: { attribute: Attribute }) {
           }}
         >
           <TabsList>
-            {tabs
-              .filter((entry) => entry.show)
-              .map((entry) => (
-                <TabsTrigger key={entry.value} value={entry.value}>
-                  {t(entry.label)}
-                </TabsTrigger>
-              ))}
+            {tabs.map((entry) => (
+              <TabsTrigger key={entry.value} value={entry.value}>
+                {t(entry.label)}
+              </TabsTrigger>
+            ))}
           </TabsList>
         </Tabs>
       </PageHeader>
@@ -243,12 +255,12 @@ function AttributeEditor({ attribute: initial }: { attribute: Attribute }) {
           </Button>
         </p>
       ) : null}
-      <div hidden={!formTab}>
+      <div hidden={tab !== 'general'}>
         <DetailForm
           detail={editor}
           writePermission="attributes:write"
           entity={t(m.detail.entity)}
-          labelOf={(field) => FIELD_LABEL[field] ?? m.cards.basics}
+          labelOf={(field) => FIELD_LABEL[field] ?? m.cards.general}
         >
           <DetailLayout
             header={
@@ -258,41 +270,48 @@ function AttributeEditor({ attribute: initial }: { attribute: Attribute }) {
               </div>
             }
             main={
-              tab === 'metadata' ? (
-                <MetadataPanel />
-              ) : (
-                <>
-                  <BasicsCard
+              <>
+                <GeneralCard
+                  attribute={attribute}
+                  groups={groups.items.map((entry) => ({ value: entry.id, label: entry.name }))}
+                />
+                {hasValues(attribute.input_type) ? (
+                  <ValuesCard
+                    client={client}
+                    environmentId={environmentId}
                     attribute={attribute}
-                    groups={groups.items.map((entry) => ({ value: entry.id, label: entry.name }))}
-                    slugLocked={attribute.assigned_type_count > 0}
-                    onChangeSlug={() => {
-                      setDialog('slug');
-                    }}
+                    canWrite={canWrite}
+                    canDelete={canDelete}
+                    onChanged={valuesChanged}
                   />
-                  <EditorCard />
-                  <ValidationCard type={attribute.input_type} />
-                  <StorefrontCard type={attribute.input_type} />
-                  <DashboardCard />
-                  <RequirementsCard type={attribute.input_type} />
-                </>
-              )
+                ) : null}
+                <EditorCard />
+                <ValidationCard type={attribute.input_type} />
+                <SearchCard type={attribute.input_type} />
+                <MetadataCard startOpen={search.tab === 'metadata'} />
+              </>
             }
-            rail={<SummaryRail attribute={attribute} />}
+            rail={
+              <>
+                <PropertiesCard type={attribute.input_type} />
+                <UsageCard
+                  client={client}
+                  environmentId={environmentId}
+                  attribute={attribute.id}
+                  onMore={() => {
+                    goTo('usage');
+                  }}
+                />
+                <SummaryCard attribute={attribute} />
+              </>
+            }
           />
         </DetailForm>
       </div>
-      <div className="p-6">
-        {tab === 'values' ? (
-          <ValuesTab
-            client={client}
-            environmentId={environmentId}
-            attribute={attribute}
-            canWrite={canWrite}
-            canDelete={canDelete}
-          />
+      <div className="p-6" hidden={tab === 'general'}>
+        {tab === 'usage' ? (
+          <UsageTab client={client} environmentId={environmentId} attribute={attribute.id} />
         ) : null}
-        {tab === 'usage' ? <UsageTab attribute={attribute} /> : null}
         {tab === 'translations' ? (
           <TranslationsTab
             client={client}

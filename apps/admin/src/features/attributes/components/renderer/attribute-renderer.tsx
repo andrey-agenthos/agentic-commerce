@@ -11,7 +11,7 @@ import { validateDraft, type Problem } from '../../lib/renderer/validate';
 import {
   displayDraft,
   emptyDraft,
-  isCompact,
+  isEmptyDraft,
   satisfiesRequired,
   type AttributeDraft,
   type RendererAssignment,
@@ -31,6 +31,8 @@ export type AttributeRendererProps = {
   onChange?: (attributeId: string, draft: AttributeDraft) => void;
   /** Formatted values instead of editors (user without the write permission, §12.4.1). */
   readOnly?: boolean;
+  /** Title of the card with the attributes that are in no group; default "Attributes". */
+  title?: string;
   /** Variant editor: selection attributes first in a "Variant options" card. */
   variantOptions?: boolean;
   /** Server errors (§9.6) by attribute id, already in words. */
@@ -128,6 +130,15 @@ function sections(
   return result;
 }
 
+const filledCount = (
+  rows: readonly RendererAssignment[],
+  values: Readonly<Record<string, AttributeDraft>>,
+) =>
+  rows.filter((row) => {
+    const draft = values[row.attribute.id];
+    return draft !== undefined && !isEmptyDraft(draft);
+  }).length;
+
 type RowProps = {
   assignment: RendererAssignment;
   draft: AttributeDraft;
@@ -160,14 +171,14 @@ function AttributeRow({ assignment, draft, props, option }: RowProps) {
   return (
     <div
       className={cn(
-        'flex flex-col gap-1 border-l-2 border-transparent pl-3',
-        isCompact(attribute) ? '' : 'xl:col-span-2',
-        missing && !error && 'border-warn-dot',
-        error !== undefined && 'border-bad-dot',
+        'grid grid-cols-1 gap-x-4 gap-y-1 border-l-2 border-l-transparent py-2.5 pl-3 sm:grid-cols-[minmax(9rem,13rem)_minmax(0,1fr)]',
+        missing && !error && 'border-l-warn-dot',
+        error !== undefined && 'border-l-bad-dot',
       )}
       data-testid={`attribute-row-${attribute.slug}`}
     >
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5 self-start sm:min-h-8">
+        <Icon aria-hidden="true" className="text-muted-fg size-3.5 shrink-0" />
         <label htmlFor={id} className="text-sm font-medium">
           {attribute.name}
         </label>
@@ -190,7 +201,6 @@ function AttributeRow({ assignment, draft, props, option }: RowProps) {
             </Button>
           </Tooltip>
         ) : null}
-        <Icon aria-hidden="true" className="text-muted-fg size-3.5" />
         {option ? (
           <StatusBadge tone="neutral">
             <Lock aria-hidden="true" className="size-3" />
@@ -211,47 +221,49 @@ function AttributeRow({ assignment, draft, props, option }: RowProps) {
           <span className="text-warn-fg text-xs">{t(m.requiredToPublish)}</span>
         ) : null}
       </div>
-      {props.readOnly === true ? (
-        <p id={id} className="text-sm">
-          {displayDraft(
-            attribute,
-            draft,
-            { date: (iso) => format.date(iso), dateTime: (iso) => format.dateTime(iso) },
-            { yes: t(m.yes), no: t(m.no) },
-          ) || t(m.emptyValue)}
-        </p>
-      ) : (
-        <AttributeEditor
-          attribute={attribute}
-          draft={draft}
-          id={id}
-          label={attribute.name}
-          invalid={error !== undefined}
-          describedBy={
-            [error === undefined ? null : errorId, attribute.help_text ? helpId : null]
-              .filter(Boolean)
-              .join(' ') || undefined
-          }
-          isOption={option}
-          context={props.context}
-          onBlur={() => {
-            setTouched(true);
-          }}
-          onChange={(next) => {
-            props.onChange?.(attribute.id, next);
-          }}
-        />
-      )}
-      {attribute.help_text ? (
-        <p id={helpId} className="text-muted-fg text-xs">
-          {attribute.help_text}
-        </p>
-      ) : null}
-      {error === undefined ? null : (
-        <p id={errorId} role="alert" className="text-bad-fg text-xs">
-          {error}
-        </p>
-      )}
+      <div className="flex min-w-0 flex-col justify-center gap-1">
+        {props.readOnly === true ? (
+          <p id={id} className="text-sm">
+            {displayDraft(
+              attribute,
+              draft,
+              { date: (iso) => format.date(iso), dateTime: (iso) => format.dateTime(iso) },
+              { yes: t(m.yes), no: t(m.no) },
+            ) || t(m.emptyValue)}
+          </p>
+        ) : (
+          <AttributeEditor
+            attribute={attribute}
+            draft={draft}
+            id={id}
+            label={attribute.name}
+            invalid={error !== undefined}
+            describedBy={
+              [error === undefined ? null : errorId, attribute.help_text ? helpId : null]
+                .filter(Boolean)
+                .join(' ') || undefined
+            }
+            isOption={option}
+            context={props.context}
+            onBlur={() => {
+              setTouched(true);
+            }}
+            onChange={(next) => {
+              props.onChange?.(attribute.id, next);
+            }}
+          />
+        )}
+        {attribute.help_text ? (
+          <p id={helpId} className="text-muted-fg text-xs">
+            {attribute.help_text}
+          </p>
+        ) : null}
+        {error === undefined ? null : (
+          <p id={errorId} role="alert" className="text-bad-fg text-xs">
+            {error}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -276,7 +288,7 @@ export function AttributeRenderer(props: AttributeRendererProps) {
   const list = sections(
     assignments,
     groups,
-    { ungrouped: t(m.ungrouped), options: t(m.variantOptions) },
+    { ungrouped: props.title ?? t(m.ungrouped), options: t(m.variantOptions) },
     props.variantOptions === true,
   );
   const problems =
@@ -311,6 +323,14 @@ export function AttributeRenderer(props: AttributeRendererProps) {
           <Card
             key={section.key}
             title={section.title}
+            actions={
+              <span className="text-muted-fg num text-xs">
+                {t(m.filled, {
+                  filled: filledCount(section.rows, values),
+                  total: section.rows.length,
+                })}
+              </span>
+            }
             {...(group
               ? {
                   collapsed: collapse.isCollapsed(group.id, group.is_collapsed_by_default),
@@ -320,7 +340,7 @@ export function AttributeRenderer(props: AttributeRendererProps) {
                 }
               : {})}
           >
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <div className="divide-border -my-1 flex flex-col divide-y">
               {section.rows.map((row) => (
                 <AttributeRow
                   key={row.attribute.id}

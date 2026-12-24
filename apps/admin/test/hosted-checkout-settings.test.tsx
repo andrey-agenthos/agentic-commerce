@@ -277,6 +277,7 @@ const VARIANT = {
   channel_listings: [],
   media: [],
   thumbnail: null,
+  attributes: [],
   metadata: {},
   private_metadata: {},
   version: 1,

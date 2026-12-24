@@ -1,6 +1,7 @@
 import {
   encodePublicId,
   PRODUCT_RESTORE_DAYS,
+  type AssignedAttribute,
   type Product,
   type ProductMedia,
   type Variant,
@@ -13,6 +14,7 @@ import {
   presentVariantListing,
   type Viewer,
 } from './listing-present.js';
+import type { AttributeAssignments } from './ports.js';
 import { fromGrams, isbn13Of } from './rules.js';
 
 type ProductRow = schema.ProductRow;
@@ -187,11 +189,15 @@ function variantMediaOf(variantRowId: string, data: ListingData) {
   };
 }
 
+/** What products and variants hold, by their raw uuid (`AttributeAssignments.assigned`). */
+export type AssignedByOwner = ReadonlyMap<string, AssignedAttribute[]>;
+
 const decimalsOf = (data: ListingData, currency: string) => data.decimals.get(currency) ?? 2;
 
 export function presentVariant(
   row: VariantRow,
   context: ProductContext,
+  attributes: AssignedByOwner,
   listings: ListingData = NO_LISTINGS,
 ): Variant {
   const effective =
@@ -234,6 +240,7 @@ export function presentVariant(
     is_open_amount: row.is_open_amount,
     external_reference: row.external_reference,
     deleted_at: isoOrNull(row.deleted_at),
+    attributes: attributes.get(row.id) ?? [],
     ...variantMediaOf(row.id, listings),
     channel_listings: listings.variantListings
       .filter((listing) => listing.variant_id === row.id)
@@ -263,6 +270,8 @@ export type ProductPresentation = {
   variants: readonly VariantRow[];
   variantsCount: number;
   weightUnit: (typeof schema.WEIGHT_UNITS)[number];
+  /** Of the product and of `variants`. */
+  attributes: AssignedByOwner;
   listings?: ListingData;
 };
 
@@ -318,12 +327,15 @@ export function presentProduct(input: ProductPresentation): Product {
     first_published_at: isoOrNull(row.first_published_at),
     deleted_at: isoOrNull(row.deleted_at),
     purge_after: isoOrNull(purgeAfter),
+    attributes: input.attributes.get(row.id) ?? [],
     channel_listings: listings.productListings.map((listing) =>
       presentProductListing(listing, listings.now, decimalsOf(listings, listing.currency)),
     ),
     media: listings.productMedia.map((media) => presentProductMedia(media, listings)),
     thumbnail: productThumbnail(listings),
-    variants: input.variants.map((variant) => presentVariant(variant, context, listings)),
+    variants: input.variants.map((variant) =>
+      presentVariant(variant, context, input.attributes, listings),
+    ),
     variants_count: input.variantsCount,
     metadata: row.metadata,
     private_metadata: row.private_metadata,
@@ -349,4 +361,15 @@ export async function loadVariants(
     .from(schema.productVariant)
     .where(live);
   return { rows, count: Number(count?.n ?? 0) };
+}
+
+/** The attributes of a product and of the given variants, one read per level. */
+export async function loadAssigned(
+  assignments: Pick<AttributeAssignments, 'assigned'>,
+  typeId: string,
+  owners: { products?: readonly string[]; variants?: readonly string[] },
+): Promise<AssignedByOwner> {
+  const products = await assignments.assigned('product', typeId, owners.products ?? []);
+  const variants = await assignments.assigned('variant', typeId, owners.variants ?? []);
+  return new Map([...products, ...variants]);
 }

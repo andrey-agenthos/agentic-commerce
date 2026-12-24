@@ -2,9 +2,11 @@
 import { callOperation, type ApiClientOptions } from '@commerce/api-client';
 import {
   attributeValueArchive,
+  attributeValueBulkCreate,
   attributeValueCreate,
   attributeValueFindDuplicates,
   attributeValueList,
+  attributeValueReorder,
   attributeValueUnarchive,
   attributeValueUpdate,
   type Attribute,
@@ -12,10 +14,27 @@ import {
 } from '@commerce/contracts';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { Ellipsis, Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { Card } from '../../../shared/form';
 import { useT } from '../../../shared/i18n';
 import { useDebounced } from '../../../shared/inputs';
-import { Button, Checkbox, Dialog, Input, StatusBadge, Switch } from '../../../shared/ui';
+import {
+  Button,
+  Checkbox,
+  ColorPicker,
+  Dialog,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Input,
+  isHex,
+  StatusBadge,
+  Switch,
+  useToast,
+} from '../../../shared/ui';
 import { isChoiceType } from '../lib/input-types';
 import { attributesMessages as m } from '../lib/messages';
 import { BulkAddDialog } from './bulk-add-dialog';
@@ -37,22 +56,34 @@ type Props = {
   attribute: Attribute;
   canWrite: boolean;
   canDelete: boolean;
+  /** A value change raises the attribute's version: the form takes the new one as its base. */
+  onChanged: () => Promise<void>;
 };
 
 type Duplicates = Awaited<ReturnType<typeof findDuplicates>>;
 const findDuplicates = (client: ApiClientOptions, attribute: string) =>
   callOperation(client, attributeValueFindDuplicates, { attribute });
 
-/** The Values tab of §12.3.2: virtualized table, inline add and rename, bulk add, merge and delete. */
-export function ValuesTab({ client, environmentId, attribute, canWrite, canDelete }: Props) {
+/**
+ * The Values card of §12.3.2: virtualized table, inline add and edit, order, bulk add, merge and
+ * delete. Values are saved at once, each by its own operation; the form around the card is not.
+ */
+export function ValuesCard({
+  client,
+  environmentId,
+  attribute,
+  canWrite,
+  canDelete,
+  onChanged,
+}: Props) {
   const t = useT();
+  const toast = useToast();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [archived, setArchived] = useState(false);
   const debounced = useDebounced(search.trim(), SEARCH_DELAY_MS);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [editing, setEditing] = useState<string | null>(null);
-  const [editName, setEditName] = useState('');
+  const [editing, setEditing] = useState<{ id: string; name: string; hex: string } | null>(null);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState('');
   const [newHex, setNewHex] = useState('');
@@ -91,11 +122,17 @@ export function ValuesTab({ client, environmentId, attribute, canWrite, canDelet
   const predefined = isChoiceType(type);
   const swatch = type === 'swatch';
   const editable = canWrite && predefined;
+  // A row's index is its stored position only while every value is listed (§12.3.2).
+  const orderable =
+    editable &&
+    attribute.value_sort === 'manual' &&
+    debounced === '' &&
+    total === attribute.value_count;
 
   const refresh = async () => {
     setSelected(new Set());
     await queryClient.invalidateQueries({ queryKey: [attributeValueList.name] });
-    await queryClient.invalidateQueries({ queryKey: ['attribute.get'] });
+    await onChanged();
   };
   const run = async (action: () => Promise<unknown>, fallback: string) => {
     setProblem(null);
@@ -127,18 +164,35 @@ export function ValuesTab({ client, environmentId, attribute, canWrite, canDelet
       setNewHex('');
     }
   };
-  const rename = async (value: AttributeValue) => {
-    const name = editName.trim();
-    setEditing(null);
-    if (name === '' || name === value.name) return;
-    await run(
+  const saveEdit = async (value: AttributeValue) => {
+    if (!editing) return;
+    const name = editing.name.trim();
+    const renamed = name !== '' && name !== value.name;
+    const recolored = swatch && isHex(editing.hex) && editing.hex !== (value.swatch?.hex ?? '');
+    if (!renamed && !recolored) {
+      setEditing(null);
+      return;
+    }
+    const ok = await run(
       () =>
         callOperation(scoped, attributeValueUpdate, {
           id: value.id,
           attribute: attribute.id,
-          name,
+          ...(renamed ? { name } : {}),
+          ...(recolored ? { swatch_hex: editing.hex } : {}),
         }),
       t(m.values.nameTaken),
+    );
+    if (ok) setEditing(null);
+  };
+  const move = (row: AttributeValue, position: number) => {
+    void run(
+      () =>
+        callOperation(scoped, attributeValueReorder, {
+          attribute: attribute.id,
+          moves: [{ id: row.id, position }],
+        }),
+      t(m.impact.applyFailed),
     );
   };
   const setArchivedFor = (ids: readonly string[], archive: boolean) =>
@@ -176,7 +230,41 @@ export function ValuesTab({ client, environmentId, attribute, canWrite, canDelet
   const columns = (swatch ? 1 : 0) + 6;
 
   return (
-    <section className="flex flex-col gap-3 p-6" aria-label={t(m.detail.tabValues)}>
+    <Card
+      title={t(m.cards.values)}
+      actions={
+        editable ? (
+          <span className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                void findDuplicates(scoped, attribute.id).then(setDuplicates);
+              }}
+            >
+              {t(m.values.duplicates)}
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                setBulkOpen(true);
+              }}
+            >
+              {t(m.values.bulkAdd)}
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                setAdding(true);
+              }}
+            >
+              <Plus aria-hidden="true" className="size-4" />
+              {t(m.values.add)}
+            </Button>
+          </span>
+        ) : undefined
+      }
+    >
       <div className="flex flex-wrap items-center gap-3">
         <Input
           className="max-w-xs"
@@ -185,6 +273,10 @@ export function ValuesTab({ client, environmentId, attribute, canWrite, canDelet
           value={search}
           onChange={(event) => {
             setSearch(event.target.value);
+          }}
+          onKeyDown={(event) => {
+            // The card stands in the attribute's form: Enter here must not save it.
+            if (event.key === 'Enter') event.preventDefault();
           }}
         />
         <label className="flex items-center gap-2 text-sm">
@@ -195,40 +287,17 @@ export function ValuesTab({ client, environmentId, attribute, canWrite, canDelet
           />
           {t(m.values.showArchived)}
         </label>
-        <span className="ml-auto flex items-center gap-2">
-          {editable ? (
-            <>
-              <Button
-                onClick={() => {
-                  void findDuplicates(scoped, attribute.id).then(setDuplicates);
-                }}
-              >
-                {t(m.values.duplicates)}
-              </Button>
-              <Button
-                onClick={() => {
-                  setBulkOpen(true);
-                }}
-              >
-                {t(m.values.bulkAdd)}
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => {
-                  setAdding(true);
-                }}
-              >
-                {t(m.values.add)}
-              </Button>
-            </>
-          ) : null}
-        </span>
       </div>
       {type === 'boolean' ? (
         <p className="text-muted-fg text-sm">{t(m.values.booleanNote)}</p>
       ) : null}
       {type === 'reference' || type === 'multi_reference' ? (
         <p className="text-muted-fg text-sm">{t(m.values.referenceNote)}</p>
+      ) : null}
+      {query.isError ? (
+        <p role="alert" className="text-bad-fg text-sm">
+          {t(m.values.loadFailed)}
+        </p>
       ) : null}
       {problem ? (
         <p role="alert" className="text-bad-fg text-sm">
@@ -273,7 +342,7 @@ export function ValuesTab({ client, environmentId, attribute, canWrite, canDelet
       <div
         ref={scroller}
         onScroll={onScroll}
-        className="border-border max-h-[60vh] overflow-auto rounded-md border"
+        className="border-border max-h-96 overflow-auto rounded-md border"
         data-testid="values-scroller"
       >
         <table className="w-full text-sm">
@@ -285,7 +354,9 @@ export function ValuesTab({ client, environmentId, attribute, canWrite, canDelet
               <th className="p-2">{t(m.values.slug)}</th>
               <th className="p-2">{t(m.values.usedBy)}</th>
               <th className="p-2">{t(m.values.status)}</th>
-              <th className="p-2">{t(m.values.actions)}</th>
+              <th className="w-10 p-2">
+                <span className="sr-only">{t(m.values.actions)}</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -294,12 +365,12 @@ export function ValuesTab({ client, environmentId, attribute, canWrite, canDelet
                 <td />
                 {swatch ? (
                   <td className="p-2">
-                    <Input
-                      aria-label={t(m.values.newHex)}
+                    <ColorPicker
+                      className="w-36 shrink-0"
+                      label={t(m.values.newColor)}
+                      aria-label={t(m.values.newColor)}
                       value={newHex}
-                      onChange={(event) => {
-                        setNewHex(event.target.value);
-                      }}
+                      onChange={setNewHex}
                     />
                   </td>
                 ) : null}
@@ -312,29 +383,34 @@ export function ValuesTab({ client, environmentId, attribute, canWrite, canDelet
                       setNewName(event.target.value);
                     }}
                     onKeyDown={(event) => {
-                      if (event.key === 'Enter') void add();
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        void add();
+                      }
                       if (event.key === 'Escape') setAdding(false);
                     }}
                   />
                 </td>
                 <td className="p-2" colSpan={3}>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onClick={() => {
-                      void add();
-                    }}
-                  >
-                    {t(m.values.save)}
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      setAdding(false);
-                    }}
-                  >
-                    {t(m.values.cancel)}
-                  </Button>
+                  <span className="flex gap-1">
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() => {
+                        void add();
+                      }}
+                    >
+                      {t(m.values.save)}
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setAdding(false);
+                      }}
+                    >
+                      {t(m.values.cancel)}
+                    </Button>
+                  </span>
                 </td>
               </tr>
             ) : null}
@@ -346,6 +422,10 @@ export function ValuesTab({ client, environmentId, attribute, canWrite, canDelet
             {items.map((item) => {
               const row = rows[item.index];
               if (!row) return null;
+              const draft = editing?.id === row.id ? editing : null;
+              const startEdit = () => {
+                setEditing({ id: row.id, name: row.name, hex: row.swatch?.hex ?? '' });
+              };
               return (
                 <tr key={row.id} className="border-border border-b" style={{ height: ROW_HEIGHT }}>
                   <td className="p-2">
@@ -364,35 +444,58 @@ export function ValuesTab({ client, environmentId, attribute, canWrite, canDelet
                   </td>
                   {swatch ? (
                     <td className="p-2">
-                      <span
-                        className="border-border inline-block size-6 rounded border"
-                        style={{ background: row.swatch?.hex ?? 'transparent' }}
-                      />
+                      {draft ? (
+                        <ColorPicker
+                          className="w-36 shrink-0"
+                          label={t(m.values.editColor, { name: row.name })}
+                          aria-label={t(m.values.editColor, { name: row.name })}
+                          value={draft.hex}
+                          onChange={(hex) => {
+                            setEditing({ ...draft, hex });
+                          }}
+                        />
+                      ) : (
+                        <span
+                          className="border-border inline-block size-6 rounded border"
+                          style={{ background: row.swatch?.hex ?? 'transparent' }}
+                        />
+                      )}
                     </td>
                   ) : null}
                   <td className="p-2">
-                    {editing === row.id ? (
-                      <Input
-                        ref={focusOnMount}
-                        aria-label={t(m.values.edit, { name: row.name })}
-                        value={editName}
-                        onChange={(event) => {
-                          setEditName(event.target.value);
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter') void rename(row);
-                          if (event.key === 'Escape') setEditing(null);
-                        }}
-                      />
+                    {draft ? (
+                      <span className="flex items-center gap-1">
+                        <Input
+                          ref={focusOnMount}
+                          aria-label={t(m.values.edit, { name: row.name })}
+                          value={draft.name}
+                          onChange={(event) => {
+                            setEditing({ ...draft, name: event.target.value });
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault();
+                              void saveEdit(row);
+                            }
+                            if (event.key === 'Escape') setEditing(null);
+                          }}
+                        />
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          onClick={() => {
+                            void saveEdit(row);
+                          }}
+                        >
+                          {t(m.values.save)}
+                        </Button>
+                      </span>
                     ) : editable ? (
                       <Button
                         variant="ghost"
                         size="sm"
                         aria-label={t(m.values.edit, { name: row.name })}
-                        onClick={() => {
-                          setEditing(row.id);
-                          setEditName(row.name);
-                        }}
+                        onClick={startEdit}
                       >
                         {row.name}
                       </Button>
@@ -409,40 +512,69 @@ export function ValuesTab({ client, environmentId, attribute, canWrite, canDelet
                   </td>
                   <td className="p-2">
                     {editable ? (
-                      <span className="flex gap-1">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`${t(row.is_archived ? m.values.unarchive : m.values.archive)} ${row.name}`}
-                          onClick={() => {
-                            void setArchivedFor([row.id], !row.is_archived);
-                          }}
-                        >
-                          {t(row.is_archived ? m.values.unarchive : m.values.archive)}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`${t(m.values.mergeInto)} ${row.name}`}
-                          onClick={() => {
-                            setMerge([row]);
-                          }}
-                        >
-                          {t(m.values.mergeInto)}
-                        </Button>
-                        {canDelete ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
                           <Button
-                            size="sm"
+                            size="icon"
                             variant="ghost"
-                            aria-label={`${t(m.values.delete)} ${row.name}`}
-                            onClick={() => {
-                              setRemoving(row);
+                            aria-label={t(m.values.rowMenu, { name: row.name })}
+                          >
+                            <Ellipsis aria-hidden="true" className="size-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onSelect={startEdit}>
+                            {t(m.values.editAction)}
+                          </DropdownMenuItem>
+                          {orderable ? (
+                            <>
+                              <DropdownMenuItem
+                                disabled={item.index === 0}
+                                onSelect={() => {
+                                  move(row, item.index - 1);
+                                }}
+                              >
+                                {t(m.values.moveUp)}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                disabled={item.index === rows.length - 1}
+                                onSelect={() => {
+                                  move(row, item.index + 1);
+                                }}
+                              >
+                                {t(m.values.moveDown)}
+                              </DropdownMenuItem>
+                            </>
+                          ) : null}
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              void setArchivedFor([row.id], !row.is_archived);
                             }}
                           >
-                            {t(m.values.delete)}
-                          </Button>
-                        ) : null}
-                      </span>
+                            {t(row.is_archived ? m.values.unarchive : m.values.archive)}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              setMerge([row]);
+                            }}
+                          >
+                            {t(m.values.mergeInto)}
+                          </DropdownMenuItem>
+                          {canDelete ? (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                destructive
+                                onSelect={() => {
+                                  setRemoving(row);
+                                }}
+                              >
+                                {t(m.values.delete)}
+                              </DropdownMenuItem>
+                            </>
+                          ) : null}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     ) : null}
                   </td>
                 </tr>
@@ -453,7 +585,7 @@ export function ValuesTab({ client, environmentId, attribute, canWrite, canDelet
                 <td colSpan={columns} style={{ height: padBottom }} />
               </tr>
             ) : null}
-            {rows.length === 0 && !query.isPending ? (
+            {rows.length === 0 && query.isSuccess ? (
               <tr>
                 <td colSpan={columns} className="text-muted-fg p-4">
                   {t(m.values.empty)}
@@ -478,14 +610,23 @@ export function ValuesTab({ client, environmentId, attribute, canWrite, canDelet
         ) : null}
       </div>
       <BulkAddDialog
-        client={scoped}
-        attribute={attribute.id}
         swatch={swatch}
         existing={new Set(rows.map((row) => row.name.toLowerCase()))}
         open={bulkOpen}
         onOpenChange={setBulkOpen}
-        onAdded={() => {
-          void refresh();
+        onAdd={async (items) => {
+          const result = await callOperation(scoped, attributeValueBulkCreate, {
+            attribute: attribute.id,
+            skip_existing: true,
+            items,
+          });
+          toast.show({
+            message: t(m.bulkAddDialog.done, {
+              added: result.created.length,
+              skipped: result.skipped.length,
+            }),
+          });
+          await refresh();
         }}
       />
       {merge ? (
@@ -560,6 +701,6 @@ export function ValuesTab({ client, environmentId, attribute, canWrite, canDelet
           </ul>
         )}
       </Dialog>
-    </section>
+    </Card>
   );
 }

@@ -4,10 +4,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { checkEntries, useDetailForm } from '../../../shared/form';
 import { useT } from '../../../shared/i18n';
 import { attributeQuery } from '../api/queries';
-import { toValues, updatePayload, type AttributeValues } from '../lib/attribute-form';
+import { SLUG, toValues, updatePayload, type AttributeValues } from '../lib/attribute-form';
 import { attributesMessages as m } from '../lib/messages';
 
-/** The General and Metadata tabs of an attribute: one form saved with `expected_version` (F06 §12.3). */
+/** The General tab of an attribute: one form saved with `expected_version` (F06 §12.3). */
 export function useAttributeEditor({
   client,
   environmentId,
@@ -32,7 +32,7 @@ export function useAttributeEditor({
       const issues: { name: string; message: string }[] = [];
       if (values.name.trim() === '')
         issues.push({ name: 'name', message: t(m.errors.nameRequired) });
-      if (slugEditable && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(values.slug)) {
+      if (slugEditable && !SLUG.test(values.slug)) {
         issues.push({ name: 'slug', message: t(m.errors.slugFormat) });
       }
       const min = Number(values.config['min_values'] ?? values.config['min_length'] ?? '');

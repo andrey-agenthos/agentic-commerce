@@ -5,7 +5,7 @@ export type InputType = Attribute['input_type'];
 export type AttributeKind = Attribute['attribute_type'];
 export type UnitSystem = Attribute['unit_system'];
 
-/** The 14 input types in the picker's groups (F06 §12.2). */
+/** The 14 input types in the groups of the type select (F06 §12.2). */
 export const INPUT_TYPE_GROUPS = [
   { label: m.picker.groupChoices, types: ['dropdown', 'multiselect', 'swatch', 'boolean'] },
   { label: m.picker.groupText, types: ['plain_text', 'rich_text'] },
@@ -32,8 +32,8 @@ export const isChoiceType = (type: InputType): boolean =>
   type === 'dropdown' || type === 'multiselect' || type === 'swatch';
 export const isReferenceType = (type: InputType): boolean =>
   type === 'reference' || type === 'multi_reference';
-/** The Values tab shows predefined, boolean and reference attributes. */
-export const hasValuesTab = (type: InputType): boolean =>
+/** The Values card shows predefined, boolean and reference attributes. */
+export const hasValues = (type: InputType): boolean =>
   isChoiceType(type) || type === 'boolean' || isReferenceType(type);
 
 /** F06 §5.13.15: the types a storefront filter can be built on. */
@@ -61,3 +61,15 @@ export const UNITS: Readonly<Record<string, readonly string[]>> = {
   time: ['ms', 's', 'min', 'h', 'd', 'wk', 'mo', 'yr'],
   data_size: ['b', 'kb', 'mb', 'gb', 'tb', 'kib', 'mib', 'gib', 'tib'],
 };
+
+export const unitOptions = (system: string) =>
+  (UNITS[system] ?? []).map((code) => ({ value: code, label: code }));
+
+export const ENTITY_TYPES = [
+  'product',
+  'product_variant',
+  'category',
+  'collection',
+  'page',
+  'brand',
+] as const;

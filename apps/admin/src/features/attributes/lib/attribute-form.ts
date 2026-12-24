@@ -1,4 +1,4 @@
-import type { Attribute } from '@commerce/contracts';
+import { slugify, type Attribute } from '@commerce/contracts';
 import { entriesFromObject, entriesToObject, type MetadataEntry } from '../../../shared/form';
 import type { MessageDescriptor } from '../../../shared/i18n';
 import type { InputType } from './input-types';
@@ -176,11 +176,6 @@ export function updatePayload(
   };
 }
 
-export const slugOf = (name: string): string =>
-  name
-    .normalize('NFKD')
-    .replaceAll(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, '-')
-    .replaceAll(/^-+|-+$/g, '')
-    .slice(0, 100);
+/** The slug the API derives from a name (đ, ž, Cyrillic), so what the form shows is what is stored. */
+export const slugOf = (name: string): string => slugify(name).slice(0, 100).replace(/-+$/, '');
+export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

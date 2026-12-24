@@ -22,6 +22,7 @@ import {
   attributeGroupTranslate,
   attributeGroupUpdate,
   attributeUpdate,
+  attributeUsage,
   attributeValueArchive,
   attributeValueBulkCreate,
   attributeValueBulkDelete,
@@ -75,6 +76,7 @@ import {
 } from './ports.js';
 import { attributeStorefrontHandlers } from './storefront.js';
 import { KeyChannelAccess } from '../products/ports.js';
+import { usageHandler } from './usage.js';
 import { valueHandlers } from './value.handlers.js';
 
 const ATTRIBUTE_DEPENDENCIES = Symbol('ATTRIBUTE_DEPENDENCIES');
@@ -186,6 +188,7 @@ export class AttributesModule implements OnModuleInit {
     const k = conversionHandlers(this.deps);
     this.handlers.implement(attributeConvertInputType, k.convertInputType);
     this.handlers.implement(attributeChangeUnit, k.changeUnit);
+    this.handlers.implement(attributeUsage, usageHandler(this.deps));
     this.handlers.implement(attributeValidateExisting, k.validateExisting);
     this.deps.schemaChange.register('attribute.convert_input_type', (input, context) =>
       k.convertInputType(input as Parameters<typeof k.convertInputType>[0], context),

@@ -3,6 +3,7 @@ import {
   attributeGroupList,
   attributeList,
   attributeValueList,
+  attributeUsage,
   attributeValidateExisting,
 } from '@commerce/contracts';
 import { callOperation, operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
@@ -27,6 +28,10 @@ export function attributeSlugQuery(client: Client, environmentId: string, slug: 
       filter: { slug: { eq: slug } },
     }),
   );
+}
+
+export function attributeUsageQuery(client: Client, environmentId: string, id: string) {
+  return queryOptions(operationQueryOptions({ ...client, environmentId }, attributeUsage, { id }));
 }
 
 export function validateExistingQuery(client: Client, environmentId: string, id: string) {

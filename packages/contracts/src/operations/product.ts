@@ -1,6 +1,7 @@
 // F07 §9 products and variants (slice F07.1: core). Handlers: apps/api/src/products.
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
+import { AssignedAttributeSchema } from './attribute-output.js';
 import { registry } from './registry.js';
 
 const Json = z.record(z.string(), z.unknown());
@@ -300,6 +301,8 @@ export const VariantSchema = z.object({
   is_open_amount: z.boolean(),
   external_reference: z.string().nullable(),
   deleted_at: z.iso.datetime().nullable(),
+  /** What the variant holds, options included, in type order (F06 §9.1); empty attributes are left out. */
+  attributes: z.array(AssignedAttributeSchema),
   channel_listings: z.array(VariantChannelListingSchema),
   /** Product media shown for this variant, in order (BR-F07-44); empty means the product gallery. */
   media: z.array(z.string()),
@@ -385,11 +388,13 @@ export const ProductSchema = z.object({
   first_published_at: z.iso.datetime().nullable(),
   deleted_at: z.iso.datetime().nullable(),
   purge_after: z.iso.datetime().nullable(),
-  /** The first 100 non-deleted variants in order. */
+  /** What the product itself holds, in type order (F06 §9.1); empty attributes are left out. */
+  attributes: z.array(AssignedAttributeSchema),
   channel_listings: z.array(ProductChannelListingSchema),
   media: z.array(ProductMediaSchema),
   /** Asset of the thumbnail role, else of the first gallery image (BR-F07-43). */
   thumbnail: z.string().nullable(),
+  /** The first 100 non-deleted variants in order. */
   variants: z.array(VariantSchema),
   variants_count: z.number().int(),
   metadata: Json,
@@ -768,6 +773,7 @@ const SAMPLE_PRODUCT = {
   deleted_at: null,
   purge_after: null,
   variants_count: 1,
+  attributes: [],
   channel_listings: [],
   media: [],
   thumbnail: null,
@@ -801,6 +807,7 @@ const SAMPLE_VARIANT = {
   is_open_amount: false,
   external_reference: null,
   deleted_at: null,
+  attributes: [],
   channel_listings: [],
   media: [],
   thumbnail: null,

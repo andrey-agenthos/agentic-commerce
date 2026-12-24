@@ -9,7 +9,7 @@ import {
   type Product,
 } from '@commerce/contracts';
 import { useQueryClient } from '@tanstack/react-query';
-import { changedFields, checkEntries, useDetailForm } from '../../../shared/form';
+import { MAP_ENTRIES, changedFields, checkEntries, useDetailForm } from '../../../shared/form';
 import { useT } from '../../../shared/i18n';
 import { productQuery } from '../api/queries';
 import { editorMessages as m } from '../lib/editor-messages';
@@ -22,6 +22,9 @@ import {
   toProductValues,
   type ProductValues,
 } from '../lib/product-form';
+import type { TypeAttributes } from './use-type-attributes';
+import { attributeEntries, sendAttributes } from '../lib/attribute-values';
+import { attributeIssues, optionIssues } from '../lib/attribute-issues';
 import { isPrice } from '../lib/money';
 import type { Units } from '../lib/variant-form';
 import { listingPatch, variantIssues, variantPayload } from '../lib/variant-form';
@@ -33,6 +36,7 @@ type EditorOptions = {
   mode: 'edit' | 'create';
   units: Units;
   canWriteCost: boolean;
+  attributes: TypeAttributes;
 };
 
 /**
@@ -47,10 +51,11 @@ export function useProductEditor({
   mode,
   units,
   canWriteCost,
+  attributes,
 }: EditorOptions) {
   const t = useT();
   const queryClient = useQueryClient();
-  const toValues = (resource: Product) => toProductValues(resource, units);
+  const toValues = (resource: Product) => toProductValues(resource, units, mode);
 
   return useDetailForm<ProductValues, Product>({
     resource: product,
@@ -88,7 +93,16 @@ export function useProductEditor({
           });
         }
       });
+      issues.push(...attributeIssues(attributes.product, values.attributes, '', t));
       if (values.variant) {
+        issues.push(
+          ...attributeIssues(attributes.variant, values.variant.attributes, 'variant.', t),
+        );
+        if (mode === 'create') {
+          issues.push(
+            ...optionIssues(attributes.variant, values.variant.attributes, 'variant.', t),
+          );
+        }
         issues.push(...variantIssues(values.variant, 'variant.'));
         values.variant.prices.forEach((row, index) => {
           for (const field of ['price', 'compare_at', 'cost'] as const) {
@@ -104,39 +118,67 @@ export function useProductEditor({
       return issues;
     },
     fetchLatest: () => callOperation(client, productGet, { id: product.id }),
-    rowKeys: { metadata: 'key', private_metadata: 'key', channel_listings: 'channel' },
+    rowKeys: {
+      metadata: 'key',
+      private_metadata: 'key',
+      channel_listings: 'channel',
+      attributes: MAP_ENTRIES,
+    },
     onSaved: (saved) => {
       queryClient.setQueryData(productQuery(client, environmentId, saved.id).queryKey, saved);
       void queryClient.invalidateQueries({ queryKey: ['product.list'] });
     },
     save: async ({ values, changed, expectedVersion, base: loaded, idempotencyKey }) => {
       if (mode === 'create') {
-        const created = await callOperation(
-          { ...client, headers: { ...client.headers, 'Idempotency-Key': idempotencyKey } },
-          productCreate,
-          {
-            ...productPayload(values, null),
-            name: values.name,
-            product_type: product.product_type.id,
-            status: 'draft',
-            ...(values.channel_listings.length > 0
-              ? { channel_listings: productListingPatch(values.channel_listings, []).add_or_update }
-              : {}),
-            ...(values.variant
-              ? { variants: [createVariantPayload(values.variant, canWriteCost)] }
-              : {}),
-          },
+        const own = attributeEntries(attributes.product, values.attributes, {});
+        const first = attributeEntries(attributes.variant, values.variant?.attributes ?? {}, {});
+        return sendAttributes(
+          [
+            { entries: own, from: '', to: '' },
+            { entries: first, from: 'variants[0].', to: 'variant.' },
+          ],
+          () =>
+            callOperation(
+              { ...client, headers: { ...client.headers, 'Idempotency-Key': idempotencyKey } },
+              productCreate,
+              {
+                ...productPayload(values, null),
+                name: values.name,
+                product_type: product.product_type.id,
+                status: 'draft',
+                ...(own.length > 0 ? { attributes: own } : {}),
+                ...(values.channel_listings.length > 0
+                  ? {
+                      channel_listings: productListingPatch(values.channel_listings, [])
+                        .add_or_update,
+                    }
+                  : {}),
+                ...(values.variant
+                  ? {
+                      variants: [
+                        {
+                          ...createVariantPayload(values.variant, canWriteCost),
+                          ...(first.length > 0 ? { attributes: first } : {}),
+                        },
+                      ],
+                    }
+                  : {}),
+              },
+            ),
         );
-        return created;
       }
       const changedSet = new Set(changed);
       const before = toValues(loaded);
-      if (changed.some(isProductField)) {
-        await callOperation(client, productUpdate, {
-          ...productPayload(values, changedSet),
-          id: loaded.id,
-          expected_version: expectedVersion,
-        });
+      const own = attributeEntries(attributes.product, values.attributes, before.attributes);
+      if (changed.some(isProductField) || own.length > 0) {
+        await sendAttributes([{ entries: own, from: '', to: '' }], () =>
+          callOperation(client, productUpdate, {
+            ...productPayload(values, changedSet),
+            ...(own.length > 0 ? { attributes: own } : {}),
+            id: loaded.id,
+            expected_version: expectedVersion,
+          }),
+        );
       }
       if (changedSet.has('channel_listings')) {
         const patch = productListingPatch(values.channel_listings, before.channel_listings);
@@ -152,12 +194,20 @@ export function useProductEditor({
       if (changedSet.has('variant') && values.variant && before.variant && variant) {
         const variantChanged = new Set(changedFields(before.variant, values.variant));
         const body = variantPayload(values.variant, variantChanged);
-        if (Object.keys(body).length > 0) {
-          await callOperation(client, variantUpdate, {
-            ...body,
-            id: variant.id,
-            expected_version: variant.version,
-          });
+        const entries = attributeEntries(
+          attributes.variant,
+          values.variant.attributes,
+          before.variant.attributes,
+        );
+        if (Object.keys(body).length > 0 || entries.length > 0) {
+          await sendAttributes([{ entries, from: '', to: 'variant.' }], () =>
+            callOperation(client, variantUpdate, {
+              ...body,
+              ...(entries.length > 0 ? { attributes: entries } : {}),
+              id: variant.id,
+              expected_version: variant.version,
+            }),
+          );
         }
         const prices = listingPatch(values.variant.prices, before.variant.prices, canWriteCost);
         if (prices.length > 0) {

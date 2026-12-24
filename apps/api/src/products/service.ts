@@ -5,7 +5,13 @@ import type { OperationContext } from '../gateway/handlers.js';
 import { normalizeRichText } from '../rich-text/rich-text.js';
 import type { ProductDependencies } from './ports.js';
 import { NO_VIEWER, type Viewer } from './listing-present.js';
-import { loadListings, loadVariants, presentProduct, presentVariant } from './present.js';
+import {
+  loadAssigned,
+  loadListings,
+  loadVariants,
+  presentProduct,
+  presentVariant,
+} from './present.js';
 import {
   freeSlug,
   MAX_SLUG_LENGTH,
@@ -275,12 +281,17 @@ export function productService(deps: ProductDependencies) {
       deps.now(),
       viewer,
     );
+    const attributes = await loadAssigned(deps.assignments, row.product_type_id, {
+      products: [row.id],
+      variants: variants.rows.map((variant) => variant.id),
+    });
     return presentProduct({
       row,
       type,
       variants: variants.rows,
       variantsCount: variants.count,
       weightUnit: settings.weightUnit,
+      attributes,
       listings,
     });
   }
@@ -297,7 +308,8 @@ export function productService(deps: ProductDependencies) {
   async function variantSnapshot(row: VariantRow, product: ProductRow) {
     const type = await typeOf(product.product_type_id);
     const listings = await loadListings(product.id, [row.id], deps.now(), NO_VIEWER);
-    return omit(presentVariant(row, { product, type }, listings), 'private_metadata');
+    const attributes = await loadAssigned(deps.assignments, type.id, { variants: [row.id] });
+    return omit(presentVariant(row, { product, type }, attributes, listings), 'private_metadata');
   }
 
   async function result(

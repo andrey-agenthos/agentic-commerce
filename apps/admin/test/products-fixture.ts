@@ -106,6 +106,7 @@ export function variant(n: number, extra: Partial<Variant> = {}): Variant {
     is_open_amount: false,
     external_reference: null,
     deleted_at: null,
+    attributes: [],
     channel_listings: [LISTING('pl', '19.99')],
     media: [],
     thumbnail: null,
@@ -155,6 +156,7 @@ export function product(extra: Partial<Product> = {}, variants: Variant[] = [var
     first_published_at: null,
     deleted_at: null,
     purge_after: null,
+    attributes: [],
     channel_listings: [
       {
         id: 'pcl_pl',

@@ -1544,6 +1544,8 @@ Per-type `values[]` element (storefront and admin; admin adds IDs of owned rows)
 | url | `{url}` |
 | email | `{email}` |
 
+**Admin embedding (F06.15).** `product.get`, `variant.get`, their lists and the results of the write operations carry `attributes: AttributeAssignmentOutput[]` on the product and on every embedded variant. Only attributes that hold a value are listed, in the order of the type; an assigned attribute that is missing from the list is empty. Unlike the storefront, the admin output includes attributes that are not visible in the storefront and targets that are not visible in a channel. It adds `is_archived` to choice elements and `asset` (`ast_…`) to `file`. An owner's values are read in one query per level, not one per variant.
+
 `display_value` = human-readable string in the requested locale (multi-values joined with ", ", numeric with unit, boolean name, date ISO). Storefront outputs also accept a `group_by: "attribute_group"` option returning `[{group: {slug, name, description}, attributes: [AttributeAssignmentOutput…]}]` ordered by group sort, then attribute sort (ungrouped last under `group: null`).
 
 **ProductType (admin)**
@@ -1896,27 +1898,57 @@ Row click → attribute detail. Row checkbox → bulk actions bar:
 Empty state (no attributes): illustration, "Attributes describe your products — like color, size or material." Buttons **Create attribute**, **Start from a template ▾** (Apparel: Color, Size, Material, Fit, Care; Electronics: Screen size, RAM, Storage, Color, Warranty; Books: Author, ISBN, Publisher, Publication date, Pages; Food: Weight, Allergens, Ingredients, Organic). Templates call `attribute.bulk_create`. Link "Import from CSV".
 Empty filtered state: "No attributes match these filters." + **Clear filters**.
 
-### 12.2 Create attribute flow
+### 12.2 Create attribute (`/attributes/new`)
 
-**Step 1: modal "Create attribute — choose type"** (grid of 14 cards, 4 per row, grouped):
+One page, no wizard: everything needed to use the attribute can be set before the first save. Creating and editing share the layout of §12.3, so what is learned on one page holds on the other.
 
-| Group | Cards (icon, title, one-line description) |
+**Main column**
+
+1. **General information**: Name * (autofocus), Slug (derived live from the name until edited; helper "Used internally and in storefront filter addresses. Lowercase letters, numbers and hyphens."), **Input type** * (select; each option has its icon, name and one-line description, grouped as below; default Dropdown), then the fields the type cannot be created without: **Entity** (reference types) and **Unit system / Unit** (numeric). Group and Internal description close the card.
+2. **Values** (dropdown, multiselect, swatch only): the draft list of the values to create with the attribute. **Add value** appends a row and focuses its name; Enter in a name adds the next row; Backspace in an empty name removes the row. Row: drag handle position (order of entry), color picker (swatch), Name, Slug (derived, read-only until the attribute exists), Remove. **Bulk add** takes the paste format of §12.3.2. Empty state "No values yet. Add the options shoppers and staff can pick." Repeated names (case-insensitive) are an error on the row. Up to 1 000 values.
+3. **Metadata**: public and private, collapsed.
+
+**Right column**
+
+1. **Used for**: three radio cards with icon, title and description: **Products** ("Describes products and their variants."), **Pages** ("Describes content pages."), **Customers** ("Describes customer accounts."). Preselected from `?kind=`. Fixed once created.
+2. **Properties**: the switches of §12.3.1.
+
+| Group in the type select | Types |
 |---|---|
 | Choices | Dropdown ("Pick one value from a list"), Multiple select ("Pick several values"), Swatch ("Colors or pattern images"), Yes / No ("Boolean toggle") |
-| Text | Short text ("Single-line or multi-line text"), Rich text ("Formatted content with headings and lists") |
-| Numbers & dates | Number ("With optional unit like cm, kg, GB"), Date, Date & time |
-| Files & links | File ("PDF, image or other document"), URL, Email |
-| References | Reference ("Link to one product, variant, category, collection, page or brand"), Multiple references |
+| Text | Short text, Rich text |
+| Numbers and dates | Number, Date, Date and time |
+| Files and links | File, URL, Email |
+| References | Reference, Multiple references |
 
-Top of the modal: segmented control **Used for: Products | Models (pages) | Customers** (`attribute_type`; preselected from the entry point — Configuration › Product attributes / Model attributes / Customer attributes each open `/attributes?type=product|page|customer`, the attribute list pre-filtered to one family). Selecting a card goes to step 2 (same page `/catalog/attributes/new?type=swatch`).
-
-**Step 2: attribute form** (same layout as detail §12.3 in create mode). Name field autofocused. Slug auto-derived live (editable, lock icon toggles auto-derive). **Save** creates the attribute and navigates to the detail page with the Values tab open for predefined types.
+Changing the input type keeps name, slug, used-for and metadata, turns off properties the new type does not support, and keeps the value drafts while the type is a choice type. **Save** sends one `attribute.create` with `values[]` and opens the detail page. Nothing is written before that. `?type=` and `?kind=` still preselect, so existing links keep working.
 
 ### 12.3 Attribute detail (`/catalog/attributes/{id}`)
 
 Header: back link "Attributes", name, input-type badge, "Used for" badge, overflow menu (⋯): *Duplicate*, *Change slug…*, *Convert input type…*, *Change unit…* (numeric), *Validate existing values*, *View usage*, *View in audit log*, *Delete…*. Save bar (sticky bottom) appears when the form is dirty: **Discard** / **Save** (Ctrl/Cmd+S). Unsaved-changes guard on navigation.
 
-Layout: left main column (cards), right column (summary cards). Tabs below the header: **General** · **Values** (predefined, boolean, reference only) · **Usage** · **Translations** · **Metadata**.
+Layout: left main column (cards), right column (properties and usage). Tabs in the header: **General** · **Usage** · **Translations**. Values are a card of the General tab, not a tab: editing an attribute and its values is one task. Metadata is a collapsed card at the end. `?tab=values` and `?tab=metadata` open General.
+
+Order on General: **General information** (the "Basics" fields) → **Values** → **Editor** → **Validation** → **Search and sorting** → **Metadata**. Right column: **Properties** → **Usage** → **Summary**.
+
+The input type is shown in the General information card as a disabled field with a lock icon and the helper "Fixed at creation. To use a different type, create a new attribute or convert this one." (**Convert…**, §12.8.7). The less frequent actions (*Change slug…*, *Change unit…*, *Convert input type…*, *Delete…*) sit in the overflow menu.
+
+**Properties card.** Each row is a title, a one-line description of what the setting does, and a switch on the right:
+
+| Property | Field | Description text | Disabled when |
+|---|---|---|---|
+| Required to publish | `value_required` | "Products need a value before they can be published. Drafts can be saved without it." | – |
+| Visible in storefront | `visible_in_storefront` | "Shoppers see this attribute on the product page." | – |
+| Filterable in storefront | `filterable_in_storefront` | "Shoppers can narrow product lists by it." | not visible, or a type that cannot be a facet |
+| Show as a badge | `badge_in_storefront` | "Shown as a chip on the product." | not visible |
+| Filterable in dashboard | `filterable_in_dashboard` | "Staff can filter product lists by it." | – |
+| Available as a column | `available_in_grid` | "Staff can add it as a column in product lists." | – |
+| Unique value | `is_unique` | "No two products can have the same value." | types that cannot be unique |
+
+Turning off *Visible in storefront* also turns off the two switches that need it. These replace the "Dashboard" and "Requirements" cards and the switches of "Storefront & search" below; search weight, value order, facet display and buckets stay in **Search and sorting**. A numeric position for the filter in faceted navigation is not offered: the order comes from the category facet configuration (F08/F22).
+
+**Usage card.** "{n} product types", then the first five as links with a level badge (*Product*, *Variant*, *Option*), "+{k} more" to the Usage tab, and the number of products and variants. Data: `attribute.usage`.
+
 
 #### 12.3.1 General tab: cards and fields
 
@@ -2055,7 +2087,8 @@ Used by: F07 product editor (product-level attributes), F07 variant editor and v
 
 - Input: owner kind, product/page type assignment list (ordered, with effective group, required, selection flags), current values (AttributeAssignmentOutput[]), locale (default locale for editing values; translations are edited in the translation view), permissions.
 - **Grouping:** one card per attribute group (group `sort_order`, then groups without sort), cards titled with the group name, collapsible (initial state from `is_collapsed_by_default`, remembered per user in `user_preference`). Attributes without a group render in a card titled "Attributes" placed first. Within a card attributes follow the type assignment `sort_order`.
-- **Row layout:** label (attribute name) with a red `*` when effectively required (tooltip "Required to publish"), info icon with `help_text` tooltip, input-type icon (subtle), editor, help text line below (if any), error line (red) below. Two-column responsive grid on ≥ 1280 px for compact types (dropdown, swatch, boolean, numeric, date, date_time, url, email); full width for multiselect, plain_text multiline, rich_text, file, multi_reference.
+- **Row layout:** one attribute per row, separated by a hairline. Left: input-type icon (subtle), label (attribute name), a red `*` when effectively required (tooltip "Required to publish") and an info icon with the `help_text` tooltip. Right: the editor, then the help text and the error line (red). Below 640 px the label stacks above the editor. Labels line up in one column so a long list can be scanned.
+- **Card summary:** each card header shows "{filled} of {total} filled", so a merchandiser sees what is left without scrolling.
 - **Selection attributes** in the variant editor render first in a "Variant options" card with a lock-style badge "Option". Changing a selection value warns inline if another variant already has the combination: "Another variant (Navy / M, SKU TEE-NAV-M) already uses this combination." Save is disabled until resolved.
 - **Validation timing:** client-side checks (lengths, regex, range, decimal places, counts) run on blur and on save. Server errors (§9.6) map to fields by `details.attribute.id`. A summary banner on save failure: "Fix 3 fields before saving" with anchor links.
 - **Publish-gate display:** missing required values are **not** errors while saving drafts. They show a subtle amber left border and the label "Required to publish". When a publish attempt returns `REQUIRED_ATTRIBUTES_MISSING`, fields turn red and the banner "Fill in required attributes to publish: Material, Care instructions (+2 variants)" lists owners with links.
@@ -2065,6 +2098,14 @@ Used by: F07 product editor (product-level attributes), F07 variant editor and v
 - **Keyboard:** Tab order follows layout. Dropdown/multiselect open with Enter/Space/↓. Typing filters options. Ctrl/Cmd+Enter in rich text saves the form.
 - **Empty attribute list:** "This product type has no product attributes. **Edit product type**" (link, if `product_types:write`).
 
+**In the product editor (F06.15).** The renderer is part of the product form, not a separate save: attribute changes count toward the save bar, only changed attributes are sent (`{attribute, <input_type>: null}` clears), and `expected_version` covers them.
+
+- *Edit, any type:* the product-level attributes. A type without variants also shows the variant-level attributes of its single variant in the same place.
+- *Create, type without variants:* the same cards, empty. Empty attributes are not sent, so the server applies their defaults (BR-F06-37).
+- *Create, type with variants:* a **First variant** card is added with the option pickers (selection attributes, all required), the other variant attributes, SKU and prices, because `product.create` needs one variant when the type has options (BR-F07-03). More variants are added or generated after the first save.
+- *Variant page:* the "Variant options" card first, then the other variant attributes.
+- *Permissions:* without `products:write` values are read-only. Without `attributes:read` or `product_types:read` the cards are replaced by the count of missing required attributes.
+
 #### 12.4.2 Editors per input type (edit mode)
 
 | input_type | Editor | Exact behavior | Client validation messages |
@@ -2072,7 +2113,7 @@ Used by: F07 product editor (product-level attributes), F07 variant editor and v
 | **dropdown** | Searchable single-select combobox | Options: non-archived values in attribute value order, label = name, optional external reference in grey. Remote search after 300 ms for > 100 values (`attribute_value.list search`), 50 results per page with infinite scroll. Footer option **+ Create "{typed text}"** when inline creation is allowed and the user has the required permission (creates on save, shown with a "New" chip). Clear (×) button when not a selection attribute or in drafts. Archived current value shown with an "Archived" chip and can't be re-picked once changed. | "Select a value." (required, at publish) · "You can't create values for this attribute." |
 | **multiselect** | Multi-select combobox with chips | Chips in selection order, draggable to reorder (sets `sort_order`). Same search and create behavior. Counter "3 / 10" when `max_values` < 100. Backspace removes the last chip. Paste of comma-separated text matches existing values by name (case-insensitive) and offers creating the rest. | "Select at most {max} values." · "Select at least {min} values." (publish) |
 | **swatch** | Swatch grid picker | Grid of 28 px chips (hex fill or image thumbnail) with name tooltip, search box above when > 24 values, selected chip ringed. Compact mode (datagrid): chip + name in a dropdown. No inline creation (link "Manage values" opens the attribute in a new tab when the user has `attributes:write`). | "Select a color." |
-| **boolean** | Tri-state segmented control **Yes / No / —** | "—" = unset (hidden when `false_means_unset`, then it's a single checkbox "Yes"). Labels use the value names (e.g. "Organic / Not organic"). | – |
+| **boolean** | Tri-state segmented control **Yes / No / Not set** | "Not set" = unset (hidden when `false_means_unset`, then it's a single checkbox "Yes"). Labels use the value names (e.g. "Organic / Not organic"). | – |
 | **plain_text** | Single-line input, or textarea (auto-grow 2–10 rows) if multiline | Character counter "120 / 255" appears at 80 % of max. Regex validated on blur with `regex_message` or "Value doesn't match the required format." Transform applied live (upper/lower) with caret preserved. Trimming on blur. Translate icon (globe) opens the translation side panel for this value (only if translatable, §5.13.5). | "Must be at least {min} characters." · "Must be at most {max} characters." |
 | **rich_text** | Block editor (EditorJS-compatible) with toolbar limited to `allowed_blocks` / `allowed_inline` | Min height 120 px, expands. "Expand" button opens full-screen editor. Paste from Word/HTML is sanitized (allowed marks only). Image blocks open the F09 picker. Counter of plaintext characters. AI action "Improve / Shorten / Translate draft" (F07 AI, if entitled). | "Text is too long ({n} / {max} characters)." |
 | **numeric** | Number input with unit adornment | Right adornment shows the unit symbol. If the system has convertible units, the adornment is a small select allowing entry in another unit (e.g. type 39.6 with "cm" selected on an "in" attribute → converted on blur, with helper "= 15.6 in"). Step arrows use `step` or 1·10^-decimal_places. Accepts `,` as decimal separator in locales that use it, normalized to `.`. Min/max shown as placeholder "5 – 100 in" if no placeholder is set. | "Enter a number." · "Must be between {min} and {max} {unit}." · "Use at most {n} decimal places." · "Must be a whole number." · "Must be in steps of {step}." |
@@ -2400,6 +2441,17 @@ Select target type (only allowed conversions per §8.10 shown, others disabled w
 - **AC-F06-56** Given an agent calls `attribute_delete` without confirm, then it receives the ImpactReport and an `impact_token`. Calling with `confirm: true` and the token deletes it. A token older than 10 minutes returns `IMPACT_TOKEN_INVALID`.
 - **AC-F06-57** Given `product_type_suggest_schema` with 10 T-shirt samples, then it returns a plan reusing existing `color`/`size` attributes and proposing new ones, without writing anything.
 
+**Attribute editing (F06.15)**
+- **AC-F06-58** Given a product whose type assigns Material, Weight (g) and an attribute hidden from the storefront, when `product.get` is called, then `attributes[]` holds the three with their values in type order, and an attribute without a value is not listed.
+- **AC-F06-59** Given a product with variants that hold options, when `product.get`, `variant.get` or `variant.list` is called, then each variant carries its own `attributes[]` with `is_variant_selection` and `selection_display`.
+- **AC-F06-60** Given an attribute assigned to one type at product level and to another as an option, when `attribute.usage` is called, then both types are listed with their level, and the product, variant and published-product counts are distinct owners.
+- **AC-F06-61** Given the create page, when a user enters a name, picks Dropdown, adds two values, turns on "Required to publish" and saves, then one `attribute.create` is sent with both values and the flag, and the detail page opens.
+- **AC-F06-62** Given the create page with two values of the same name in different case, when the user saves, then the second row shows an error and nothing is sent.
+- **AC-F06-63** Given the detail page, then the input type is shown locked, the values are editable on the same page, and the Usage card links to the product types that use the attribute.
+- **AC-F06-64** Given a product in the editor, when the user changes one attribute and clears another and saves, then `product.update` carries exactly those two entries, the cleared one as `null`.
+- **AC-F06-65** Given a new product of a type with options, when the user saves without choosing an option, then the option shows an error and nothing is sent; with the options chosen, `product.create` carries one variant with them.
+- **AC-F06-66** Given a server error on an attribute entry, then the message appears at that attribute's row.
+
 ---
 
 > **B1A.3 as built (2026-12-17).** Storefront attribute info (`storefront_attribute.list`, `storefront_attribute.get`) carries the public `id` (`atr_…`), and the list filter takes `ids`, so a storefront can match F08 category facet configurations, which name attributes by id.
@@ -2426,6 +2478,7 @@ Select target type (only allowed conversions per §8.10 shown, others disabled w
 | **F06.12** Dashboard: product types | Product type list, editor (General, Product attributes, Variant attributes, assign modal with defaults, option toggles, level move, preview card), templates | F06.5, F06.7, F06.11 | – |
 | **F06.13** MCP & AI tools | Destructive two-step confirm with impact tokens; `product_type_suggest_schema`, `attribute_values_normalize`, `catalog_fill_attributes`; dashboard AI buttons | F06.7, F04 MCP, F03 entitlement `ai_content` | 56, 57 |
 | **F06.14** Storefront preview & product-type filter *(v1.1)* | §12.6 Preview card *Admin \| Storefront* toggle (Product details / Shopper picks / Variant facts zones, "Not shown to shoppers" list, live on reorder/visibility change); §12.1 attribute list *Product type* filter with counts and `Customer attributes` chip; `attribute.list` filter `product_type_ids[]` | F06.12 | Preview zones match storefront API attribute placement for a fixture type |
+| **F06.15** Attribute editing | `attributes[]` on admin product and variant outputs (§9.1), `attribute.usage`, one-page create and edit (§12.2, §12.3), the renderer in the product and variant editors (§12.4.1) | F06.10, F06.11, F07.13 | 58–66 |
 
 Parallelization: F06.1 → (F06.2, F06.4, F06.5 in parallel) → F06.3 & F06.6 → (F06.7, F06.9, F06.11 in parallel) → (F06.8, F06.10, F06.12, F06.13).
 

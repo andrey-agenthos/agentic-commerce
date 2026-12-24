@@ -1,4 +1,4 @@
-import { dashboardContext, dashboardSwitchTargets } from '@commerce/contracts';
+import { attributeValueList, dashboardContext, dashboardSwitchTargets } from '@commerce/contracts';
 import { describe, expect, it } from 'vitest';
 import { ApiRequestError, callOperation } from '../src/index.js';
 
@@ -34,6 +34,21 @@ describe('callOperation', () => {
     ).catch(() => undefined);
     expect(calls[0]?.url).toBe('/org/api/dashboard/switch-targets');
     expect(new Headers(calls[0]?.init.headers).has('X-Environment')).toBe(false);
+  });
+
+  it('sends the filter and sort of a list as JSON text', async () => {
+    const { fetchFn, calls } = fakeFetch(500, { errors: [] });
+    const filter = { is_archived: { eq: false } };
+    const sort = [{ field: 'name', direction: 'desc' as const, nulls: 'last' as const }];
+    await callOperation({ baseUrl: '', fetch: fetchFn }, attributeValueList, {
+      attribute: 'color',
+      filter,
+      sort,
+    }).catch(() => undefined);
+    const query = new URL(calls[0]?.url ?? '', 'https://org.test').searchParams;
+    expect(JSON.parse(query.get('filter') ?? '')).toEqual(filter);
+    expect(JSON.parse(query.get('sort') ?? '')).toEqual(sort);
+    expect(query.get('attribute')).toBe('color');
   });
 
   it('raises the error envelope with the request id', async () => {

@@ -53,10 +53,8 @@ export const attributesMessages = {
     delete: m('bulk.delete', 'Delete'),
   },
 
-  // Type picker and create flow (§12.2)
+  // The input type select and the create page (§12.2)
   picker: {
-    title: m('picker.title', 'Create attribute: choose a type'),
-    usedFor: m('picker.used_for', 'Used for'),
     groupChoices: m('picker.group.choices', 'Choices'),
     groupText: m('picker.group.text', 'Text'),
     groupNumbers: m('picker.group.numbers', 'Numbers and dates'),
@@ -106,9 +104,19 @@ export const attributesMessages = {
     page: m('entity.page', 'Page'),
     brand: m('entity.brand', 'Brand'),
   },
-  createTitle: m('create.title', 'New {type} attribute'),
-  createSubmit: m('create.submit', 'Create attribute'),
-  createFailed: m('create.failed', 'The attribute could not be created.'),
+  usedForHints: {
+    product_type: m('used_for_hint.product_type', 'Describes products and their variants.'),
+    page_type: m('used_for_hint.page_type', 'Describes content pages.'),
+    customer_type: m('used_for_hint.customer_type', 'Describes customer accounts.'),
+  },
+  drafts: {
+    row: m('drafts.row', 'Value {number}'),
+    color: m('drafts.color', 'Color of value {number}'),
+    remove: m('drafts.remove', 'Remove value {number}'),
+    duplicate: m('drafts.duplicate', 'This name is already in the list.'),
+    colorRequired: m('drafts.color_required', 'Pick a color.'),
+    tooMany: m('drafts.too_many', 'An attribute can start with up to 1,000 values.'),
+  },
 
   // Detail page (§12.3)
   detail: {
@@ -125,7 +133,14 @@ export const attributesMessages = {
     validate: m('detail.validate', 'Validate existing values'),
     delete: m('detail.delete', 'Delete…'),
     entity: m('detail.entity', 'attribute'),
-    slugLocked: m('detail.slug_locked', 'Used by product types: change it with “Change slug…”.'),
+    slugLocked: m(
+      'detail.slug_locked',
+      'Used by product types, so it is changed with “Change slug…” in the menu.',
+    ),
+    typeLocked: m(
+      'detail.type_locked',
+      'Fixed at creation. To use a different type, create a new attribute or convert this one.',
+    ),
     inputType: m('detail.input_type', 'Input type'),
     usedFor: m('detail.used_for', 'Used for'),
     summary: m('detail.summary', 'Summary'),
@@ -133,8 +148,6 @@ export const attributesMessages = {
     updated: m('detail.updated', 'Updated {date}'),
     version: m('detail.version', 'Version {version}'),
     usageCard: m('detail.usage_card', 'Usage'),
-    usageTypes: m('detail.usage_types', 'Used in {count} product types'),
-    usageOwners: m('detail.usage_owners', '{count} owners hold a value'),
     invalidNote: m('detail.invalid_note', '{count} existing values do not meet the current rules.'),
     review: m('detail.review', 'Review'),
     reviewTitle: m('detail.review_title', 'Values that fail the rules'),
@@ -143,12 +156,13 @@ export const attributesMessages = {
     loading: m('detail.loading', 'Calculating impact…'),
   },
   cards: {
-    basics: m('card.basics', 'Basics'),
+    general: m('card.general', 'General information'),
+    values: m('card.values', 'Values'),
     editor: m('card.editor', 'Editor'),
     validation: m('card.validation', 'Validation'),
-    storefront: m('card.storefront', 'Storefront and search'),
-    dashboard: m('card.dashboard', 'Dashboard'),
-    requirements: m('card.requirements', 'Requirements'),
+    search: m('card.search', 'Search and sorting'),
+    metadata: m('card.metadata', 'Metadata'),
+    properties: m('card.properties', 'Properties'),
   },
   fields: {
     name: m('field.name', 'Name'),
@@ -178,24 +192,35 @@ export const attributesMessages = {
     minValues: m('field.min_values', 'Minimum selections'),
     maxValues: m('field.max_values', 'Maximum selections'),
     entityType: m('field.entity_type', 'Refers to'),
-    visible: m('field.visible', 'Visible in storefront'),
-    filterable: m('field.filterable', 'Filterable in storefront'),
-    badge: m('field.badge', 'Shown as a badge in storefront'),
-    badgeHint: m(
-      'field.badge_hint',
-      'Product cards and the product page show the value as a chip or flag.',
-    ),
     searchWeight: m('field.search_weight', 'Search weight'),
     valueSort: m('field.value_sort', 'Value order'),
-    filterableDashboard: m('field.filterable_dashboard', 'Filterable in dashboard lists'),
-    availableInGrid: m('field.available_in_grid', 'Available as a list column'),
-    required: m('field.required', 'Required to publish'),
-    requiredHint: m(
-      'field.required_hint',
-      'Drafts can be saved without it. Publishing requires a value.',
+    slugHint: m(
+      'field.slug_hint',
+      'Used internally and in storefront filter addresses. Lowercase letters, numbers and hyphens.',
     ),
-    unique: m('field.unique', 'Unique value'),
-    uniqueHint: m('field.unique_hint', 'No two owners may hold the same value.'),
+  },
+  // The switches of the Properties card (§12.3)
+  properties: {
+    required: m('property.required', 'Required to publish'),
+    requiredHint: m(
+      'property.required_hint',
+      'Products need a value before they can be published. Drafts can be saved without it.',
+    ),
+    visible: m('property.visible', 'Visible in storefront'),
+    visibleHint: m('property.visible_hint', 'Shoppers see this attribute on the product page.'),
+    filterable: m('property.filterable', 'Filterable in storefront'),
+    filterableHint: m('property.filterable_hint', 'Shoppers can narrow product lists by it.'),
+    badge: m('property.badge', 'Show as a badge'),
+    badgeHint: m('property.badge_hint', 'Shown as a chip on the product.'),
+    filterableDashboard: m('property.filterable_dashboard', 'Filterable in dashboard'),
+    filterableDashboardHint: m(
+      'property.filterable_dashboard_hint',
+      'Staff can filter product lists by it.',
+    ),
+    grid: m('property.grid', 'Available as a column'),
+    gridHint: m('property.grid_hint', 'Staff can add it as a column in product lists.'),
+    unique: m('property.unique', 'Unique value'),
+    uniqueHint: m('property.unique_hint', 'No two products can have the same value.'),
   },
   weights: {
     none: m('weight.none', 'None'),
@@ -224,9 +249,11 @@ export const attributesMessages = {
     slugFormat: m('error.slug_format', 'Use lowercase letters, numbers and hyphens.'),
     saveFailed: m('error.save_failed', 'The attribute could not be saved.'),
     minMax: m('error.min_max', 'Minimum cannot exceed maximum.'),
+    unitRequired: m('error.unit_required', 'Choose a unit.'),
+    unitLabelRequired: m('error.unit_label_required', 'Enter the unit label.'),
   },
 
-  // Values tab (§12.3.2)
+  // Values card (§12.3.2)
   values: {
     search: m('values.search', 'Search values'),
     showArchived: m('values.show_archived', 'Show archived'),
@@ -246,9 +273,13 @@ export const attributesMessages = {
     mergeInto: m('values.merge_into', 'Merge into…'),
     delete: m('values.delete', 'Delete…'),
     select: m('values.select', 'Select {name}'),
-    edit: m('values.edit', 'Rename {name}'),
+    edit: m('values.edit', 'Edit {name}'),
+    editAction: m('values.edit_action', 'Edit'),
     newName: m('values.new_name', 'New value name'),
-    newHex: m('values.new_hex', 'Color (hex)'),
+    newColor: m('values.new_color', 'Color of the new value'),
+    editColor: m('values.edit_color', 'Color of {name}'),
+    moveUp: m('values.move_up', 'Move up'),
+    moveDown: m('values.move_down', 'Move down'),
     save: m('values.save', 'Save'),
     cancel: m('values.cancel', 'Cancel'),
     empty: m('values.empty', 'No values yet. Add the options shoppers and staff can pick.'),
@@ -261,6 +292,7 @@ export const attributesMessages = {
     loadMore: m('values.load_more', 'Load more'),
     usedByRow: m('values.used_by_row', '{count} owners'),
     nameTaken: m('values.name_taken', 'A value with this name already exists.'),
+    loadFailed: m('values.load_failed', 'The values could not be loaded.'),
     addFailed: m('values.add_failed', 'The value could not be added.'),
     bulkApply: m('values.bulk_apply', 'Update selected'),
     selected: m('values.selected', '{count} selected'),
@@ -284,13 +316,29 @@ export const attributesMessages = {
     failed: m('bulk_add.failed', 'The values could not be added.'),
   },
 
-  // Usage, translations and metadata tabs
+  // Usage and translations tabs, metadata card
   usage: {
     types: m('usage.types', 'Product types'),
-    products: m('usage.products', 'Owners holding a value'),
-    values: m('usage.values', 'Predefined values'),
-    typeCount: m('usage.type_count', 'Assigned to {count} product types'),
+    products: m('usage.products', 'Products'),
+    variants: m('usage.variants', 'Variants'),
+    published: m('usage.published', 'Published products'),
+    typeCount: m(
+      'usage.type_count',
+      '{count, plural, one {# product type} other {# product types}}',
+    ),
+    owners: m(
+      'usage.owners',
+      '{products, plural, one {# product} other {# products}} and {variants, plural, one {# variant} other {# variants}} have a value.',
+    ),
+    more: m('usage.more', '+{count} more'),
+    level: m('usage.level', 'Level'),
+    levelProduct: m('usage.level_product', 'Product'),
+    levelVariant: m('usage.level_variant', 'Variant'),
+    levelOption: m('usage.level_option', 'Option'),
+    required: m('usage.required', 'Required'),
+    yes: m('usage.yes', 'Yes'),
     none: m('usage.none', 'No product type uses this attribute yet.'),
+    failed: m('usage.failed', 'The usage could not be loaded.'),
   },
   translations: {
     locale: m('translations.locale', 'Language'),

@@ -1,4 +1,10 @@
-import { ApiError, attributeError, decodePublicId, encodePublicId } from '@commerce/contracts';
+import {
+  ApiError,
+  attributeError,
+  decodePublicId,
+  encodePublicId,
+  type AssignedAttribute,
+} from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import type { OperationContext } from '../gateway/handlers.js';
 import type {
@@ -32,6 +38,7 @@ import type { AttributeDependencies } from './ports.js';
 import { ensureReferenceRows, validateReferences } from './references.js';
 import { isReferenceType, slugBase } from './rules.js';
 import { emit, environmentOf, findAttribute, omit, valueEventData } from './support.js';
+import { assignedAttributesOf } from './admin-projection.js';
 import { storefrontAttributesOf, storefrontSelectionOf } from './storefront-projection.js';
 import { canonical } from './validation/decimal.js';
 import { OWNED_TYPES, validateOwnedValue, type ValidatedValue } from './validation/validate.js';
@@ -521,6 +528,14 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
         (order.get(`${a.owner.kind}:${a.owner.id}`) ?? 0) -
         (order.get(`${b.owner.kind}:${b.owner.id}`) ?? 0),
     );
+  }
+
+  assigned(
+    kind: AttributeOwner['kind'],
+    typeId: string,
+    ownerIds: readonly string[],
+  ): Promise<Map<string, AssignedAttribute[]>> {
+    return assignedAttributesOf(this.deps, kind, typeId, ownerIds);
   }
 
   storefrontAttributes(

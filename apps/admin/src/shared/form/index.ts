@@ -20,7 +20,7 @@ export {
   entriesToObject,
   type MetadataEntry,
 } from './metadata';
-export { changedFields, deepEqual, threeWayMerge, type MergeResult } from './merge';
+export { MAP_ENTRIES, changedFields, deepEqual, threeWayMerge, type MergeResult } from './merge';
 export { formMessages } from './messages';
 export { SaveBar } from './save-bar';
 export { UnsavedChangesDialog, useUnsavedGuard } from './unsaved-guard';

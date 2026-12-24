@@ -1,4 +1,5 @@
 import {
+  type AssignedAttribute,
   ApiError,
   FILTER_OPS,
   resolveList,
@@ -19,7 +20,7 @@ import {
 } from './list-sql.js';
 import { viewerOf } from './listings.js';
 import type { ProductDependencies } from './ports.js';
-import { loadListings, presentVariant } from './present.js';
+import { loadAssigned, loadListings, presentVariant, type AssignedByOwner } from './present.js';
 import { environmentOf, findProduct, typeOf } from './support.js';
 
 type VariantCatalogFilter = z.infer<typeof VariantCatalogFilterSchema>;
@@ -57,6 +58,24 @@ const refusal = (field: string, reason: string) =>
   new ApiError({ code: 'INVALID', field, details: { reason } });
 
 export function variantListHandlers(deps: ProductDependencies) {
+  /** What the variants of a page hold, read once per product type. */
+  async function assignedOf(variantIds: readonly string[]): Promise<AssignedByOwner> {
+    if (variantIds.length === 0) return new Map();
+    const rows = await db
+      .select({ id: schema.productVariant.id, typeId: schema.product.product_type_id })
+      .from(schema.productVariant)
+      .innerJoin(schema.product, sql`${schema.product.id} = ${schema.productVariant.product_id}`)
+      .where(inArray(schema.productVariant.id, [...variantIds]));
+    const out = new Map<string, AssignedAttribute[]>();
+    for (const typeId of new Set(rows.map((row) => row.typeId))) {
+      const found = await loadAssigned(deps.assignments, typeId, {
+        variants: rows.filter((row) => row.typeId === typeId).map((row) => row.id),
+      });
+      for (const [id, attributes] of found) out.set(id, attributes);
+    }
+    return out;
+  }
+
   async function conditionsOf(
     filter: VariantCatalogFilter,
     context: OperationContext,
@@ -213,6 +232,7 @@ export function variantListHandlers(deps: ProductDependencies) {
     const products = new Map<string, { row: schema.ProductRow; type: schema.ProductTypeRow }>();
     const listings = new Map<string, Awaited<ReturnType<typeof loadListings>>>();
     const viewer = viewerOf(context);
+    const assigned = await assignedOf(ids);
     const items = [];
     for (const id of ids) {
       const variant = byId.get(id);
@@ -247,6 +267,7 @@ export function variantListHandlers(deps: ProductDependencies) {
         presentVariant(
           variant,
           { product: parentOf.row, type: parentOf.type },
+          assigned,
           listings.get(variant.product_id),
         ),
       );

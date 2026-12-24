@@ -16,10 +16,13 @@ import { useT, type MessageDescriptor } from '../../../shared/i18n';
 import { Button, ConfirmDialog, StatusBadge } from '../../../shared/ui';
 import { VariantStockCard } from '../../inventory';
 import { productQuery, variantQuery } from '../api/queries';
+import { AttributeFields, AttributesFallback } from '../components/editor/attributes-card';
+import { attributeContext, canReadAttributes } from '../lib/attribute-context';
 import { CheckboxField, SelectField, TextField } from '../components/editor/fields';
 import { PriceTable } from '../components/editor/price-table';
 import { VariantMediaCard } from '../components/variants/variant-media-card';
 import { useStoreContext } from '../hooks/use-channels';
+import { useTypeAttributes } from '../hooks/use-type-attributes';
 import { useVariantEditor } from '../hooks/use-variant-editor';
 import { editorMessages as m } from '../lib/editor-messages';
 import { DIMENSION_UNITS, WEIGHT_UNITS } from '../lib/units';
@@ -38,6 +41,7 @@ const FIELD_LABEL: Record<string, MessageDescriptor> = {
   track_inventory: m.variant.trackInventory,
   weight_value: m.variant.weight,
   prices: m.pricing.channelPrices,
+  attributes: m.cards.attributes,
   metadata: m.fields.publicMetadata,
   private_metadata: m.fields.privateMetadata,
 };
@@ -172,12 +176,19 @@ function VariantEditor({ productId, variant }: { productId: string; variant: Var
   const canWrite = can(dashboard.permissions, 'products:write');
   const canReadCost = can(dashboard.permissions, 'products:read_cost');
   const [deleting, setDeleting] = useState(false);
+  const attributes = useTypeAttributes({
+    client: api,
+    environmentId,
+    typeId: product.product_type.id,
+    enabled: canReadAttributes(dashboard.permissions),
+  });
   const editor = useVariantEditor({
     client,
     environmentId,
     variant,
     units: { weight: store.weightUnit, dimension: store.dimensionUnit },
     canWriteCost: canReadCost,
+    attributes,
   });
   const open = (href: string) => {
     void router.navigate({ href });
@@ -291,6 +302,20 @@ function VariantEditor({ productId, variant }: { productId: string; variant: Var
                 <TextField name="external_reference" label={t(m.variant.externalReference)} mono />
               </div>
             </Card>
+            {attributes.status === 'ready' ? (
+              <AttributeFields
+                name="attributes"
+                assignments={attributes.variant}
+                groups={attributes.groups}
+                context={attributeContext(client, base, store.timeZone, dashboard.permissions)}
+                variantOptions
+              />
+            ) : (
+              <AttributesFallback
+                status={attributes.status}
+                missing={product.missing_required_count}
+              />
+            )}
             <Card title={t(v.page.pricing)} fields={['prices']}>
               <PriceTable
                 prefix=""

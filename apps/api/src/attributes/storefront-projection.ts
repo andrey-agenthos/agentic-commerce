@@ -38,7 +38,7 @@ import {
 type AttributeRow = schema.AttributeRow;
 type ValueRow = schema.AttributeValueRow;
 
-const REFERENCE_FIELDS = [
+export const REFERENCE_FIELDS = [
   ['reference_product_id', 'product'],
   ['reference_variant_id', 'product_variant'],
   ['reference_category_id', 'category'],
@@ -175,7 +175,7 @@ function numericElement(attribute: AttributeRow, value: ValueRow, options: Store
   };
 }
 
-function elementOf(
+export function elementOf(
   projector: Projector,
   attribute: AttributeRow,
   value: ValueRow,
@@ -243,7 +243,7 @@ function elementOf(
   }
 }
 
-function displayOf(
+export function displayOf(
   attribute: AttributeRow,
   values: readonly ({ slug: string | null; name: string } & Record<string, unknown>)[],
 ): string {
@@ -257,7 +257,7 @@ function displayOf(
 }
 
 /** Loads what the projection needs for the held rows: names, assets, files and references. */
-async function prepare(
+export async function prepare(
   deps: AttributeDependencies,
   options: StorefrontOptions,
   attributes: ReadonlyMap<string, AttributeRow>,
@@ -413,7 +413,7 @@ export async function storefrontAttributesOf(
 }
 
 /** The group each attribute sits in on the type (the assignment overrides the attribute's default). */
-async function groupAssignments(
+export async function groupAssignments(
   kind: AttributeOwner['kind'],
   typeId: string,
 ): Promise<Map<string, string | null>> {
