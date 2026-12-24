@@ -3,12 +3,15 @@ import {
   bigint,
   boolean,
   check,
+  date,
   foreignKey,
   index,
+  inet,
   integer,
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   smallint,
   text,
   uniqueIndex,
@@ -470,3 +473,110 @@ export const searchIndexTask = pgTable(
   ],
 );
 export type SearchIndexTaskRow = typeof searchIndexTask.$inferSelect;
+
+export const SEARCH_LOG_SOURCE_VALUES = [
+  'search',
+  'browse',
+  'suggest',
+  'admin_preview',
+  'api',
+] as const;
+export type SearchLogSource = (typeof SEARCH_LOG_SOURCE_VALUES)[number];
+export const SEARCH_LOG_CONTEXT_VALUES = ['none', 'category', 'collection', 'brand'] as const;
+export type SearchLogContext = (typeof SEARCH_LOG_CONTEXT_VALUES)[number];
+export const SEARCH_LOG_FALLBACK_VALUES = [
+  'none',
+  'relaxed',
+  'corrected',
+  'popular',
+  'category',
+] as const;
+export type SearchLogFallback = (typeof SEARCH_LOG_FALLBACK_VALUES)[number];
+
+/**
+ * F22 §5.1.5 (F22.10): one row per storefront search or sampled browse answer, written after the
+ * response outside its transaction (BR-F22-026). Partitioned monthly by `created_at`: the
+ * partitioning clause, the partitions and `create_search_query_log_partition(month)` are in
+ * migration 0121, which Drizzle cannot express (the columns and indexes below match it). No
+ * standard columns; no foreign keys besides the environment and channel, so the log outlives what
+ * it names (erasure nulls the person columns, BR-F22-049).
+ */
+export const searchQueryLog = pgTable(
+  'search_query_log',
+  {
+    id: uuid('id').notNull(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+    local_date: date('local_date', { mode: 'string' }).notNull(),
+    channel_id: uuid('channel_id')
+      .notNull()
+      .references(() => channel.id, { onDelete: 'cascade' }),
+    locale: text('locale').notNull(),
+    source: text('source').$type<SearchLogSource>().notNull(),
+    query_raw: text('query_raw'),
+    query_normalized: text('query_normalized'),
+    context_type: text('context_type').$type<SearchLogContext>().notNull().default('none'),
+    context_id: uuid('context_id'),
+    filters: jsonb('filters').$type<Record<string, unknown>>().notNull().default({}),
+    sort: text('sort').notNull(),
+    page: integer('page').notNull().default(1),
+    per_page: integer('per_page').notNull(),
+    result_count: integer('result_count').notNull(),
+    is_zero_result: boolean('is_zero_result').notNull(),
+    corrected_query: text('corrected_query'),
+    fallback_used: text('fallback_used').$type<SearchLogFallback>().notNull().default('none'),
+    redirect_id: uuid('redirect_id'),
+    applied_rule_ids: uuid('applied_rule_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    engine: text('engine').notNull(),
+    index_id: uuid('index_id'),
+    latency_ms: integer('latency_ms').notNull(),
+    visitor_id: text('visitor_id'),
+    customer_id: uuid('customer_id'),
+    session_id: text('session_id'),
+    ip_truncated: inet('ip_truncated'),
+    user_agent_family: text('user_agent_family'),
+    is_bot: boolean('is_bot').notNull().default(false),
+    click_count: smallint('click_count').notNull().default(0),
+    first_click_position: smallint('first_click_position'),
+    first_click_at: timestamptz('first_click_at'),
+    clicked_product_ids: uuid('clicked_product_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    add_to_cart_count: smallint('add_to_cart_count').notNull().default(0),
+    attributed_order_id: uuid('attributed_order_id'),
+    attributed_revenue_rc: numeric('attributed_revenue_rc', { precision: 19, scale: 4 }),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.id, t.created_at] }),
+    index('search_query_log_created_idx').on(t.environment_id, t.created_at),
+    index('search_query_log_daily_idx').on(
+      t.environment_id,
+      t.local_date,
+      t.channel_id,
+      t.query_normalized,
+    ),
+    index('search_query_log_session_idx').on(t.environment_id, t.session_id, t.created_at),
+    index('search_query_log_customer_idx')
+      .on(t.environment_id, t.customer_id)
+      .where(sql`${t.customer_id} is not null`),
+    check('search_query_log_source', sql`${t.source} in (${list(SEARCH_LOG_SOURCE_VALUES)})`),
+    check(
+      'search_query_log_context',
+      sql`${t.context_type} in (${list(SEARCH_LOG_CONTEXT_VALUES)})`,
+    ),
+    check(
+      'search_query_log_fallback',
+      sql`${t.fallback_used} in (${list(SEARCH_LOG_FALLBACK_VALUES)})`,
+    ),
+    check(
+      'search_query_log_lengths',
+      sql`coalesce(length(${t.query_raw}), 0) <= 512 and coalesce(length(${t.query_normalized}), 0) <= 512 and coalesce(length(${t.session_id}), 0) <= 100 and coalesce(length(${t.user_agent_family}), 0) <= 64`,
+    ),
+  ],
+);
+export type SearchQueryLogRow = typeof searchQueryLog.$inferSelect;

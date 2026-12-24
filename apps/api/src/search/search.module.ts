@@ -67,7 +67,13 @@ import {
 import { redirectHandlers } from './redirect.handlers.js';
 import { settingsHandlers } from './settings.handlers.js';
 import { suggestHandler } from './suggest.js';
-import { databaseFacetLabels } from './storefront-labels.js';
+import {
+  purgeSearchQueryLog,
+  queryLogWriter,
+  rollupSearchQueries,
+  type QueryLogWriter,
+} from './query-log.js';
+import { databaseFacetLabels, storeTimezone } from './storefront-labels.js';
 import { storefrontSearchHandlers } from './storefront-search.js';
 import { engineFor } from './engine/postgres-engine.js';
 import { synonymHandlers } from './synonym.handlers.js';
@@ -83,6 +89,19 @@ export type SearchModuleConfig = SearchModuleOptions & {
 };
 /** Every this many ticks the builder also starts the indexes missing anywhere (BR-F22-004). */
 const ENSURE_EVERY_TICKS = 30;
+
+/** F22.10: the worker job that rebuilds `analytics_daily_search` and purges the log. */
+export const SEARCH_QUERY_ROLLUP_JOB = 'search.query_rollup';
+const PURGE_EVERY_MS = 24 * 60 * 60 * 1000;
+const queryLogLogger = new Logger('SearchQueryLog');
+
+/** F22.10: the one query log writer of the process (BR-F22-026); tests flush it. */
+export const searchQueryLog: QueryLogWriter = queryLogWriter({
+  timezone: storeTimezone,
+  onError: (error) => {
+    queryLogLogger.warn(error instanceof Error ? error.message : String(error));
+  },
+});
 
 /**
  * F22 search: suggestions over the database fallback (B1A.10) and the configuration of F22.1
@@ -115,6 +134,7 @@ export class SearchModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     if (!connection) return;
     const builder = searchIndexBuilder(this.config.index);
     let ticks = 0;
+    let lastPurge = 0;
     const onError = (error: unknown) => {
       this.#log.error(error instanceof Error ? error.stack : String(error));
     };
@@ -143,6 +163,18 @@ export class SearchModule implements OnModuleInit, OnApplicationBootstrap, OnApp
         },
         { connection, onError },
       ),
+      // F22.10 §5.2.8: the daily search rollup, and once a day the log's retention.
+      startJobProcessor(
+        SEARCH_QUERY_ROLLUP_JOB,
+        async () => {
+          await rollupSearchQueries({ timezone: storeTimezone });
+          if (Date.now() - lastPurge >= PURGE_EVERY_MS) {
+            lastPurge = Date.now();
+            await purgeSearchQueryLog();
+          }
+        },
+        { connection, onError },
+      ),
       // F22.7 §8.6: the nightly boost_tags refresh.
       startJobProcessor(
         SEARCH_BOOST_TAGS_JOB,
@@ -160,7 +192,7 @@ export class SearchModule implements OnModuleInit, OnApplicationBootstrap, OnApp
 
   onModuleInit(): void {
     const h = this.handlers;
-    h.implement(searchSuggest, suggestHandler(h));
+    h.implement(searchSuggest, suggestHandler(h, { now: this.config.index?.now }));
     const rules = merchRuleHandlers(this.deps);
     // F22.5 §9.1.1 / §9.1.2: storefront search and browse over the live index; F22.7 preview.
     const storefront = storefrontSearchHandlers(h, {
@@ -169,6 +201,7 @@ export class SearchModule implements OnModuleInit, OnApplicationBootstrap, OnApp
       now: this.config.index?.now ?? (() => new Date()),
       segments: this.deps.segments,
       draftRule: rules.draftRow,
+      queryLog: searchQueryLog,
     });
     h.implement(productsSearch, storefront.search);
     h.implement(productsList, storefront.list);

@@ -10,6 +10,8 @@ import {
   pgTable,
   text,
   uniqueIndex,
+  bigint,
+  primaryKey,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { environmentId, tenantIsolation, timestamptz } from '../columns.js';
@@ -149,3 +151,51 @@ export const analyticsDailyProduct = pgTable(
 
 export type AnalyticsSalesLedgerRow = typeof analyticsSalesLedger.$inferSelect;
 export type AnalyticsDailyProductRow = typeof analyticsDailyProduct.$inferSelect;
+
+export const ANALYTICS_SEARCH_SOURCE_VALUES = ['search', 'browse', 'suggest'] as const;
+export type AnalyticsSearchSource = (typeof ANALYTICS_SEARCH_SOURCE_VALUES)[number];
+
+/**
+ * F22 §5.2.8 (F22.10): day × channel × locale × normalized query × source, rebuilt from
+ * `search_query_log` by the worker's `search.query_rollup` (bot rows left out). `''` is the browse
+ * aggregate. Click, add-to-cart, order and refinement counters stay 0 until §8.20 attribution.
+ */
+export const analyticsDailySearch = pgTable(
+  'analytics_daily_search',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    local_date: date('local_date', { mode: 'string' }).notNull(),
+    channel_id: uuid('channel_id').notNull(),
+    locale: text('locale').notNull(),
+    query_normalized: text('query_normalized').notNull(),
+    source: text('source').$type<AnalyticsSearchSource>().notNull(),
+    searches: integer('searches').notNull().default(0),
+    unique_sessions: integer('unique_sessions').notNull().default(0),
+    zero_result_searches: integer('zero_result_searches').notNull().default(0),
+    searches_with_click: integer('searches_with_click').notNull().default(0),
+    clicks: integer('clicks').notNull().default(0),
+    sum_first_click_position: integer('sum_first_click_position').notNull().default(0),
+    searches_with_add_to_cart: integer('searches_with_add_to_cart').notNull().default(0),
+    orders: integer('orders').notNull().default(0),
+    revenue_rc: numeric('revenue_rc', { precision: 19, scale: 4 }).notNull().default('0'),
+    sum_result_count: bigint('sum_result_count', { mode: 'number' }).notNull().default(0),
+    refinements: integer('refinements').notNull().default(0),
+    redirects: integer('redirects').notNull().default(0),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({
+      columns: [
+        t.environment_id,
+        t.local_date,
+        t.channel_id,
+        t.locale,
+        t.query_normalized,
+        t.source,
+      ],
+    }),
+    check('analytics_daily_search_source', sql`${t.source} in ('search', 'browse', 'suggest')`),
+    check('analytics_daily_search_query_length', sql`length(${t.query_normalized}) <= 200`),
+  ],
+);
+export type AnalyticsDailySearchRow = typeof analyticsDailySearch.$inferSelect;

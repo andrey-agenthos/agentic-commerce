@@ -106,6 +106,8 @@ export const jobs: ScheduledJob[] = [
   // F22.4 §8.11: the incremental search index tasks, every second (BR-F22-005: p95 under 5 s); and the weekly drift check (§8.9). Processed by the API (`SearchModule`).
   { name: 'search.index_tasks', everyMs: 1000 },
   { name: 'search.index_drift', everyMs: 7 * 24 * 60 * 60 * 1000 },
+  // F22.10 §5.2.8: rebuilds today's and yesterday's analytics_daily_search from the query log and purges rows past retention. Processed by the API (`SearchModule`).
+  { name: 'search.query_rollup', everyMs: 5 * MINUTE_MS },
   // F22.7 §8.6: the nightly boost_tags materialization of category merchandising rules. Processed by the API (`SearchModule`).
   { name: 'search.boost_tags', everyMs: 24 * HOUR_MS },
 ];
