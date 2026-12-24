@@ -18,6 +18,14 @@ pnpm db:migrate      # as commerce_owner
 
 `pnpm stack:down` stops the stack. Ports can be changed with `COMMERCE_PG_PORT` and `COMMERCE_REDIS_PORT`.
 
+### Olymp Sport shops
+
+```bash
+pnpm db:seed:olymp   # stores fitnesoprema + proteini, their secret keys → .local/olymp-seed.json
+```
+
+The shops themselves live in a separate repository, `agentic-web-shop`, cloned next to this one. Its README section "Run locally with the backend" has the full order: building and starting the API, creating the shop keys with `pnpm seed:catalog` there, and `pnpm demo up` for the whole demo in one command.
+
 ## Applications
 
 | App          | Path          | What it is                                        | Default address         |
