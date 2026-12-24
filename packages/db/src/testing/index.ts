@@ -7,6 +7,7 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
+import { closeDatabase } from '../client.js';
 
 const PACKAGE_ROOT = new URL('../../', import.meta.url);
 const ROLES_SQL = fileURLToPath(new URL('sql/dev-roles.sql', PACKAGE_ROOT));
@@ -80,6 +81,9 @@ export async function startTestDatabaseServer(): Promise<TestDatabaseServer> {
  * it is a copy on the run's shared server; without it the file starts a server of its own.
  */
 export async function startTestDatabase(): Promise<TestDatabase> {
+  // Files that share a worker's modules share its pools: a file that failed before its own
+  // closeDatabase() must not fail the next one.
+  await closeDatabase();
   const sharedUrl = process.env[TEST_SERVER_ENV];
   const ownServer = sharedUrl === undefined ? await startTestDatabaseServer() : undefined;
   const serverUrl = ownServer?.superuserUrl ?? sharedUrl ?? '';

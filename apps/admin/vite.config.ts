@@ -8,6 +8,8 @@ import { defineConfig } from 'vitest/config';
 // API: ADMIN_PORT and ADMIN_API_URL; the defaults are the dev stack.
 const apiUrl = process.env['ADMIN_API_URL'] ?? 'http://localhost:4000';
 
+const MOCKING = ['test/overview-map.test.tsx'];
+
 export default defineConfig({
   plugins: [
     // Before the React plugin, as the router docs require (FE-73: every route is code-split).
@@ -33,10 +35,23 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    include: ['test/**/*.test.{ts,tsx}'],
     setupFiles: ['./test/setup.ts'],
     css: false,
     // Same as every other package: the 5 s default fails the first, cold-importing test of a file under turbo's default concurrency.
     testTimeout: 30_000,
+    // Files reuse the loaded app instead of importing it again. A file that uses `vi.mock` needs
+    // fresh modules, so it belongs in `isolated`.
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'shared',
+          include: ['test/**/*.test.{ts,tsx}'],
+          exclude: MOCKING,
+          isolate: false,
+        },
+      },
+      { extends: true, test: { name: 'isolated', include: MOCKING } },
+    ],
   },
 });
