@@ -1893,7 +1893,7 @@ Bulk results: toast "n updated, m failed" with "View details" (drawer listing fa
 
 A product is created on a **page**, not in a drawer (F25 §12.8.1): its editor has variants, media and per-channel prices. A row click in the product list opens that page. Create and edit are the same editor; only the type chooser below is a dialog.
 
-1. **Choose product type** modal: searchable list of product types with kind badge, has-variants icon, attribute count; button "Create new product type" (opens F06 in new tab). Keyboard selectable.
+1. **Choose product type** modal: searchable list of product types with kind badge, has-variants icon, attribute count; button "Create new product type" (opens the F06 create form in a dialog over the modal; the new type is selected on save, F25 §12.8.2). Keyboard selectable.
 2. Navigates to the **product editor in create mode** (same layout as edit, unsaved) with the type fixed in the Organization card (changeable before first save without impact analysis).
 3. First save validates and creates the product (+ default variant if single-variant type) with status Draft unless the user chose "Save & publish".
 
@@ -1930,7 +1930,8 @@ Main column cards (order):
 - Each row: label (attribute name, required asterisk, help text tooltip/inline), editor by input type, unit suffix, "inherited default" hint.
 - Values are part of the product form and saved with it; what is shown in create mode, for single-variant types and on the variant page is in F06 §12.4.1 "In the product editor" (F06.15).
 - Required attributes missing are shown with amber "Required to publish" helper (not red errors) while in Draft; red errors only after a failed publish attempt.
-- Product type with no product attributes: card hidden; link "Add attributes to this product type" in Organization card.
+- The card is always shown. A product type without product attributes shows "This product type has no product attributes." with **Edit product type** (F06 §12.4.1).
+- **Add attribute** in the card header (with `product_types:write` and `products:write`) assigns an attribute to the product type without leaving the product: F06 §12.4.1 "Add attribute".
 
 #### 12.3.4 Variants card (multi-variant types)
 Spreadsheet-like **datagrid** (F25 datagrid component):

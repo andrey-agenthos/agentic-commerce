@@ -47,6 +47,8 @@ export type AttributeRendererProps = {
   stale?: Readonly<Record<string, string>>;
   /** Shown with the empty state ("Edit product type" link). */
   emptyAction?: ReactNode;
+  /** In the header of the first card, the empty one included ("Add attribute"). */
+  action?: ReactNode;
 };
 
 const fieldId = (attribute: Attribute) => `attr-${attribute.id}`;
@@ -279,10 +281,12 @@ export function AttributeRenderer(props: AttributeRendererProps) {
   const collapse = useCollapsedGroups(context.client, context.client.environmentId);
   if (assignments.length === 0) {
     return (
-      <div className="text-muted-fg flex flex-col gap-2 text-sm" role="status">
-        <p>{t(m.empty)}</p>
-        {props.emptyAction}
-      </div>
+      <Card title={props.title ?? t(m.ungrouped)} actions={props.action}>
+        <div className="text-muted-fg flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          <p>{t(m.empty)}</p>
+          {props.emptyAction}
+        </div>
+      </Card>
     );
   }
   const list = sections(
@@ -317,18 +321,21 @@ export function AttributeRenderer(props: AttributeRendererProps) {
           {t(m.publishBanner, { names: props.publishMissing.join(', ') })}
         </p>
       ) : null}
-      {list.map((section) => {
+      {list.map((section, index) => {
         const group = section.group;
         return (
           <Card
             key={section.key}
             title={section.title}
             actions={
-              <span className="text-muted-fg num text-xs">
-                {t(m.filled, {
-                  filled: filledCount(section.rows, values),
-                  total: section.rows.length,
-                })}
+              <span className="flex items-center gap-3">
+                <span className="text-muted-fg num text-xs">
+                  {t(m.filled, {
+                    filled: filledCount(section.rows, values),
+                    total: section.rows.length,
+                  })}
+                </span>
+                {index === 0 ? props.action : null}
               </span>
             }
             {...(group

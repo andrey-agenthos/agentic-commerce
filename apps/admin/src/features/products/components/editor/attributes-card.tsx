@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { get, useController, useFormContext } from 'react-hook-form';
 import { useReadOnly } from '../../../../shared/access';
 import { Card } from '../../../../shared/form';
@@ -21,9 +22,13 @@ type AttributeFieldsProps = {
   title?: string;
   /** Options that tell variants apart come first, in their own card. */
   variantOptions?: boolean;
+  /** Keeps the card when the type has no attributes at this level, with this next to the message. */
+  empty?: { action: ReactNode };
+  /** In the header of the first card ("Add attribute"). */
+  action?: ReactNode;
 };
 
-/** The F06 attribute renderer as a field of the surrounding form; nothing when there is no attribute. */
+/** The F06 attribute renderer as a field of the surrounding form; without attributes only with `empty`. */
 export function AttributeFields({
   name,
   assignments,
@@ -31,11 +36,13 @@ export function AttributeFields({
   context,
   title,
   variantOptions = false,
+  empty,
+  action,
 }: AttributeFieldsProps) {
   const readOnly = useReadOnly();
   const { control } = useFormContext();
   const { field, fieldState, formState } = useController({ name, control });
-  if (assignments.length === 0) return null;
+  if (assignments.length === 0 && !empty) return null;
   const values = field.value as AttributeDrafts;
   const held: AttributeDrafts | undefined = get(formState.defaultValues, name);
   const base: AttributeDrafts = held ?? {};
@@ -62,6 +69,8 @@ export function AttributeFields({
         serverErrors={errors}
         readOnly={readOnly}
         variantOptions={variantOptions}
+        emptyAction={empty?.action}
+        action={action}
         {...(title === undefined ? {} : { title })}
         onChange={(id, draft) => {
           const assignment = assignments.find((row) => row.attribute.id === id);

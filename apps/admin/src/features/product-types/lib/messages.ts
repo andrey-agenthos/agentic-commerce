@@ -214,6 +214,10 @@ export const productTypesMessages = {
     ),
     none: m('assign_dialog.none', 'No attributes match.'),
   },
+  addDialog: {
+    title: m('add_dialog.title', 'Add attribute'),
+    scope: m('add_dialog.scope', 'This adds the attribute to all products of type {type}.'),
+  },
   createAttribute: {
     title: m('create_attribute.title', 'Create attribute'),
     name: m('create_attribute.name', 'Name'),

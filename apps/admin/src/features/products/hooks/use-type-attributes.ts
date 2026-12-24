@@ -14,7 +14,9 @@ export type TypeAttributes = {
   status: 'pending' | 'ready' | 'unavailable';
   product: RendererAssignment[];
   variant: RendererAssignment[];
-  groups: readonly RendererGroup[];
+  groups: readonly (RendererGroup & { name: string })[];
+  /** The type itself, once read. */
+  type: ProductType | undefined;
 };
 
 type Assignment = ProductType['product_attributes'][number] & { is_variant_selection?: boolean };
@@ -65,5 +67,6 @@ export function useTypeAttributes({
     product: rows(levels.product),
     variant: rows(levels.variant),
     groups: groups.data?.items ?? [],
+    type: type.data,
   };
 }
