@@ -1641,10 +1641,10 @@ Conventions per 01 §11. MCP tool names = op names with `_`.
 | Operation | Input | Output | Permission | Events | Errors |
 |---|---|---|---|---|---|
 | `placement.list` / `get` | filters `{surface, status}` | Placement | `merchandising:read` | — | |
-| `placement.create` / `update` | §5.10 fields, translations | Placement | `merchandising:write` | `merchandising.placement.updated` | `UNIQUE` (key), `INVALID` (strategy schema, weights) |
+| `placement.create` / `update` | §5.10 fields, translations | Placement | `merchandising:write` | `merchandising.placement.created` / `updated` | `UNIQUE` (key), `INVALID` (strategy schema, weights) |
 | `placement.delete` | `id` | | `merchandising:delete` | | `DEPENDENCY` (referenced by F19 template versions — warning only; API returns empty for missing keys) |
 | `placement.preview` | `placement_id` or unsaved body, `context` (product/cart lines/order/customer), `channel_id`, `locale`, `ab_variant?`, `explain: true` | recommendation response + per-item `explain: {signals per source, filters passed, diversity decisions, final score}` + `filtered_out: [{product, reason}]` | `merchandising:read` | — | |
-| `placement.experiment.start` / `stop` / `promote_winner` | `id`, `winner?` | Placement | `merchandising:write` | `merchandising.placement.updated` | `STATE_TRANSITION`, `INVALID` (weights ≠ 100) |
+| `placement.experiment_start` / `experiment_stop` / `experiment_promote_winner` (F11.8 names) | `id`, `winner?` | Placement | `merchandising:write` | `merchandising.placement.updated` | `STATE_TRANSITION`, `INVALID` (weights ≠ 100) |
 | `merchandising.analytics` | `from`, `to`, `channel_id?`, `group_by: [placement, ab_variant, source, relation_type, product, day]`, metrics[] | rows §8.12.3 | `merchandising:read` + `analytics:read` | — | |
 | `merchandising.product_insights` | `product_id`, period | attach rates per complement, top FBT, bundle take rates, upsell acceptance | `merchandising:read` | — | |
 | `merchandising_settings.get` / `update` | patch | settings | `merchandising:read` / `merchandising:write` (+ `merchandising:ai` for `ai.*`) | `merchandising.settings.updated` | `INVALID` |
@@ -1769,7 +1769,9 @@ Composite agentic tools:
 | `merchandising.job.started` / `completed` / `failed` | job runs | `{ job_run_id, job_type, stats, cost }` |
 | `bundle.updated` | definition, components or choice groups changed | `{ product_id, variant_ids, changes }` — F22 reindex, F07 cache |
 | `bundle.availability_changed` | derived availability crosses 0 ↔ >0 per channel | `{ bundle_variant_id, channel_id, available }` — mirrors `variant.out_of_stock/back_in_stock` semantics for bundles (F19 back-in-stock) |
+| `merchandising.placement.created` | placement created (F11.8) | placement |
 | `merchandising.placement.updated` | placement CRUD / experiment state | placement |
+| `merchandising.placement.deleted` | placement deleted (F11.8) | placement |
 | `merchandising.post_purchase_offer.created` / `accepted` / `declined` / `expired` / `failed` / `completed` | offer lifecycle | offer snapshot (order id, items, amounts) |
 | `merchandising.settings.updated` | settings change | changes |
 
@@ -2146,13 +2148,35 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
   - New messages: `color_match`, `compatible_with`, `same_brand`, `size_compatible`, `premium_version`, `newer_model`, `ai_suggested`. A `color_match` / `compatible_with` label without its values falls back to `completes_the_look`.
   - `include_reason_labels = false` answers `reason: null`.
 - **Caching and determinism (§8.8.1, BR-F11-28/30, AC-F11-30).**
-  - An in-process cache per API instance (at most 2 000 answers, no new dependency). The key holds the environment, placement key and version (row id, version and `updated_at`), the settings version, the A/B slot (always null until F11.8), channel, locale, the context (product, variant, sorted lines and exclusions), `limit`, a fingerprint of the anchors' edges in both directions (count, latest `updated_at`, Σ version) and the minute.
+  - An in-process cache per API instance (at most 2 000 answers, no new dependency). The key holds the environment, placement key and version (row id, version and `updated_at`), the settings version, the A/B slot (the variant key since F11.8), channel, locale, the context (product, variant, sorted lines and exclusions), `limit`, a fingerprint of the anchors' edges in both directions (count, latest `updated_at`, Σ version) and the minute.
   - Relation, placement and settings changes therefore miss at once. Stock and price changes show within the minute or the TTL.
   - Entries live `cache_ttl_seconds` (placement; defaults: `default_cache_ttl_seconds`); 0 turns caching off.
   - A hit gets a new `request_id`, `cache.hit = true` and the surrogate tags the first answer rendered (F04.15 shared cache, `s-maxage` capped at the placement TTL). A request with a customer token is neither cached nor shared.
   - Event-driven purging of the shared cache on relation, stock or promotion events (§10.2) is not built.
 - **Tests.** `apps/api/test/merchandising-recommendations.test.ts` covers AC-F11-11, 12, 13, 28 and 30, the fallback and chain-fill steps, evidence blending, reason params and store labels, and `get_batch`. Pure tests cover ordering, diversity, variant choice and reasons.
 - **Not built.** A/B assignment (`ab_variant` stays null, F11.8); request event logging and sampling (`recommendation_event`, F11.9); bundle offers, `comparison` and `progress` (F11.15/F11.16); the non-relation sources; the personalized filters; and the §8.13 cache warm job.
+
+**F11.8 placements admin & A/B as built.** No migration: `recommendation_placement` and its translation table (0096) already hold every §5.10–5.11 column; the experiment is the `experiment` jsonb. Contracts in `packages/contracts/src/operations/merchandising-placement.ts`; handlers in `apps/api/src/merchandising/placement.handlers.ts`; assignment in `placement-assign.ts`.
+
+- **Operations** (`merchandising:read` / `write`, delete `merchandising:delete`; all generated as MCP tools).
+  - `placement.list` (`GET /placement`, filters `surface`, `status`, `key`; sort `key`, `name`, `created_at`), `placement.get`, `placement.create`, `placement.update` (every field but `key`, with `expected_version`), `placement.delete`.
+  - §9.1.4's experiment operations are named `placement.experiment_start`, `placement.experiment_stop` (optional `winner`) and `placement.experiment_promote_winner` (`winner`, else the one chosen at stop), at `POST /placement/{id}/experiment-start|experiment-stop|experiment-promote-winner` (registry names are `resource.verb`).
+  - A placement carries `translations[]` (`locale`, `title`, `subtitle`, `status`, `translated_by`, `is_outdated`) and `built_in` (its key is a §8.11.1 default). A body's `translations` replaces the whole set; `is_outdated` compares a hash of the base title and subtitle with the one stored at translation time.
+  - At most 100 placements per environment (`PLAN_LIMIT_EXCEEDED`). A body for a built-in key takes the `DEFAULT_PLACEMENTS` values for the fields it leaves out; other keys take surface defaults (relation types per surface, steps manual → rules → co-purchase).
+  - Events `merchandising.placement.created`, `.updated` (with `changed_fields`) and `.deleted` through the outbox; audit entries of resource type `recommendation_placement`.
+- **Validation** (field paths in bracket form).
+  - `context_type` must suit the surface (`SURFACE_CONTEXT_TYPES`: pdp → product, cart/checkout → cart, post_purchase → order; the open surfaces take any) → `context_type` `surface_mismatch`.
+  - Step `relation_types` must be a subset of the placement's (`strategy.steps[i].relation_types`), `min_items ≤ max_items`, `channel_ids` must exist.
+  - `exclude_selector` / `include_selector` are F13 catalogue predicates, validated with the F13 port and stored with internal ids (returned with public ids). The read path now applies them, with the new `filtered_out` reason `selector`.
+  - Experiment: 2–10 variants, unique keys (`[A-Za-z0-9_-]{1,32}`), integer weights summing to 100, each variant's own `strategy` checked like the placement's.
+- **Experiments (§5.10.3, §7.4).**
+  - States draft → running → stopped, then promote. A new or reshaped experiment is a draft. While running, variants, weights, strategies, `max_items` and assignment cannot change and the experiment cannot be removed (`STATE_TRANSITION`, E21); labels and the metric can. Promote copies the winner's strategy and `max_items` into the placement and removes the experiment.
+  - Assignment: `murmur3_32(placement_id + ":" + subject) mod 10000` over the raw row uuid; the first variant whose cumulative weight × 100 exceeds the bucket. Subject by `assignment`: `visitor` the request's new `visitor_id` (else the customer), `customer` the customer (else the visitor), `session` the session (else the visitor).
+  - `recommendations.get` and `get_batch` take `visitor_id`; with a running experiment and a subject, the answer's `ab_variant` is the variant key and its strategy / `max_items` apply. Without a subject the base placement answers with `ab_variant: null`. The cache key's A/B slot is the variant key.
+  - `placement.preview` takes `ab_variant` to preview one variant (an unknown key → `ab_variant` `unknown`).
+- **Admin UI** (*Catalog › Placements*, `/merchandising/placements`, nav key `placements`). The list shows key, name, surface, status, strategy chips, max items and the experiment, with a row menu (edit, duplicate, pause / activate, delete), plus the built-in keys without a row (*Customize* opens the editor from the defaults). The editor at `/merchandising/placements/new` and `/{id}` has sections for general, translations, strategy chain, filters (selectors with the F13 predicate builder), diversity, display and the experiment (variants, own strategy per variant, start / stop with winner / promote). A preview pane runs `placement.preview` with the unsaved form for a chosen product or cart lines, channel, locale and variant, with explain.
+- **Tests.** `apps/api/test/merchandising-placements.test.ts` (assignment vectors and split, CRUD, translations, events, audit, validation, selectors, experiment lifecycle and E21, `ab_variant` on the read path and in preview) and `apps/admin/test/placements.test.tsx`.
+- **Not built.** CTR, attach rate and revenue columns and experiment results (F11.9 tracking); a check that translation locales are enabled store locales (format only); preview for order and customer contexts (F11.16/F11.17); the `merchandising_explain_recommendations` composite.
 
 ---
 

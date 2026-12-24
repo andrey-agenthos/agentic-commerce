@@ -55,6 +55,13 @@ export const RECOMMENDATION_SOURCE_VALUES = [
 ] as const;
 export type RecommendationSource = (typeof RECOMMENDATION_SOURCE_VALUES)[number];
 export const MAX_RECOMMENDATIONS = 50;
+/** §5.10.3 an A/B variant key, e.g. `A`, `B`, `manual_first`. */
+export const AB_VARIANT_KEY = /^[A-Za-z0-9_-]{1,32}$/;
+/**
+ * F11.8 the shopper an A/B assignment follows (§5.10.3 `assignment = visitor`): the storefront's
+ * own anonymous id (F19 visitor id or the storefront's cookie), sent with each request.
+ */
+const VisitorId = z.string().min(1).max(100);
 /** `recommendations.get_batch` takes at most this many requests (§9.2.1). */
 export const MAX_RECOMMENDATION_BATCH = 5;
 
@@ -151,6 +158,7 @@ export const RECOMMENDATION_FILTER_REASON_VALUES = [
   'price_band',
   'absolute_price',
   'min_rating',
+  'selector',
   'diversity',
 ] as const;
 export type RecommendationFilterReason = (typeof RECOMMENDATION_FILTER_REASON_VALUES)[number];
@@ -343,6 +351,10 @@ export const REASON_LABELS = {
       'Reason label of a product whose colour goes with the viewed one. {color} is the colour value, {anchor_type} the category of the viewed product.',
     ui_element: 'label',
     max_length: 60,
+    placeholders: [
+      { name: 'color', type: 'string', example: 'navy' },
+      { name: 'anchor_type', type: 'string', example: 'suit' },
+    ],
   }),
   compatible_with: defineMessage({
     key: 'merch.reason.compatible_with',
@@ -351,6 +363,7 @@ export const REASON_LABELS = {
       'Reason label of a part or accessory that fits the viewed product. {anchor_name} is its name.',
     ui_element: 'label',
     max_length: 60,
+    placeholders: [{ name: 'anchor_name', type: 'string', example: 'HP LaserJet M110' }],
   }),
   same_brand: defineMessage({
     key: 'merch.reason.same_brand',
@@ -500,7 +513,7 @@ export const RecommendationResponseSchema = z.object({
 export type RecommendationResponse = z.output<typeof RecommendationResponseSchema>;
 
 const GET_SUMMARY =
-  'The products a placement (pdp_complete_the_look, pdp_fbt, pdp_similar, pdp_upgrade, add_to_cart_addons, cart_fbt, checkout_addons, oos_alternatives, or one of the store) shows for a product (`context.product_id`, optionally `variant_id`) or cart lines (`context.lines`), from the product relations of the allowed types. The strategy chain blends the sources by weight; pinned items come first, then manual order, then score, ties by product id, so the same input gives the same order. Only products visible and buyable in the channel and, unless the placement allows it, in stock; the anchors, cart lines (also given with a product context) and `exclude_product_ids` are left out; at most `max_per_category` / `max_per_brand` per category and brand unless too few remain. `context` may be JSON text in a GET query. A paused placement answers no items with `empty_reason: paused`. Responses are cached per placement version, anchors, channel, locale and minute (`cache.hit`).';
+  'The products a placement (pdp_complete_the_look, pdp_fbt, pdp_similar, pdp_upgrade, add_to_cart_addons, cart_fbt, checkout_addons, oos_alternatives, or one of the store) shows for a product (`context.product_id`, optionally `variant_id`) or cart lines (`context.lines`), from the product relations of the allowed types. The strategy chain blends the sources by weight; pinned items come first, then manual order, then score, ties by product id, so the same input gives the same order. Only products visible and buyable in the channel and, unless the placement allows it, in stock; the anchors, cart lines (also given with a product context) and `exclude_product_ids` are left out; at most `max_per_category` / `max_per_brand` per category and brand unless too few remain. `context` may be JSON text in a GET query. A paused placement answers no items with `empty_reason: paused`. Responses are cached per placement version, A/B variant, anchors, channel, locale and minute (`cache.hit`). A placement with a running A/B experiment assigns the shopper a variant by `visitor_id` (or the signed-in customer, per the experiment) and answers with it in `ab_variant`; the same shopper always gets the same variant.';
 
 export const recommendationsGet = registry.define({
   name: 'recommendations.get',
@@ -514,6 +527,7 @@ export const recommendationsGet = registry.define({
     locale: z.string().min(2).max(35).optional(),
     context: ContextInput.optional(),
     limit: z.coerce.number().int().min(1).max(MAX_RECOMMENDATIONS).optional(),
+    visitor_id: VisitorId.optional(),
   }),
   output: RecommendationResponseSchema,
   permissions: [],
@@ -528,10 +542,11 @@ export const recommendationsGetBatch = registry.define({
   kind: 'read_action',
   title: 'Get recommendations for several placements',
   summary:
-    'Up to five `recommendations.get` requests in one round trip (a product page with several placements), in the same channel and locale. Each answer is the `recommendations.get` response, or the error that request alone would have had (`PLACEMENT_NOT_FOUND`, `INVALID_CONTEXT`, `INVALID`).',
+    'Up to five `recommendations.get` requests in one round trip (a product page with several placements), in the same channel, locale and `visitor_id` (A/B assignment). Each answer is the `recommendations.get` response, or the error that request alone would have had (`PLACEMENT_NOT_FOUND`, `INVALID_CONTEXT`, `INVALID`).',
   input: z.object({
     channel: z.string().min(1).max(100).optional(),
     locale: z.string().min(2).max(35).optional(),
+    visitor_id: VisitorId.optional(),
     requests: z
       .array(
         z.object({
@@ -584,7 +599,7 @@ export const placementPreview = registry.define({
   kind: 'read_action',
   title: 'Preview a recommendation placement',
   summary:
-    'Runs a placement (its row, or the built-in default of its key) for a product or cart context in a channel, like `recommendations.get` but never cached, and explains it: per item the per-source signals, base and final score, boosts, the filters passed, the diversity decision and the variant choice; `filtered_out` lists the candidates left out with the reason (excluded, anchor, in_cart, substitute_in_cart, not_visible, not_available_yet, gift_card, product_kind, out_of_stock, price_band, absolute_price, min_rating, diversity); `steps` says what each strategy step contributed. `strategy`, `filters`, `diversity`, `relation_types`, `min_items` and `max_items` override the stored placement for an unsaved edit.',
+    'Runs a placement (its row, or the built-in default of its key) for a product or cart context in a channel, like `recommendations.get` but never cached, and explains it: per item the per-source signals, base and final score, boosts, the filters passed, the diversity decision and the variant choice; `filtered_out` lists the candidates left out with the reason (excluded, anchor, in_cart, substitute_in_cart, not_visible, not_available_yet, gift_card, product_kind, out_of_stock, price_band, absolute_price, min_rating, diversity); `steps` says what each strategy step contributed. `strategy`, `filters`, `diversity`, `relation_types`, `min_items` and `max_items` override the stored placement for an unsaved edit; `ab_variant` runs one variant of the stored experiment (its strategy and max_items) whatever the experiment status.',
   input: z.object({
     placement: z.string().regex(/^[a-z0-9_]{2,64}$/),
     channel_id: z.string().min(1).max(100),
@@ -592,6 +607,7 @@ export const placementPreview = registry.define({
     context: ContextInput,
     limit: z.number().int().min(1).max(MAX_RECOMMENDATIONS).optional(),
     explain: z.boolean().default(true),
+    ab_variant: z.string().regex(AB_VARIANT_KEY).optional(),
     relation_types: z.array(z.enum(RELATION_TYPE_VALUES)).max(20).optional(),
     strategy: Json.optional(),
     filters: Json.optional(),

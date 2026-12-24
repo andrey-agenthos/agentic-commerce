@@ -6,6 +6,7 @@ import {
   encodePublicId,
   MAX_RECOMMENDATIONS,
   PlacementDiversitySchema,
+  PlacementExperimentSchema,
   PlacementFiltersSchema,
   PlacementStrategySchema,
   REASON_LABELS,
@@ -15,6 +16,7 @@ import {
   type ErrorItem,
   type PlacementDefaults,
   type PlacementDiversity,
+  type PlacementExperiment,
   type PlacementFilters,
   type PlacementStrategy,
   type placementPreview,
@@ -33,7 +35,8 @@ import { environmentOf } from '../attributes/support.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import { invoke } from '../gateway/invoke.js';
 import { resolveStorefrontChannel, type StorefrontChannel } from '../storefront/channel.js';
-import type { MerchandisingDependencies } from './ports.js';
+import { assignVariant, type AssignmentSubjects } from './placement-assign.js';
+import type { CatalogueVariant, MerchandisingDependencies } from './ports.js';
 import { RecommendationCache } from './recommend-cache.js';
 import {
   boostOf,
@@ -57,8 +60,9 @@ import {
 // diversity (§8.8.4), display variant (§8.8.5), reason codes (§8.9.3) and the response cache.
 // Visibility, prices, kinds and ratings come from F07 `storefront_product.list`, stock from F10
 // through `MerchandisingStock`, variant attributes from the F13 catalogue facts port; never from
-// their tables. A/B variants, bundle offers, comparison, progress and the non-relation sources
-// arrive with F11.8 and F11.15–F11.16.
+// their tables. F11.8 adds the A/B variant (assignment in placement-assign.ts) and the include /
+// exclude selectors (F13 catalogue predicates); bundle offers, comparison, progress and the
+// non-relation sources arrive with F11.15–F11.16.
 
 type RelationRow = schema.ProductRelationRow;
 type Ask = z.output<typeof RecommendationContextSchema>;
@@ -67,6 +71,8 @@ type Explain = z.output<typeof placementPreview.output>['items'][number]['explai
 type Body = Omit<RecommendationResponse, 'request_id' | 'cache'>;
 
 export type ResolvedPlacement = {
+  /** The row's id (the A/B assignment hashes it); null for a built-in default. */
+  id: string | null;
   /** The row's id and version, or `default` for a built-in placement: part of the cache key. */
   version: string;
   key: string;
@@ -84,6 +90,7 @@ export type ResolvedPlacement = {
   channel_ids: readonly string[];
   include_reason_labels: boolean;
   cache_ttl_seconds: number;
+  experiment: PlacementExperiment | null;
 };
 
 type Settings = {
@@ -180,6 +187,7 @@ async function placementOf(
     const defaults = (DEFAULT_PLACEMENTS as Record<string, PlacementDefaults>)[key];
     if (defaults === undefined) throw recommendationError('PLACEMENT_NOT_FOUND', 'placement');
     return {
+      id: null,
       version: 'default',
       key,
       title: null,
@@ -198,6 +206,7 @@ async function placementOf(
       channel_ids: [],
       include_reason_labels: true,
       cache_ttl_seconds: settings.defaultTtl,
+      experiment: null,
     };
   }
   const [translation] = await db
@@ -207,7 +216,10 @@ async function placementOf(
       sql`recommendation_placement_id = ${row.id} and locale = ${locale} and status = 'published'`,
     )
     .limit(1);
+  const experiment =
+    row.experiment === null ? null : PlacementExperimentSchema.safeParse(row.experiment);
   return {
+    id: row.id,
     version: `${row.id}:${String(row.version)}:${String(row.updated_at.getTime())}`,
     key: row.key,
     title: translation?.title ?? row.title,
@@ -224,6 +236,7 @@ async function placementOf(
     channel_ids: row.channel_ids,
     include_reason_labels: row.include_reason_labels,
     cache_ttl_seconds: row.cache_ttl_seconds,
+    experiment: experiment?.success === true ? experiment.data : null,
   };
 }
 
@@ -354,6 +367,46 @@ type RunInput = {
 
 type Prepared = { placement: ResolvedPlacement; settings: Settings; ask: Ask };
 
+/** §8.8.1 the variant's strategy and max_items over the placement's (no variant: unchanged). */
+export function withVariant(
+  placement: ResolvedPlacement,
+  variant: PlacementExperiment['variants'][number] | undefined,
+): ResolvedPlacement {
+  if (variant === undefined) return placement;
+  return {
+    ...placement,
+    ...(variant.strategy === null ? {} : { strategy: variant.strategy }),
+    ...(variant.max_items === null ? {} : { max_items: variant.max_items }),
+  };
+}
+
+/**
+ * F11.8 the include / exclude selectors of filters as F13 validates them, public ids replaced by
+ * raw ones (the form they are stored and evaluated in); `INVALID` at the first problem.
+ */
+export async function normalizeSelectors(
+  deps: MerchandisingDependencies,
+  filters: PlacementFilters,
+  field: string,
+): Promise<PlacementFilters> {
+  const out = { ...filters };
+  for (const name of ['exclude_selector', 'include_selector'] as const) {
+    const value = filters[name];
+    if (value === null) continue;
+    const checked = await deps.catalogue.validateSelector(value, `${field}.${name}`);
+    if (checked.normalized === null) {
+      const first = checked.errors[0];
+      throw new ApiError({
+        code: 'INVALID',
+        field: first?.path ?? `${field}.${name}`,
+        details: { reason: first?.reason ?? 'invalid_predicate', issues: checked.errors },
+      });
+    }
+    out[name] = checked.normalized;
+  }
+  return out;
+}
+
 export function recommendHandlers(handlers: OperationHandlers, deps: MerchandisingDependencies) {
   const cache = new RecommendationCache();
 
@@ -465,6 +518,31 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
     const checkStock = filters.in_stock !== 'ignore';
     const stockOf = new Map<string, boolean>();
     const absolute = filters.absolute_price?.by_currency[channel.currency];
+    // F11.8: `exclude_selector` / `include_selector` are F13 catalogue predicates (stored with raw
+    // ids), evaluated on the candidate's live variants: excluded when any variant matches the
+    // exclude selector, kept only when some variant matches the include selector.
+    const bySelector = new Set<string>();
+    const applySelectors = async (ids: readonly string[]) => {
+      const { exclude_selector: exclude, include_selector: include } = filters;
+      if ((exclude === null && include === null) || ids.length === 0) return;
+      const facts = new Map<string, CatalogueVariant[]>();
+      for (const variant of await deps.catalogue.forProducts(ids)) {
+        facts.set(variant.product_id, [...(facts.get(variant.product_id) ?? []), variant]);
+      }
+      const scope = { id: channel.id, currency: channel.currency };
+      const matches = (selector: Record<string, unknown>, id: string) =>
+        (facts.get(id) ?? []).some(
+          (variant) => deps.catalogue.evaluate(selector, variant, scope) === 'true',
+        );
+      for (const id of ids) {
+        if (
+          (exclude !== null && matches(exclude, id)) ||
+          (include !== null && !matches(include, id))
+        ) {
+          bySelector.add(id);
+        }
+      }
+    };
 
     /** §8.8.3 checks that need F07 (visibility, kind, rating, price) and F10 (stock), memoized. */
     const evaluate = async (ids: readonly string[]) => {
@@ -472,6 +550,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
       if (todo.length === 0) return;
       const summaries = await summariesOf(channel, todo, context);
       const visible = todo.filter((id) => summaries.has(id));
+      await applySelectors(visible);
       const variants =
         visible.length === 0
           ? new Map<string, string[]>()
@@ -485,7 +564,12 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
         for (const id of all) stockOf.set(id, stock.get(id)?.is_available === true);
       }
       for (const id of todo) {
-        evaluations.set(id, check(summaries.get(id), variants.get(id) ?? []));
+        evaluations.set(
+          id,
+          bySelector.has(id)
+            ? { ok: false, reason: 'selector' }
+            : check(summaries.get(id), variants.get(id) ?? []),
+        );
       }
     };
     const check = (
@@ -923,7 +1007,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
     };
   }
 
-  function bodyBase(placement: ResolvedPlacement) {
+  function bodyBase(placement: ResolvedPlacement, abVariant: string | null = null) {
     return {
       placement: {
         key: placement.key,
@@ -931,7 +1015,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
         subtitle: placement.subtitle,
         surface: placement.surface,
       },
-      ab_variant: null,
+      ab_variant: abVariant,
       bundle_offers: [] as never[],
       comparison: null,
       progress: null,
@@ -943,10 +1027,22 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
     prepared: Prepared,
     limit: number | undefined,
     context: OperationContext,
+    visitorId: string | undefined,
   ): Promise<RecommendationResponse> {
     const environmentId = environmentOf(context).id;
-    const { placement, settings, ask } = prepared;
-    const base = bodyBase(placement);
+    const { settings, ask } = prepared;
+    // §8.8.1 assign_ab: a running experiment gives the shopper one variant, always the same.
+    const subjects: AssignmentSubjects = {
+      visitorId,
+      customerId: context.customer?.customerId,
+      sessionId: context.customer?.sessionId,
+    };
+    const variant =
+      prepared.placement.id === null
+        ? undefined
+        : assignVariant(prepared.placement.id, prepared.placement.experiment, subjects);
+    const placement = withVariant(prepared.placement, variant);
+    const base = bodyBase(placement, variant?.key ?? null);
     const answer = (body: Body, hit: boolean): RecommendationResponse => ({
       ...body,
       request_id: encodePublicId('rrq', newId()),
@@ -973,7 +1069,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
         placement.key,
         placement.version,
         settings.version,
-        null, // the A/B variant (F11.8)
+        variant?.key ?? null,
         channel.id,
         channel.locale,
         ask.product_id ?? null,
@@ -1042,7 +1138,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
       locale: input.locale,
     });
     const prepared = await prepare(environment.id, channel, input.placement, input.context);
-    return respond(channel, prepared, input.limit, context);
+    return respond(channel, prepared, input.limit, context, input.visitor_id);
   };
 
   const getBatch: OperationHandler<typeof recommendationsGetBatch> = async (input, context) => {
@@ -1061,7 +1157,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
         const prepared = await prepare(environment.id, channel, request.placement, request.context);
         responses.push({
           placement: request.placement,
-          response: await respond(channel, prepared, request.limit, context),
+          response: await respond(channel, prepared, request.limit, context, input.visitor_id),
           error: null,
         });
       } catch (error) {
@@ -1081,16 +1177,36 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
       restriction: null,
     });
     const prepared = await prepare(environment.id, channel, input.placement, input.context);
+    // `ab_variant` runs that variant of the stored experiment, whatever its status.
+    let variant: PlacementExperiment['variants'][number] | undefined;
+    if (input.ab_variant !== undefined) {
+      variant = prepared.placement.experiment?.variants.find(
+        (entry) => entry.key === input.ab_variant,
+      );
+      if (variant === undefined) {
+        throw new ApiError({
+          code: 'INVALID',
+          field: 'ab_variant',
+          details: { reason: 'unknown' },
+        });
+      }
+    }
+    const filters =
+      input.filters === undefined
+        ? undefined
+        : await normalizeSelectors(
+            deps,
+            strict(PlacementFiltersSchema, input.filters, 'filters'),
+            'filters',
+          );
     // An unsaved edit (the F11.8 editor) overrides the stored placement.
     const placement: ResolvedPlacement = {
-      ...prepared.placement,
+      ...withVariant(prepared.placement, variant),
       ...(input.relation_types === undefined ? {} : { relation_types: input.relation_types }),
       ...(input.strategy === undefined
         ? {}
         : { strategy: strict(PlacementStrategySchema, input.strategy, 'strategy') }),
-      ...(input.filters === undefined
-        ? {}
-        : { filters: strict(PlacementFiltersSchema, input.filters, 'filters') }),
+      ...(filters === undefined ? {} : { filters }),
       ...(input.diversity === undefined
         ? {}
         : { diversity: strict(PlacementDiversitySchema, input.diversity, 'diversity') }),
@@ -1098,7 +1214,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
       ...(input.max_items === undefined ? {} : { max_items: input.max_items }),
     };
     const head = {
-      ...bodyBase(placement),
+      ...bodyBase(placement, variant?.key ?? null),
       request_id: encodePublicId('rrq', newId()),
       cache: { hit: false, ttl_seconds: placement.cache_ttl_seconds },
     };

@@ -6,6 +6,11 @@ export { merchandisingMessages } from './lib/messages';
 export { ruleMessages } from './lib/rule-messages';
 export { rulesSearchSchema } from './lib/rule-search';
 export { ruleQuery } from './api/rule-queries';
+export { PlacementsPage } from './pages/placements-page';
+export { PlacementCreatePage, PlacementEditPage } from './pages/placement-editor-page';
+export { placementMessages } from './lib/placement-messages';
+export { placementNewSearchSchema, placementsSearchSchema } from './lib/placement-search';
+export { placementQuery } from './api/placement-queries';
 // The builder model, exported for its tests.
 export {
   draftIssues,
@@ -14,3 +19,11 @@ export {
   emptyRuleDraft,
   type RuleDraft,
 } from './lib/rule-form';
+export {
+  draftFromPlacement,
+  draftIssues as placementDraftIssues,
+  draftToBody as placementDraftToBody,
+  draftToPreview,
+  emptyPlacementDraft,
+  type PlacementDraft,
+} from './lib/placement-form';

@@ -15,7 +15,15 @@ import {
   merchandisingJobCancel,
   merchandisingJobGet,
   merchandisingJobList,
+  placementCreate,
+  placementDelete,
+  placementExperimentPromoteWinner,
+  placementExperimentStart,
+  placementExperimentStop,
+  placementGet,
+  placementList,
   placementPreview,
+  placementUpdate,
   recommendationsGet,
   recommendationsGetBatch,
   relationApprove,
@@ -64,12 +72,13 @@ import { recommendHandlers } from './recommend.js';
 import { relationHandlers } from './relation.handlers.js';
 import { ruleHandlers } from './rule.handlers.js';
 import { MERCHANDISING_RULES_JOB, merchandisingRulesTick } from './rule-runs.js';
+import { placementHandlers } from './placement.handlers.js';
 
 const MERCHANDISING_DEPENDENCIES = Symbol('MERCHANDISING_DEPENDENCIES');
 
 /**
  * F11 relations (F11.2), relation rules and their job (F11.4), the recommendation read path
- * (F11.7: `recommendations.get/get_batch`, `placement.preview`), bundles (F11.13) and co-purchase / co-view mining (F11.6) with its job.
+ * (F11.7: `recommendations.get/get_batch`, `placement.preview`), placements and their A/B experiments (F11.8), bundles (F11.13) and co-purchase / co-view mining (F11.6) with its job.
  */
 @Module({})
 export class MerchandisingModule
@@ -129,6 +138,15 @@ export class MerchandisingModule
     this.handlers.implement(recommendationsGet, recommend.get);
     this.handlers.implement(recommendationsGetBatch, recommend.getBatch);
     this.handlers.implement(placementPreview, recommend.preview);
+    const placements = placementHandlers(this.deps);
+    this.handlers.implement(placementList, placements.list);
+    this.handlers.implement(placementGet, placements.get);
+    this.handlers.implement(placementCreate, placements.create);
+    this.handlers.implement(placementUpdate, placements.update);
+    this.handlers.implement(placementDelete, placements.delete);
+    this.handlers.implement(placementExperimentStart, placements.experimentStart);
+    this.handlers.implement(placementExperimentStop, placements.experimentStop);
+    this.handlers.implement(placementExperimentPromoteWinner, placements.experimentPromoteWinner);
     const b = bundleHandlers(this.handlers, this.deps);
     this.handlers.implement(bundleGet, b.get);
     this.handlers.implement(storefrontBundleGet, b.storefrontGet);

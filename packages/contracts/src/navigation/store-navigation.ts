@@ -162,7 +162,13 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
         }),
       ],
     }),
-    node('merchandising', '/merchandising', 'merchandising:read', { planned: true }),
+    node('merchandising', '/merchandising', 'merchandising:read', {
+      planned: true,
+      children: [
+        // Shown with Merchandising when its page is built (F11 part 3), not in its place before.
+        node('placements', '/merchandising/placements', 'merchandising:read', { planned: true }),
+      ],
+    }),
     node('seo', '/marketing/seo', 'seo:read', {
       children: [
         node('redirects', '/marketing/seo', 'seo:read'),
