@@ -288,6 +288,8 @@ describe('F22.10 rollup and popular queries', () => {
       await search({ q: popular, visitor_id: visitor });
     }
     await search({ q: popular, visitor_id: 'vis-b' });
+    // A later page is not another search.
+    await search({ q: popular, visitor_id: 'vis-b', page: 2 });
     await searchQueryLog.flush();
     await rollupSearchQueries({ timezone: storeTimezone });
     const rows = await app.inEnvironment(() =>

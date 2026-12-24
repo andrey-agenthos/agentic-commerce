@@ -204,7 +204,8 @@ async function environmentsWithOldRows(before: Date) {
 
 /**
  * §5.2.8: rebuilds `analytics_daily_search` for the store's yesterday and today from the log
- * (bot rows left out). Returns the environments rebuilt.
+ * (bot rows left out). Only first pages count: a later page of the same search is not another
+ * search. Returns the environments rebuilt.
  */
 export async function rollupSearchQueries(options: {
   now?: Date;
@@ -245,6 +246,7 @@ export async function rollupSearchQueries(options: {
             and created_at >= ${since}
             and local_date >= ${from}::date
             and not is_bot
+            and page = 1
             and source in ('search', 'browse', 'suggest')
           group by 1, 2, 3, 4, 5, 6`);
       },

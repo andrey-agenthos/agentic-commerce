@@ -2798,7 +2798,7 @@ Navigation (F25): **Analytics** (Overview · Reports · Live view · Search anal
 >   - `user_agent_family` is the browser name only;
 >   - `is_bot` comes from a user-agent list. The per-IP rate heuristic waits for F22.9, since storefront servers call with their own address.
 > - **Person and session.** They come only from the new optional `visitor_id` input of `products.search` and `products.list`: the storefront sends it only with analytics consent (as `recommendations.get` does), and it is both `visitor_id` and `session_id`. The signed-in customer is `customer_id` only together with a `visitor_id`. Without one, the row has no person and no session.
-> - **Daily rollup.** The worker job `search.query_rollup` (every 5 minutes) rebuilds `analytics_daily_search` for the store's today and yesterday from the log, with bot rows left out:
+> - **Daily rollup.** The worker job `search.query_rollup` (every 5 minutes) rebuilds `analytics_daily_search` for the store's today and yesterday from the log, with bot rows and later pages left out (page 2 of a search is not another search):
 >   - `searches`, `unique_sessions`, `zero_result_searches`, `sum_result_count` and `redirects`;
 >   - the click, add-to-cart, order and refinement columns stay 0 until §8.20 attribution, which comes in part 2 with the F19 `search_result_clicked` event.
 >
