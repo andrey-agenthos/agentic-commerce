@@ -280,6 +280,115 @@ const REFERRAL = {
   updated_at: '2026-12-21T10:00:00.000Z',
 };
 
+const FLOW = {
+  earned: 1200,
+  earned_by_rule_type: { purchase: 1200 },
+  reversed: 0,
+  redeemed: 300,
+  redeemed_by_type: {
+    checkout_points: 0,
+    checkout_reward: 0,
+    account_voucher: 0,
+    gift_card: 0,
+    store_credit: 0,
+    custom: 300,
+  },
+  expired: 100,
+  adjusted: 0,
+  written_off: 0,
+  net_change: 800,
+  breakage_rate: '25.00',
+  redemption_rate: '25.00',
+  members_enrolled: 2,
+  active_members: 2,
+};
+const KPI = {
+  from: '2026-11-25',
+  to: '2026-12-24',
+  members_total: 3,
+  members_new: 2,
+  active_members: 2,
+  points_earned: 1200,
+  points_redeemed: 300,
+  redemption_rate: '25.00',
+  breakage_rate: '25.00',
+};
+const MONEY = (amount: string) => ({ amount, currency: 'PLN' });
+const OVERVIEW = {
+  period: '30d',
+  current: KPI,
+  previous: { ...KPI, from: '2026-10-26', to: '2026-11-24', points_redeemed: 0 },
+  liability: {
+    outstanding_points: 1_000_000,
+    liability: MONEY('50000.00'),
+    expected_liability: MONEY('40000.00'),
+  },
+  alerts: {
+    referrals_on_hold: 1,
+    custom_rewards_pending: 2,
+    members_with_debt: 0,
+    rules_budget_exhausted: 0,
+  },
+  top_rules: [{ rule_id: 'ler_1', name: 'purchase', rule_type: 'purchase', points: 1200 }],
+  top_rewards: [{ reward_id: 'lrw_1', name: 'Majica', redemptions: 1, points: 300 }],
+  referral_funnel: { clicks: 10, signups: 4, qualified: 2, rewarded: 1 },
+  is_test_data: false,
+};
+const LIABILITY = {
+  as_of: '2026-12-24',
+  as_of_time: '2026-12-24T10:00:00.000Z',
+  outstanding_points: 1_000_000,
+  pending_points: 0,
+  available_points: 1_000_000,
+  debt_points: 0,
+  point_value: MONEY('0.0500'),
+  liability: MONEY('50000.00'),
+  expected_breakage_percent: '20.0000',
+  expected_liability: MONEY('40000.00'),
+  expiring: [{ month: '2026-12', points: 200, amount: '10.00' }],
+  expiring_later_points: 999_800,
+  never_expiring_points: 0,
+  by_group: [] as unknown[],
+  is_test_data: false,
+};
+const GROUP = {
+  key: 'ltr_1',
+  label: 'Base',
+  channel_ids: [],
+  members: 1,
+  outstanding_points: 1_000_000,
+  pending_points: 0,
+  available_points: 1_000_000,
+  debt_points: 0,
+  point_value: MONEY('0.0500'),
+  liability: MONEY('50000.00'),
+  expected_liability: MONEY('40000.00'),
+};
+const BREAKDOWN = {
+  from: '2026-01-01',
+  to: '2026-12-24',
+  granularity: 'month',
+  series: [{ start: '2026-12-01', ...FLOW }],
+  totals: FLOW,
+};
+const TIER_REPORT = {
+  as_of: '2026-12-24',
+  tiers: [
+    { tier_id: 'ltr_1', name: 'Base', rank: 0, status: 'active', members: 2 },
+    { tier_id: 'ltr_2', name: 'Gold', rank: 1, status: 'active', members: 1 },
+  ],
+  members_without_tier: 0,
+  movements: [
+    { days: 30, upgrades: 1, downgrades: 0, matrix: [] },
+    {
+      days: 90,
+      upgrades: 1,
+      downgrades: 0,
+      matrix: [{ from_tier_id: 'ltr_1', to_tier_id: 'ltr_2', count: 1 }],
+    },
+  ],
+};
+
 type Call = { url: string; body: unknown };
 
 function render(program: unknown, permissions: string[], calls: Call[] = []) {
@@ -293,6 +402,15 @@ function render(program: unknown, permissions: string[], calls: Call[] = []) {
         url,
         body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : null,
       });
+      if (url.startsWith('/env/api/loyalty/reports/overview')) return json(200, OVERVIEW);
+      if (url.startsWith('/env/api/loyalty/reports/tiers')) return json(200, TIER_REPORT);
+      if (url.startsWith('/env/api/loyalty/reports/breakdown')) return json(200, BREAKDOWN);
+      if (url.startsWith('/env/api/loyalty/reports/liability')) {
+        return json(200, {
+          ...LIABILITY,
+          by_group: url.includes('group_by=tier') ? [GROUP] : [],
+        });
+      }
       if (url.startsWith('/env/api/loyalty/program/activate')) {
         return json(200, { ...PROGRAM, status: 'active', enrolled_count: 2 });
       }
@@ -578,5 +696,54 @@ describe('loyalty dashboard (F20 §12)', () => {
         expected_version: 1,
       });
     });
+  });
+
+  it('shows the overview KPIs, liability, alerts and top lists (F20.13)', async () => {
+    render({ ...PROGRAM, status: 'active' }, ['loyalty:read', 'analytics:read']);
+    const kpis = await screen.findByTestId('loyalty-kpis');
+    expect(within(kpis).getByText('Points redeemed')).toBeTruthy();
+    expect(within(kpis).getByText('Outstanding liability')).toBeTruthy();
+    expect(kpis.textContent).toContain('50,000.00');
+    expect(kpis.textContent).toContain('Expected after breakage');
+    const alerts = screen.getByTestId('loyalty-alerts');
+    expect(within(alerts).getByText('1 referral waits for review')).toBeTruthy();
+    expect(within(alerts).getByText('2 rewards wait to be delivered')).toBeTruthy();
+    expect(within(screen.getByTestId('loyalty-top-rewards')).getByText('Majica')).toBeTruthy();
+    expect(within(screen.getByTestId('loyalty-funnel')).getByText('Link clicks')).toBeTruthy();
+    expect(
+      within(await screen.findByTestId('loyalty-overview-tiers')).getByText('Gold'),
+    ).toBeTruthy();
+  });
+
+  it('reports liability by tier, the points flow and tier changes (F20.13)', async () => {
+    const calls: Call[] = [];
+    render({ ...PROGRAM, status: 'active' }, ['loyalty:read', 'analytics:read'], calls);
+    await screen.findByTestId('loyalty-overview');
+    await userEvent.click(screen.getByRole('tab', { name: 'Reports' }));
+    const liability = await screen.findByTestId('loyalty-liability');
+    expect(await within(liability).findByText('Outstanding points')).toBeTruthy();
+    expect(liability.textContent).toContain('Expected after 20 % breakage');
+    await userEvent.click(within(liability).getByRole('combobox', { name: 'Group by' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Tier' }));
+    const groups = await screen.findByTestId('loyalty-liability-groups');
+    expect(within(groups).getByText('Base')).toBeTruthy();
+    expect(calls.some((call) => call.url.includes('group_by=tier'))).toBe(true);
+    const flow = await screen.findByTestId('loyalty-flow-table');
+    expect(within(flow).getByText('Total')).toBeTruthy();
+    expect(flow.textContent).toContain('1,200');
+    const movements = await screen.findByTestId('loyalty-movements');
+    expect(within(movements).getByText('Gold')).toBeTruthy();
+  });
+
+  it('hides the liability report without analytics:read (F20.13)', async () => {
+    const calls: Call[] = [];
+    render({ ...PROGRAM, status: 'active' }, ['loyalty:read'], calls);
+    await screen.findByTestId('loyalty-overview');
+    await userEvent.click(screen.getByRole('tab', { name: 'Reports' }));
+    expect(
+      await screen.findByText('The liability report needs the analytics:read permission as well.'),
+    ).toBeTruthy();
+    expect(await screen.findByTestId('loyalty-flow-table')).toBeTruthy();
+    expect(calls.some((call) => call.url.includes('/reports/liability'))).toBe(false);
   });
 });

@@ -148,6 +148,8 @@ import './loyalty.js';
 export * from './loyalty.js';
 import './referrals.js';
 export * from './referrals.js';
+import './loyalty-reports.js';
+export * from './loyalty-reports.js';
 import './product-digital.js';
 export * from './product-digital.js';
 import './order-returns.js';

@@ -11,7 +11,7 @@ import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState, type SubmitEvent } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
-import { useFormat, useT } from '../../../shared/i18n';
+import { useT } from '../../../shared/i18n';
 import {
   Button,
   Checkbox,
@@ -30,6 +30,8 @@ import {
 } from '../../../shared/ui';
 import { loyaltyProgramQuery } from '../api/queries';
 import { MembersTab } from '../components/members-tab';
+import { OverviewTab } from '../components/overview-tab';
+import { ReportsTab } from '../components/reports-tab';
 import { ReferralsTab } from '../components/referrals-tab';
 import { RewardsTab } from '../components/rewards-tab';
 import { RulesTab } from '../components/rules-tab';
@@ -47,7 +49,6 @@ const STATUS_TONE: Record<LoyaltyProgram['status'], StatusTone> = {
   paused: 'warn',
   archived: 'neutral',
 };
-const MEMBER_STATUSES = ['active', 'suspended', 'opted_out', 'closed'] as const;
 
 /** F20 §12: the loyalty program of the environment, its members and settings. */
 export function LoyaltyPage() {
@@ -59,7 +60,7 @@ export function LoyaltyPage() {
   const { data: program } = useSuspenseQuery(loyaltyProgramQuery(api, environmentId));
   const canWrite = can(dashboard.permissions, 'loyalty:write');
   const [tab, setTab] = useState<
-    'overview' | 'members' | 'rules' | 'tiers' | 'rewards' | 'referrals' | 'settings'
+    'overview' | 'members' | 'rules' | 'tiers' | 'rewards' | 'referrals' | 'reports' | 'settings'
   >('overview');
 
   if (program === null) {
@@ -101,10 +102,13 @@ export function LoyaltyPage() {
             <TabsTrigger value="tiers">{t(m.tab.tiers)}</TabsTrigger>
             <TabsTrigger value="rewards">{t(m.tab.rewards)}</TabsTrigger>
             <TabsTrigger value="referrals">{t(m.tab.referrals)}</TabsTrigger>
+            <TabsTrigger value="reports">{t(m.tab.reports)}</TabsTrigger>
             <TabsTrigger value="settings">{t(m.tab.settings)}</TabsTrigger>
           </TabsList>
         </Tabs>
-        {tab === 'overview' ? <Overview program={program} /> : null}
+        {tab === 'overview' ? (
+          <OverviewTab environmentId={environmentId} program={program} />
+        ) : null}
         {tab === 'members' ? (
           <MembersTab
             environmentId={environmentId}
@@ -141,6 +145,12 @@ export function LoyaltyPage() {
             canReview={can(dashboard.permissions, 'loyalty:manage_referrals')}
           />
         ) : null}
+        {tab === 'reports' ? (
+          <ReportsTab
+            environmentId={environmentId}
+            canSeeLiability={can(dashboard.permissions, 'analytics:read')}
+          />
+        ) : null}
         {tab === 'settings' ? (
           <SettingsTab
             environmentId={environmentId}
@@ -151,40 +161,6 @@ export function LoyaltyPage() {
         ) : null}
       </div>
     </>
-  );
-}
-
-function Overview({ program }: { program: LoyaltyProgram }) {
-  const t = useT();
-  const format = useFormat();
-  const total = MEMBER_STATUSES.reduce((sum, status) => sum + program.member_counts[status], 0);
-  return (
-    <div className="flex flex-col gap-4" data-testid="loyalty-overview">
-      <p className="text-muted-fg flex gap-3 text-sm">
-        <span>
-          {program.launched_at === null
-            ? t(m.overview.notLaunched)
-            : t(m.overview.launched, { date: format.dateTime(program.launched_at) })}
-        </span>
-        <span>
-          {t(m.overview.channels, { count: program.channels.filter((c) => c.is_enabled).length })}
-        </span>
-      </p>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        <div className="border-border rounded border p-3">
-          <div className="text-muted-fg text-xs">{t(m.overview.members)}</div>
-          <div className="num text-xl font-semibold">{format.number(total)}</div>
-        </div>
-        {MEMBER_STATUSES.map((status) => (
-          <div key={status} className="border-border rounded border p-3">
-            <div className="text-muted-fg text-xs">{t(m.overview.memberStatus[status])}</div>
-            <div className="num text-xl font-semibold">
-              {format.number(program.member_counts[status])}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
   );
 }
 
