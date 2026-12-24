@@ -146,6 +146,8 @@ import './inventory-notifications.js';
 export * from './inventory-notifications.js';
 import './loyalty.js';
 export * from './loyalty.js';
+import './referrals.js';
+export * from './referrals.js';
 import './product-digital.js';
 export * from './product-digital.js';
 import './order-returns.js';

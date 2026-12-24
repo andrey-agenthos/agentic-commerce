@@ -383,7 +383,7 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | `loyalty_points_ledger` | E | `lle` | Immutable ledger: earn (pending/available), redeem, expire, adjust, reverse — with lot expiry |
 | `loyalty_redemption` | E | `lrd` | Redemption of reward → generated voucher code / applied checkout discount |
 | `referral_program` | E | `rfp` | Referrer & referee rewards, conditions |
-| `referral_code` | E | — | Per customer code/link |
+| `referral_code` | E | `rfc` | Per customer code/link |
 | `referral` | E | `rfl` | Referrer → referee, status (pending, qualified, rewarded, rejected), fraud checks |
 
 ### F21 — Content, Navigation, SEO
@@ -613,7 +613,8 @@ Tables introduced by the feature docs (marked "NEW — not in registry" there) a
 | `automation_settings`, `customer_profile`, `journey_node_stat`, `messaging_consent_event`, `message_daily_stat`, `subscription_topic_translation` | F19 | E | — | |
 | `push_device` | F19 | E | `pdv` | Push tokens per customer/visitor |
 | `event_definition` | F19 | E | `evd` | Custom tracked-event schemas |
-| `loyalty_program_channel`, `loyalty_tier_history` | F20 | E | — | |
+| `loyalty_program_channel` | F20 | E | — | |
+| `loyalty_tier_history` | F20 | E | `lth` | Member tier changes (append-only) |
 | `loyalty_points_lot` | F20 | E | `llt` | Points lots with expiry (FIFO) |
 | `seo_audit_run` | F21 | E | `sar` | |
 | `seo_audit_issue` | F21 | E | `sai` | |

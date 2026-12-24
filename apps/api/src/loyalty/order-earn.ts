@@ -11,8 +11,17 @@ import { jobContext } from '../checkout/auto-complete.js';
 import type { OperationHandlers } from '../gateway/handlers.js';
 import { invoke } from '../gateway/invoke.js';
 import { ler } from './earn-rules.js';
+import { referralOrderWork } from './referrals.js';
 import { creditPoints, debitPoints, lle } from './points.js';
-import { purchaseRules, ratePurchase, roundScaled, ruleMatchesOrder } from './purchase-rules.js';
+import {
+  MULT,
+  purchaseRules,
+  ratePurchase,
+  roundScaled,
+  ruleMatchesOrder,
+  scaled,
+} from './purchase-rules.js';
+import { ltr, tierOfMember, upgradeAfterCredit } from './tiers.js';
 
 // F20 §8.1 – §8.4 purchase earning and reversal (slice F20.3, part 1). The worker consumer queues
 // F18 order events in `loyalty_order_work`; the points job reads each order through `order.get`
@@ -48,7 +57,7 @@ export type EarnBreakdown = {
   rounded: number;
   rounding_mode: string;
   campaign_mult: string;
-  tier: null;
+  tier: { tier_id: string; multiplier: string } | null;
   caps_applied: string[];
   applied_rule_ids?: string[];
 };
@@ -95,7 +104,7 @@ async function memberOfCustomer(customerId: string) {
   return member;
 }
 
-/** §8.2 (purchase rule only, multipliers 1 until F20.4/F20.6) and §8.3: one `earn` per order. */
+/** §8.2 (purchase rules, campaign and tier multipliers) and §8.3: the `earn` entries of an order. */
 export async function earnOrder(
   environment: Environment,
   program: Program,
@@ -126,8 +135,13 @@ export async function earnOrder(
   const totalMinor =
     lines.reduce((sum, line) => sum + line.basis_minor, 0) + (shipping?.basis_minor ?? 0);
   const placedAt = new Date(order.placed_at ?? order.paid_at ?? now.toISOString());
+  // §8.2: the member's tier at earning time multiplies the base points (F20.6).
+  const tier = await tierOfMember(member);
+  const tierMult = tier ? scaled(tier.earn_multiplier, MULT) : MULT;
   const { system, rules } = await purchaseRules(program.id);
-  const applicable = rules.filter((rule) => ruleMatchesOrder(rule, order, totalMinor, placedAt));
+  const applicable = rules.filter((rule) =>
+    ruleMatchesOrder(rule, order, totalMinor, placedAt, tier ? ltr(tier.id) : null),
+  );
   const byLine = new Map(order.lines.map((line) => [line.id, line]));
   const rated = ratePurchase(
     applicable.filter((rule) => rule.award_mode !== 'fixed'),
@@ -142,7 +156,11 @@ export async function earnOrder(
     shipping?.basis_minor ?? 0,
     ler,
   );
-  const basePoints = roundScaled(rated.product, PRODUCT_UNIT, program.rounding_mode);
+  const basePoints = roundScaled(
+    (rated.product * tierMult) / MULT,
+    PRODUCT_UNIT,
+    program.rounding_mode,
+  );
 
   // §8.2 entries: the purchase rule, then fixed purchase bonuses (by priority); a rule's budget
   // (BR-F20-17) caps its own entry.
@@ -209,9 +227,14 @@ export async function earnOrder(
     lines: rated.lines,
     shipping,
     rounding_mode: program.rounding_mode,
-    tier: null,
+    tier: tier ? { tier_id: ltr(tier.id), multiplier: tier.earn_multiplier } : null,
   };
-  const multipliers = rated.applied_rule_ids.map((id) => ({ rule_id: id }));
+  const multipliers: Record<string, string>[] = [
+    ...rated.applied_rule_ids.map((id) => ({ rule_id: id })),
+    ...(tier && tierMult !== MULT
+      ? [{ kind: 'tier', tier_id: ltr(tier.id), value: tier.earn_multiplier }]
+      : []),
+  ];
   let created = false;
   for (const entry of entries) {
     if (entry.points <= 0) continue;
@@ -280,6 +303,8 @@ export async function earnOrder(
       },
     });
   }
+  // BR-F20-41: an earn credit may lift the member to a higher tier at once.
+  if (created) await upgradeAfterCredit(environment, program, member.id, now);
   return created;
 }
 
@@ -529,6 +554,8 @@ export async function drainOrderWork(
           windows.set(order.channel.id, window);
         }
         await applyOrderWork(environment, program, row, order, window, now);
+        // F20.11 §8.12: the referral steps of the same order event.
+        await referralOrderWork(handlers, context, row.kind, row.occurred_at, order, window, now);
         await db
           .update(schema.loyaltyOrderWork)
           .set({ processed_at: now, attempts: row.attempts + 1 })

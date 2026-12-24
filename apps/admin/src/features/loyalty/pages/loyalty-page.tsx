@@ -30,7 +30,10 @@ import {
 } from '../../../shared/ui';
 import { loyaltyProgramQuery } from '../api/queries';
 import { MembersTab } from '../components/members-tab';
+import { ReferralsTab } from '../components/referrals-tab';
+import { RewardsTab } from '../components/rewards-tab';
 import { RulesTab } from '../components/rules-tab';
+import { TiersTab } from '../components/tiers-tab';
 import { SettingsTab } from '../components/settings-tab';
 import { loyaltyMessages } from '../lib/messages';
 import { problemOf } from '../lib/problem';
@@ -55,7 +58,9 @@ export function LoyaltyPage() {
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const { data: program } = useSuspenseQuery(loyaltyProgramQuery(api, environmentId));
   const canWrite = can(dashboard.permissions, 'loyalty:write');
-  const [tab, setTab] = useState<'overview' | 'members' | 'rules' | 'settings'>('overview');
+  const [tab, setTab] = useState<
+    'overview' | 'members' | 'rules' | 'tiers' | 'rewards' | 'referrals' | 'settings'
+  >('overview');
 
   if (program === null) {
     return (
@@ -93,6 +98,9 @@ export function LoyaltyPage() {
             <TabsTrigger value="overview">{t(m.tab.overview)}</TabsTrigger>
             <TabsTrigger value="members">{t(m.tab.members)}</TabsTrigger>
             <TabsTrigger value="rules">{t(m.tab.rules)}</TabsTrigger>
+            <TabsTrigger value="tiers">{t(m.tab.tiers)}</TabsTrigger>
+            <TabsTrigger value="rewards">{t(m.tab.rewards)}</TabsTrigger>
+            <TabsTrigger value="referrals">{t(m.tab.referrals)}</TabsTrigger>
             <TabsTrigger value="settings">{t(m.tab.settings)}</TabsTrigger>
           </TabsList>
         </Tabs>
@@ -112,6 +120,25 @@ export function LoyaltyPage() {
             program={program}
             canWrite={canWrite}
             timeZone={dashboard.store_settings.timezone}
+          />
+        ) : null}
+        {tab === 'tiers' ? (
+          <TiersTab environmentId={environmentId} program={program} canWrite={canWrite} />
+        ) : null}
+        {tab === 'rewards' ? (
+          <RewardsTab
+            environmentId={environmentId}
+            program={program}
+            canWrite={canWrite}
+            canAdjust={can(dashboard.permissions, 'loyalty:adjust_points')}
+          />
+        ) : null}
+        {tab === 'referrals' ? (
+          <ReferralsTab
+            environmentId={environmentId}
+            currency={program.liability_currency}
+            canWrite={canWrite}
+            canReview={can(dashboard.permissions, 'loyalty:manage_referrals')}
           />
         ) : null}
         {tab === 'settings' ? (

@@ -5,6 +5,7 @@ import { jobContext } from '../checkout/auto-complete.js';
 import { ler } from './earn-rules.js';
 import { countAward } from './order-earn.js';
 import { creditPoints, debitPoints, lle } from './points.js';
+import { evaluateUpgrade } from './tiers.js';
 
 // F20.4 non-purchase earning (part 1): the `signup` rule and review rules. BR-F20-15: once per member lifetime
 // (ledger key `earn:signup:{member}`); only members who joined while the rule was live earn it, so
@@ -129,6 +130,7 @@ export async function awardSignups(
           pending: movement.member.balance_pending,
         },
       });
+      await evaluateUpgrade(jobContext(environment), program, member.id, now);
       return true;
     });
     if (done) awarded += 1;
@@ -334,6 +336,7 @@ async function awardFixed(
       pending: movement.member.balance_pending,
     },
   });
+  await evaluateUpgrade(jobContext(environment), program, memberId, at);
   return points;
 }
 

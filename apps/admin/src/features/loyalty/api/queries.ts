@@ -4,6 +4,13 @@ import {
   loyaltyLedgerList,
   loyaltyMemberList,
   loyaltyProgramGet,
+  loyaltyRedemptionList,
+  loyaltyRewardList,
+  loyaltyTierList,
+  referralList,
+  referralProgramGet,
+  type REFERRAL_STATUS_VALUES,
+  type ReferralProgram,
   type LOYALTY_MEMBER_STATUS_VALUES,
   type LoyaltyProgram,
 } from '@commerce/contracts';
@@ -87,6 +94,99 @@ export function loyaltyEarnRulesQuery(client: ApiClientOptions, environmentId: s
         { ...client, environmentId },
         loyaltyEarnRuleList,
         { first: 100 },
+        { signal },
+      );
+      return page.items;
+    },
+  });
+}
+
+/** The active tier ladder by rank with member counts (F20 §12.6); at most 20 tiers. */
+export function loyaltyTiersQuery(client: ApiClientOptions, environmentId: string) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [loyaltyTierList.name, environmentId] as const,
+    queryFn: async ({ signal }) => {
+      const page = await callOperation(
+        { ...client, environmentId },
+        loyaltyTierList,
+        { first: 100 },
+        { signal },
+      );
+      return page.items;
+    },
+  });
+}
+
+/** The rewards catalog (F20 §12.7); a catalog has tens of rewards. */
+export function loyaltyRewardsQuery(client: ApiClientOptions, environmentId: string) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [loyaltyRewardList.name, environmentId] as const,
+    queryFn: async ({ signal }) => {
+      const page = await callOperation(
+        { ...client, environmentId },
+        loyaltyRewardList,
+        { first: 100 },
+        { signal },
+      );
+      return page.items;
+    },
+  });
+}
+
+/** The latest redemptions (F20 §12.7), newest first. */
+export function loyaltyRedemptionsQuery(client: ApiClientOptions, environmentId: string) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [loyaltyRedemptionList.name, environmentId] as const,
+    queryFn: async ({ signal }) => {
+      const page = await callOperation(
+        { ...client, environmentId },
+        loyaltyRedemptionList,
+        { first: 50 },
+        { signal },
+      );
+      return page.items;
+    },
+  });
+}
+
+/** The referral program, or null before one is created (F20 §12). */
+export function referralProgramQuery(client: ApiClientOptions, environmentId: string) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [referralProgramGet.name, environmentId] as const,
+    queryFn: async ({ signal }): Promise<ReferralProgram | null> => {
+      try {
+        return await callOperation(
+          { ...client, environmentId },
+          referralProgramGet,
+          {},
+          { signal },
+        );
+      } catch (error) {
+        if (error instanceof ApiRequestError && error.status === 404) return null;
+        throw error;
+      }
+    },
+  });
+}
+
+/** The latest referrals, or only those held for review. */
+export function referralsQuery(
+  client: ApiClientOptions,
+  environmentId: string,
+  status: (typeof REFERRAL_STATUS_VALUES)[number] | null,
+) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [referralList.name, environmentId, status] as const,
+    queryFn: async ({ signal }) => {
+      const page = await callOperation(
+        { ...client, environmentId },
+        referralList,
+        { first: 50, ...(status === null ? {} : { status }) },
         { signal },
       );
       return page.items;

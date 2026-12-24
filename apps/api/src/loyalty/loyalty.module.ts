@@ -28,6 +28,44 @@ import {
   loyaltyProgramPause,
   loyaltyProgramResume,
   loyaltyProgramUpdate,
+  loyaltyMemberSetTier,
+  loyaltyMemberTierHistory,
+  loyaltyTierArchive,
+  loyaltyTierCreate,
+  loyaltyTierGet,
+  loyaltyTierList,
+  loyaltyTierReevaluate,
+  loyaltyTierUpdate,
+  loyaltyRewardList,
+  loyaltyRewardGet,
+  loyaltyRewardCreate,
+  loyaltyRewardUpdate,
+  loyaltyRewardArchive,
+  loyaltyRewardReorder,
+  loyaltyRedemptionList,
+  loyaltyRedemptionGet,
+  loyaltyRedemptionCreateForMember,
+  loyaltyRedemptionCancel,
+  loyaltyRedemptionMarkFulfilled,
+  storefrontLoyaltyRewards,
+  storefrontLoyaltyRedeem,
+  storefrontLoyaltyRedemptions,
+  referralProgramGet,
+  referralProgramCreate,
+  referralProgramUpdate,
+  referralProgramActivate,
+  referralProgramPause,
+  referralList,
+  referralGet,
+  referralApprove,
+  referralReject,
+  referralCodeList,
+  referralCodeRegenerate,
+  referralCodeDisable,
+  storefrontReferralMe,
+  storefrontReferralValidateCode,
+  storefrontReferralTrackClick,
+  storefrontReferralApplyCode,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import {
@@ -43,6 +81,9 @@ import { OperationHandlers } from '../gateway/handlers.js';
 import { LOYALTY_POINTS_JOB, loyaltyPointsTick } from './jobs.js';
 import { earnRuleHandlers } from './earn-rules.js';
 import { loyaltyHandlers } from './loyalty.handlers.js';
+import { referralHandlers } from './referrals.js';
+import { rewardHandlers } from './rewards.js';
+import { tierHandlers } from './tiers.js';
 import {
   resolveLoyaltyDependencies,
   type LoyaltyDependencies,
@@ -51,7 +92,7 @@ import {
 
 const LOYALTY_DEPENDENCIES = Symbol('LOYALTY_DEPENDENCIES');
 
-/** F20.1–F20.2: the loyalty program, its channels, members, points ledger and points job. */
+/** F20.1–F20.11: the loyalty program, tiers, rewards and redemptions, referrals, its channels, members, points ledger and points job. */
 @Module({})
 export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
   readonly #log = new Logger('LoyaltyModule');
@@ -94,8 +135,49 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(loyaltyEarnRuleCreate, rules.ruleCreate);
     this.handlers.implement(loyaltyEarnRuleUpdate, rules.ruleUpdate);
     this.handlers.implement(loyaltyEarnRuleDelete, rules.ruleDelete);
+    const tiers = tierHandlers(this.deps);
+    this.handlers.implement(loyaltyTierList, tiers.tierList);
+    this.handlers.implement(loyaltyTierGet, tiers.tierGet);
+    this.handlers.implement(loyaltyTierCreate, tiers.tierCreate);
+    this.handlers.implement(loyaltyTierUpdate, tiers.tierUpdate);
+    this.handlers.implement(loyaltyTierArchive, tiers.tierArchive);
+    this.handlers.implement(loyaltyTierReevaluate, tiers.tierReevaluate);
+    this.handlers.implement(loyaltyMemberTierHistory, tiers.tierHistory);
+    this.handlers.implement(loyaltyMemberSetTier, h.memberSetTier);
     this.handlers.implement(loyaltyLotList, h.lotList);
     this.handlers.implement(loyaltyMemberRecalculate, h.memberRecalculate);
+    const rewards = rewardHandlers(this.deps, this.handlers);
+    this.handlers.implement(loyaltyRewardList, rewards.rewardList);
+    this.handlers.implement(loyaltyRewardGet, rewards.rewardGet);
+    this.handlers.implement(loyaltyRewardCreate, rewards.rewardCreate);
+    this.handlers.implement(loyaltyRewardUpdate, rewards.rewardUpdate);
+    this.handlers.implement(loyaltyRewardArchive, rewards.rewardArchive);
+    this.handlers.implement(loyaltyRewardReorder, rewards.rewardReorder);
+    this.handlers.implement(loyaltyRedemptionList, rewards.redemptionList);
+    this.handlers.implement(loyaltyRedemptionGet, rewards.redemptionGet);
+    this.handlers.implement(loyaltyRedemptionCreateForMember, rewards.redemptionCreateForMember);
+    this.handlers.implement(loyaltyRedemptionCancel, rewards.redemptionCancel);
+    this.handlers.implement(loyaltyRedemptionMarkFulfilled, rewards.redemptionMarkFulfilled);
+    this.handlers.implement(storefrontLoyaltyRewards, rewards.storefrontRewards);
+    this.handlers.implement(storefrontLoyaltyRedeem, rewards.storefrontRedeem);
+    this.handlers.implement(storefrontLoyaltyRedemptions, rewards.storefrontRedemptions);
+    const referrals = referralHandlers(this.deps, this.handlers);
+    this.handlers.implement(referralProgramGet, referrals.programGet);
+    this.handlers.implement(referralProgramCreate, referrals.programCreate);
+    this.handlers.implement(referralProgramUpdate, referrals.programUpdate);
+    this.handlers.implement(referralProgramActivate, referrals.programActivate);
+    this.handlers.implement(referralProgramPause, referrals.programPause);
+    this.handlers.implement(referralList, referrals.referralList);
+    this.handlers.implement(referralGet, referrals.referralGet);
+    this.handlers.implement(referralApprove, referrals.referralApprove);
+    this.handlers.implement(referralReject, referrals.referralReject);
+    this.handlers.implement(referralCodeList, referrals.codeList);
+    this.handlers.implement(referralCodeRegenerate, referrals.codeRegenerate);
+    this.handlers.implement(referralCodeDisable, referrals.codeDisable);
+    this.handlers.implement(storefrontReferralMe, referrals.storefrontMe);
+    this.handlers.implement(storefrontReferralValidateCode, referrals.storefrontValidateCode);
+    this.handlers.implement(storefrontReferralTrackClick, referrals.storefrontTrackClick);
+    this.handlers.implement(storefrontReferralApplyCode, referrals.storefrontApplyCode);
     this.handlers.implement(storefrontLoyaltyProgram, h.storefrontProgram);
     this.handlers.implement(storefrontLoyaltyMe, h.storefrontMe);
     this.handlers.implement(storefrontLoyaltyEnroll, h.storefrontEnroll);
