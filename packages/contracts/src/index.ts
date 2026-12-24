@@ -253,6 +253,7 @@ export {
 } from './merchandising-errors.js';
 export { LOYALTY_ERRORS, loyaltyError, type LoyaltyErrorCode } from './loyalty-errors.js';
 export * from './operations/recommendations.js';
+export * from './operations/merchandising-bundle-offer.js';
 export * from './operations/search-settings.js';
 export * from './operations/search-index.js';
 export * from './operations/review.js';

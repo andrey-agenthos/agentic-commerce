@@ -20,7 +20,8 @@ import { KeyChannelAccess } from '../products/ports.js';
 import { classOf, isLive } from './engine/engine.js';
 import { isPublic, loadPromotions } from './engine/loader.js';
 import type { PromotionConfig } from './engine/types.js';
-import { max, money, parseDecimal, percentOf, sum, units } from './money.js';
+import { instanceRewards, type InstanceUnit } from './engine/line-offers.js';
+import { money, parseDecimal, sum, units } from './money.js';
 import type { DiscountDependencies, ProductPreview } from './ports.js';
 import { findPromotion } from './promotion.handlers.js';
 
@@ -220,7 +221,8 @@ export function catalogueHandlers(deps: DiscountDependencies) {
     });
     const groups: PromotionOffer['groups'] = [];
     const roles: string[] = [];
-    const unitPrices: bigint[] = [];
+    /** One instance of the offer: each group's units at its representative's price. */
+    const instance: InstanceUnit[] = [];
     const sorted = [...rule.groups].sort(
       (a, b) => a.sort_order - b.sort_order || a.id.localeCompare(b.id),
     );
@@ -239,7 +241,18 @@ export function catalogueHandlers(deps: DiscountDependencies) {
         .slice(0, PREVIEWS);
       const representative = ordered[0];
       const unit = units(representative?.discounted_price ?? representative?.price ?? null);
-      if (unit !== null) unitPrices.push(unit * BigInt(group.quantity));
+      if (unit !== null) {
+        const slot = {
+          key: groups.length,
+          lineId: String(groups.length),
+          sortIndex: groups.length,
+          price: unit,
+          available: group.quantity,
+        };
+        for (let at = 0; at < group.quantity; at += 1) {
+          instance.push({ slot, group: groups.length });
+        }
+      }
       groups.push({
         group_id: encodePublicId('bgr', group.id),
         label: group.label,
@@ -262,15 +275,24 @@ export function catalogueHandlers(deps: DiscountDependencies) {
     }
     const value = values.reward_value ?? rule.reward_value;
     let example: PromotionOffer['example'] = null;
-    if (p.type === 'bundle' && rule.groups.length > 0 && unitPrices.length === rule.groups.length) {
-      const total = sum(unitPrices);
-      const bundlePrice = units(values.bundle_price_amount);
-      const amount = units(value);
-      let discount = 0n;
-      if (bundlePrice !== null) discount = max(0n, total - bundlePrice);
-      else if (amount !== null && rule.reward_value_type === 'percentage') {
-        discount = percentOf(total, amount, channel.decimals);
-      } else if (amount !== null) discount = amount < total ? amount : total;
+    const priced = new Set(instance.map((entry) => entry.group));
+    if (
+      (p.type === 'bundle' || p.type === 'buy_x_get_y') &&
+      rule.groups.length > 0 &&
+      priced.size === rule.groups.length
+    ) {
+      // The engine's own reward of one instance (§8.5.4), so the example is what checkout gives.
+      const rewards = instanceRewards([instance], {
+        mode: rule.bundle_reward_mode ?? 'per_item',
+        valueType: rule.reward_value_type ?? 'percentage',
+        value: units(value),
+        overrides: sorted.map((group) => units(group.reward_value_override)),
+        roles: sorted.map((group) => group.role),
+        bundlePrice: units(values.bundle_price_amount),
+        decimals: channel.decimals,
+      });
+      const total = sum(instance.map((entry) => entry.slot.price));
+      const discount = sum(rewards.units.map((entry) => entry.discount));
       example = {
         items_total: format(total),
         discount: format(discount),

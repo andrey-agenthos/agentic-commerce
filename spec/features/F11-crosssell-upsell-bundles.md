@@ -2178,6 +2178,69 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
 - **Tests.** `apps/api/test/merchandising-placements.test.ts` (assignment vectors and split, CRUD, translations, events, audit, validation, selectors, experiment lifecycle and E21, `ab_variant` on the read path and in preview) and `apps/admin/test/placements.test.tsx`.
 - **Not built.** CTR, attach rate and revenue columns and experiment results (F11.9 tracking); a check that translation locales are enabled store locales (format only); preview for order and customer contexts (F11.16/F11.17); the `merchandising_explain_recommendations` composite.
 
+
+**F11.15 bundle offers as built.** No migration. Contracts: the additive recommendation fields in `packages/contracts/src/operations/recommendations.ts`; the wizard operations in `merchandising-bundle-offer.ts`. Code: `apps/api/src/merchandising/bundle-offers.ts` (cards), `bundle-offer.handlers.ts` (wizard) and `commerce-links.ts`, which calls other modules' operations in-process and fails open.
+
+- **`pdp_bundle_offer`** is a new `DEFAULT_PLACEMENTS` key: pdp, product context, no relation types, one `promotion_offers` step, max 3.
+  - The step reads F13 `promotion.offers_for_product` for the anchor and keeps the `bundle` and `buy_x_get_y` offers. For each other group it picks one partner: an active complement of the anchor first (by edge score), else the group's preview order. The partner must be visible, buyable and in stock, with a display variant.
+  - The card is priced by F13 `discount.simulate` on exactly the "Add all" lines (the anchor's display variant plus the partners at their group quantity). It is the response's `bundle_offers[]` item (`kind: bundle_offer`, `promotion_id`, `type`, `label`, `items[]` with role anchor / partner, `unit_price`, `discounted_unit_price`, `items_total`, `discount`, `total`, `savings_percent`, `ends_at`, `partner_items[]` with the storefront product summary).
+  - The card's discount is the engine's `scope = line` records of the offer on those lines (F13.6 line offers); an offer the engine does not apply to them gives no card. The local fallback that priced the offer's reward while F13.6 was missing is gone. The checkout half of AC-F11-15 is tested: the card's items put in a checkout give the same discount and total.
+  - Any other product placement with *Display › bundle offers* (`include_bundle_offers`, default on) sets `item.bundle_offer` on an item that completes a two-group offer with the anchor.
+  - The spec's `promotion.preview_bundle` does not exist, so `discount.simulate` stands in for it. Quantity tiers are not shown as cards.
+- **Wizard operations** (§8.10.7, §12.5):
+  - `merchandising.bundle_offer_partners` (`POST /merchandising/bundle-offer/partners`, `merchandising:read`): the anchor (product, category with subcategories, collection; scanned through the F13 catalogue port, at most 20 000 products, `truncated`), its active relations of the chosen types grouped by the target's primary category. Evidence (attach rate, lift, orders with both) comes from `copurchase_stat`, using the widest window, product level, all channels.
+  - `merchandising.bundle_offer_preview` (`POST …/preview`, `merchandising:read`): the top 5 combinations by score, at the default variants' listing prices in the channel. Warnings `no_price` and `no_discount`. `margin_after_discount` is null, because cost is not readable yet.
+  - `merchandising.create_bundle_offer_from_relations` (`POST /merchandising/bundle-offer`, `merchandising:write` + `discounts:write`; the §11 MCP composite `merchandising_create_bundle_offer_from_relations`) creates the F13 promotion by invoking `promotion.create`:
+    - `type: bundle`, one `item_discount` rule.
+    - Rewards: `percent_all` → percentage with every group `role: both`. `percent_partner` → anchor `qualifier`, partners `reward`. `fixed_price` → `bundle_reward_mode: fixed_instance_price` with per-channel `bundle_price_amount`.
+    - Groups are labelled; partner labels default to product names, and a category or collection group needs a label.
+    - `combines_with_catalogue` defaults to false (protects sale items). `show_on_storefront: true`.
+    - `metadata.created_from = { module: "F11", anchor, relation_ids (≤ 200), placements }`.
+    - The promotion stays a draft unless `activate`; the spec's composite returns a draft and activates through `promotion_activate`.
+    - Placements are recorded only in the metadata: `pdp_bundle_offer`, `pdp_fbt` and `cart_fbt` show every live offer anyway.
+- **Admin:** *Create bundle offer* on *Catalog › Bundles & relations* (`apps/admin/src/features/merchandising/components/bundle-offer-wizard.tsx`, messages `merch.bundle_offer.*`). It is a five-step dialog (anchor this product / its category, partners per group with whole category or only these products, reward with the preview table, storefront label / placements / channels / combinability, review → *Save as draft* / *Activate*). Without `discounts:write` the last step explains the missing permission.
+- **Tests:** `apps/api/test/merchandising-bundle-offers.test.ts` (AC-F11-15 card and `item.bundle_offer`, partners, preview, AC-F11-16, permissions, MCP name) and `apps/admin/test/merch-bundle-offer.test.tsx`.
+- **Not built:**
+  - Schedule fields in the wizard UI (start, end, max per order, budget; the operation takes them).
+  - The PDP widget mock.
+  - A collection anchor in the UI.
+  - Up to 4 groups: 3 partner groups plus the anchor, which is 4 in total.
+  - The entry points from the F13 promotion builder and the merchandising overview.
+  - A recommendation cache purge on promotion changes: the cached answer lives out its TTL.
+
+**F11.16 cart nudges as built.** Pure helpers in `apps/api/src/merchandising/nudges.ts`; the pipeline in `recommend.ts`.
+
+- **`threshold_fillers`** (§8.11.3) is a new source; `cart_threshold_fillers` is a new `DEFAULT_PLACEMENTS` key (cart, complementary / accessory / FBT / spare part / add-on, min 1, max 6).
+  - The gap is the smallest missing amount among the F13 near-miss hints (`discount.simulate` on the cart lines; subtotal thresholds) and F17 `shipping.free_shipping_threshold` (channel slug, the cart's discounted subtotal).
+  - Candidates are the cart's relations priced in `[missing, missing × filler_price_slack]`. Candidates outside the window are filtered with the new reason `threshold_price`.
+  - Score is `0.6 × relation score + 0.4 × closeness`. The reason is `threshold_filler` (`merch.reason.threshold_filler`, "Add {missing} for {reward}").
+  - The answer's `progress` is `{ kind, source_id, threshold, current, missing, ratio, reward_label, message_key }`, with `merch.nudge.free_shipping` or `merch.nudge.a_discount` for the reward.
+  - No gap: the step is skipped with `no_gap` and there is no progress.
+  - Settings: `merchandising_settings.cart_nudges` (`enabled`, `filler_price_slack` 1.5, `max_fillers` 6) caps the placement.
+  - Not built: the bestsellers fallback when relations give too few fillers.
+- **Upgrade comparison** (§8.9.2): every `upsell` item gets `comparison { target_product_id, price_delta, attributes ≤ 6, rating_delta }`, and the response's `comparison` is the first one.
+  - Attributes are those the anchor and target display variants have, differing ones first, named by slug, read from the F13 catalogue facts.
+  - There is no F06 "comparable" flag yet, so every attribute counts. `rating_delta` is null until reviews exist.
+- **Add-on attachment** (§8.9.1): every `add_on` item gets `attachment { anchor_product_id, anchor_variant_id, anchor_line_id, quantity_per_anchor_unit, line_metadata }`.
+  - Cart lines take an optional `line_id`; with one, `line_metadata` is `{ _attached_to_line_id }` for the cart line the storefront adds. The cache key includes the line ids.
+- **`buy_again`** source and the customer context:
+  - `account_reorder_parts` is a new `DEFAULT_PLACEMENTS` key (account, customer context, spare parts, max 8).
+  - A customer context needs the signed-in customer (`INVALID_CONTEXT`, reason `customer_required`). Any context with a customer adds `buy_again`.
+  - Purchases come from F18 `order.list` / `order.get` through the `MerchandisingPurchases` port: the last 10 placed, not cancelled orders. The last 5 purchased products are the customer-context anchors.
+  - `buy_again` takes the `spare_part` edges from purchased products, scored by the share of the replenish cycle elapsed. The cycle is the product's `replenish_days` attribute, else 30 days.
+  - Without a customer the step is skipped with `no_customer`.
+  - Not built: the median repurchase interval from order history.
+- **Admin:** the placement preview names the new skip and filter reasons.
+- **Tests:** `apps/api/test/merchandising-nudges.test.ts` (helpers, AC-F11-22 with an F17 method `free_above 200.00`, qualified cart, comparison, attachment, customer context).
+
+**Merchandising page as built (with F11.15/F11.16).** `/merchandising` is one page with tabs, following the F25 short-sidebar pattern: *Overview* · *Relation rules* (§12.4) · *Placements* (§12.6); related products stay under Products › More (§12.1 on its own page until the product page takes the card). The Overview is a light §12.9 built from existing operations only: active and suggested relation counts (`relation.list` with `include_total`), rules and placements with how many are active and how many experiments run, the five latest job runs, and links to create a rule or a placement. With it `merchandising` is no longer `planned`.
+
+Not built yet:
+- §12.3 suggestions inbox (F11.12, after the AI slices F11.10/F11.11); suggested relations are reviewed per product on the related-products page.
+- §12.7 merchandising analytics (F11.9, needs F19 event tracking).
+- §12.8 merchandising settings (F11.18; no settings operations exist yet).
+- The full §12.9 health checklist: share of products with ≥ 3 complements, products without relations, opportunities and the AI budget (F11.18, and F11.11 for the budget).
+
 ---
 
 ## 17. Open questions

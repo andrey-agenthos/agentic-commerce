@@ -13,7 +13,12 @@ import type { schema } from '@commerce/db';
 type RelationRow = schema.ProductRelationRow;
 export type ReasonCode = (typeof RELATION_REASON_CODE_VALUES)[number];
 
-/** The sources served from `product_relation`; the others yield nothing yet (F11.15–F11.16). */
+/**
+ * The sources served from `product_relation`. `threshold_fillers` (F11.16, §8.11.3) reads every
+ * edge of the anchors and is then priced against the cart's nearest threshold; `buy_again` reads
+ * the `spare_part` edges of the customer's past purchases instead of the anchors'.
+ * `promotion_offers` (F11.15) answers `bundle_offers` cards, not items; the others yield nothing.
+ */
 export const RELATION_SOURCES: ReadonlySet<RecommendationSource> = new Set<RecommendationSource>([
   'manual',
   'rules',
@@ -22,6 +27,8 @@ export const RELATION_SOURCES: ReadonlySet<RecommendationSource> = new Set<Recom
   'ai_complements',
   'ai_similarity',
   'relations_any',
+  'threshold_fillers',
+  'buy_again',
 ]);
 
 /** The `origin_scores` / `origin_weights` key of a relation-backed source. */
@@ -78,15 +85,16 @@ export function sourceMatches(source: RecommendationSource, row: RelationRow): b
     case 'ai_similarity':
       return row.origin_detail === 'embedding_similarity' || evidence(row, 'embedding_similarity');
     case 'relations_any':
+    case 'threshold_fillers':
       return true;
+    case 'buy_again':
+      return row.relation_type === 'spare_part';
     case 'bestsellers_in_category':
     case 'bestsellers_in_complementary_categories':
-    case 'buy_again':
     case 'external_app':
     case 'manual_list':
     case 'promotion_offers':
     case 'recently_viewed':
-    case 'threshold_fillers':
     case 'trending':
       return false;
   }

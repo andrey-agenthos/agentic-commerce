@@ -95,8 +95,12 @@ export function validateRuleShape(type: PromotionType, rule: RuleShape, path: st
     }
   } else if (rule.groups.length > 0) add('groups', 'not_allowed_for_type');
   for (const [index, group] of rule.groups.entries()) {
-    if (group.reward_value_override !== null && rule.bundle_reward_mode !== 'per_item') {
+    if (group.reward_value_override === null) continue;
+    if (rule.bundle_reward_mode !== 'per_item') {
       add(`groups[${String(index)}].reward_value_override`, 'only_for_per_item_mode');
+    } else if (rule.reward_value_type !== 'percentage') {
+      // §5.5: a group percentage replaces the rule's percentage (§8.5.4 `per_item`).
+      add(`groups[${String(index)}].reward_value_override`, 'only_for_percentage');
     }
   }
   if (rule.reward_type === 'gift' && rule.gift_variant_count < 1)

@@ -109,6 +109,11 @@ export async function loadPromotions(
             reward_value_override: text(group.reward_value_override),
             sort_order: group.sort_order,
           })),
+        tier_mode: rule.tier_mode ?? null,
+        bundle_reward_mode: rule.bundle_reward_mode ?? null,
+        repeat: rule.repeat,
+        unit_selection: rule.unit_selection,
+        reward_unit_selection: rule.reward_unit_selection,
       });
     }
     if (options.channelId && ruleConfigs.length === 0) continue;
@@ -146,6 +151,7 @@ export async function loadPromotions(
       requires_login: row.requires_login,
       max_redemptions: row.max_redemptions,
       max_redemptions_per_customer: row.max_redemptions_per_customer,
+      max_applications_per_order: row.max_applications_per_order,
       budget_amounts: row.budget_amounts,
       budget_overflow: row.budget_overflow,
       discount_totals: row.discount_totals,

@@ -2,6 +2,18 @@ import { createHash } from 'node:crypto';
 import { catalogueFacts } from '../facts.js';
 import { allocate, max, min, parseDecimal, percentOf, sum, units } from '../money.js';
 import { evaluatePredicate, type Facts, type PredicateNode, type Tri } from '../predicate.js';
+import {
+  buildInstances,
+  bySelection,
+  instanceRewards,
+  matchGroups,
+  maxInstances,
+  selectionOrder,
+  spreadUnits,
+  unitDiscount,
+  type MatchGroup,
+  type Slot,
+} from './line-offers.js';
 import type {
   AppliedDiscount,
   CodeState,
@@ -12,11 +24,13 @@ import type {
   EngineResult,
   Gap,
   GiftLine,
+  GroupConfig,
   LineResult,
   PriceListProvenance,
   PromotionConfig,
   ReasonCode,
   RewardValueType,
+  RuleChannelConfig,
   RuleConfig,
   Scenario,
   Tier,
@@ -25,13 +39,14 @@ import type {
   VoucherConfig,
 } from './types.js';
 
-// F13 §8.1 – §8.7 the discount engine (slices F13.5, F13.7 and F13.8): step 2 catalogue promotions
-// (best price per unit), step 4 order promotions, spend tiers, vouchers and loyalty discounts with
-// the 01 §6.1 allocation, and step 5 shipping discounts; gift rewards; customer eligibility,
+// F13 §8.1 – §8.7 the discount engine (slices F13.5 – F13.8): step 2 catalogue promotions (best
+// price per unit), step 3 line offers on a unit pool (BXGY, bundles, quantity tiers; matching in
+// line-offers.ts), step 4 order promotions, spend tiers, vouchers and loyalty discounts with the
+// 01 §6.1 allocation, and step 5 shipping discounts; gift rewards; customer eligibility,
 // redemption limits and budgets (soft, §8.6.6), the combinability matrix, the voucher-versus-order
 // "best for customer" choice and exclusive scenarios (§8.7). Pure: the same context and
-// configuration give byte-identical results (AC-F13-42). Line offers (step 3, F13.6) join in
-// their slice; near-miss gaps (§8.13, F13.11) are collected when `options.hints`.
+// configuration give byte-identical results (AC-F13-42). Near-miss gaps (§8.13, F13.11) are
+// collected when `options.hints`.
 
 // ---------------------------------------------------------------------------------------------
 // Definitions
@@ -147,6 +162,20 @@ type LineState = {
   remaining: bigint;
   /** Line total after steps 2–3 (the threshold basis of order discounts). */
   beforeOrder: bigint;
+  /** §8.5.1 units still in the unit pool of step 3. */
+  pool: number;
+  /** Units line offers bound (§8.5): by which discount, in which role, with what discount. */
+  consumed: Consumption[];
+};
+
+/** Units of a line one line offer consumed (§8.5.1, `units_consumed_by`). */
+type Consumption = {
+  discountId: string;
+  by: Combinable;
+  units: number;
+  role: string;
+  /** The discount those units got (0 for qualifiers). */
+  amount: bigint;
 };
 
 type Run = {
@@ -873,6 +902,518 @@ function reportPriceList(run: Run, state: LineState) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Step 3: line offers (§8.5, F13.6)
+
+/** §8.5.2: at most this many live line offers are evaluated per request (by priority). */
+const LINE_OFFER_LIMIT = 20;
+
+/** §8.5.1: the line offers of the channel in priority order, each on the units still in the pool. */
+function lineOfferStage(run: Run) {
+  const { ctx } = run;
+  const offers = run.config.promotions
+    .filter((p) => classOf(p) === 'line' && !run.suppressed.has(p.id))
+    .sort(byPromotionOrder);
+  let evaluated = 0;
+  for (const p of offers) {
+    const rule = p.rules[0];
+    if (!rule) continue;
+    if (!isLive(p, ctx.now)) {
+      reason(run, p, 'NOT_LIVE', { detail: p.status });
+      continue;
+    }
+    const rc = rule.channels[ctx.channel.id];
+    if (!rc) {
+      reason(run, p, 'NOT_IN_CHANNEL');
+      continue;
+    }
+    if (evaluated >= LINE_OFFER_LIMIT) {
+      reason(run, p, 'EVALUATION_LIMIT');
+      continue;
+    }
+    evaluated += 1;
+    const eligibleCustomer = customerEligible(p, ctx);
+    if (!eligibleCustomer.ok) {
+      reason(run, p, 'CUSTOMER_NOT_ELIGIBLE', { detail: eligibleCustomer.detail });
+      continue;
+    }
+    if (p.is_code_gated && !codeAttached(run, p)) {
+      reason(run, p, 'CODE_REQUIRED');
+      continue;
+    }
+    const limit = limitReached(run, p);
+    if (limit) {
+      reason(run, p, limit);
+      continue;
+    }
+    const me: Combinable = { kind: 'promotion', id: p.id, cls: 'line', p };
+    if (rule.order_predicate) {
+      const eligible = run.lines.filter((state) => lineExclusion(run, state, p, me) === null);
+      const basis = sum(eligible.map((state) => state.beforeOrder));
+      const result = evaluatePredicate(rule.order_predicate, orderFacts(run, eligible, basis));
+      if (result !== 'true') {
+        reason(run, p, result === 'unknown' ? 'PREDICATE_PENDING' : 'PREDICATE_FALSE');
+        continue;
+      }
+    }
+    if (budgetExhausted(run, p, ctx.channel.id)) {
+      reason(run, p, 'BUDGET_EXHAUSTED');
+      continue;
+    }
+    if (p.type === 'tiered') applyQuantityTiers(run, p, rule, rc, me);
+    else applyGroupOffer(run, p, rule, rc, me);
+  }
+}
+
+/**
+ * The lines whose pool units a line offer may take for a selector: active, not excluded (§8.3,
+ * catalogue combinability per unit, §8.7 rule 1) and matching. Matching lines whose units an
+ * earlier line offer took are traced `UNITS_ALREADY_CONSUMED` (AC-F13-06).
+ */
+function offerLines(
+  run: Run,
+  p: PromotionConfig,
+  rule: RuleConfig,
+  selector: PredicateNode | null,
+  me: Combinable,
+): LineState[] {
+  const out: LineState[] = [];
+  for (const state of run.lines) {
+    if (!state.active) continue;
+    if (!matches(run, state, selector) || !matches(run, state, rule.catalogue_predicate)) continue;
+    const excluded = lineExclusion(run, state, p, me);
+    if (excluded) {
+      reason(run, p, 'EXCLUDED_ITEM', { detail: excluded, line_id: state.line.line_id });
+      continue;
+    }
+    if (state.pool === 0) {
+      const holder = state.consumed[0];
+      reason(run, p, 'UNITS_ALREADY_CONSUMED', {
+        line_id: state.line.line_id,
+        ...(holder ? { with: holder.by.id } : {}),
+      });
+      continue;
+    }
+    out.push(state);
+  }
+  return out;
+}
+
+/** A unit's reward at a tier or rule value (§8.5.4 `per_item`, §8.5.5). */
+const lineOfferReason = (p: PromotionConfig) =>
+  p.type === 'bundle' ? 'bundle_offer' : p.type === 'buy_x_get_y' ? 'buy_x_get_y' : 'quantity_tier';
+
+/**
+ * Records a line offer: one AppliedDiscount per line with a discount (scope line, class line),
+ * then the max discount cap and the budget (§8.6.6), and binds every assigned unit in the pool.
+ * `units` are the assigned units with their discount and role; false when nothing was granted.
+ */
+function grantLineOffer(
+  run: Run,
+  p: PromotionConfig,
+  rule: RuleConfig,
+  rc: RuleChannelConfig,
+  me: Combinable,
+  assigned: readonly { state: LineState; role: string; discount: bigint }[],
+  record: { valueType: RewardValueType; value: string; applicationCount: number },
+): boolean {
+  const { ctx } = run;
+  type PerLine = { state: LineState; amount: bigint; discounts: bigint[] };
+  const perLine = new Map<LineState, PerLine>();
+  for (const unit of assigned) {
+    const entry = perLine.get(unit.state) ?? { state: unit.state, amount: 0n, discounts: [] };
+    entry.amount += unit.discount;
+    entry.discounts.push(unit.discount);
+    perLine.set(unit.state, entry);
+  }
+  const lines = [...perLine.values()].sort((a, b) => byLineOrder(a.state.line, b.state.line));
+  let total = sum(lines.map((entry) => entry.amount));
+  let scaled = false;
+  const cap = units(rc.max_discount_amount);
+  if (cap !== null && total > cap) {
+    reason(run, p, 'CAPPED', { detail: 'max_discount_amount' });
+    total = cap;
+    scaled = true;
+  }
+  const budget = budgetCap(p, ctx.channel.id, total, reservedOf(run, `p:${p.id}`, ctx.channel.id));
+  if (budget.reason) reason(run, p, budget.reason);
+  if (budget.amount !== total) scaled = true;
+  total = budget.amount;
+  if (total === 0n) {
+    reason(run, p, 'ZERO_DISCOUNT');
+    return false;
+  }
+  if (scaled) {
+    // Scaled down to the cap: in proportion, the remainder to the largest line (01 §6.1).
+    const shares = allocate(
+      total,
+      lines.map((entry) => entry.amount),
+      run.decimals,
+    );
+    lines.forEach((entry, index) => {
+      entry.amount = shares[index] ?? 0n;
+    });
+  }
+  const source = p.type === 'bundle' ? 'bundle_offer' : 'promotion';
+  const ids = new Map<LineState, string>();
+  for (const entry of lines) {
+    if (entry.amount === 0n) continue;
+    const id = nextId(run);
+    ids.set(entry.state, id);
+    const affected = entry.discounts.filter((d) => d > 0n).length;
+    const unitAmounts = scaled
+      ? spreadUnits(entry.amount, affected, run.decimals)
+      : [...new Set(entry.discounts.filter((d) => d > 0n))]
+          .sort((a, b) => (a === b ? 0 : a > b ? -1 : 1))
+          .map((d) => ({
+            units: entry.discounts.filter((other) => other === d).length,
+            unit_discount: d,
+          }));
+    entry.state.lineOffer += entry.amount;
+    run.applied.push({
+      id,
+      scope: 'line',
+      line_id: entry.state.line.line_id,
+      source,
+      source_id: p.id,
+      promotion_rule_id: rule.id,
+      voucher_code: null,
+      voucher_code_id: null,
+      name: nameOf(p, ctx.locale),
+      reason: lineOfferReason(p),
+      value_type: record.valueType,
+      value: record.value,
+      amount: entry.amount,
+      currency: ctx.channel.currency,
+      allocations: [{ line_id: entry.state.line.line_id, amount: entry.amount }],
+      discount_class: 'line',
+      promotion_type: p.type,
+      quantity_affected: affected,
+      application_count: record.applicationCount,
+      is_gift_reward: false,
+      unit_amounts: unitAmounts.map((unit) => ({
+        line_id: entry.state.line.line_id,
+        units: unit.units,
+        unit_discount: unit.unit_discount,
+      })),
+    });
+  }
+  // Every assigned unit leaves the pool, qualifiers and zero-discount units included (§8.5.5).
+  // A line without a discount of its own (qualifier units) points at the offer's first record.
+  const first = [...ids.values()][0] as string;
+  const bound = new Map<string, Consumption & { state: LineState }>();
+  for (const unit of assigned) {
+    const key = `${unit.state.line.line_id}|${unit.role}`;
+    let entry = bound.get(key);
+    if (!entry) {
+      const carries = ![...bound.values()].some((other) => other.state === unit.state);
+      entry = {
+        state: unit.state,
+        discountId: ids.get(unit.state) ?? first,
+        by: me,
+        units: 0,
+        role: unit.role,
+        // The line's discount rides on its first entry (the share of §8.3 PARTIAL reads it).
+        amount: carries ? (perLine.get(unit.state)?.amount ?? 0n) : 0n,
+      };
+      bound.set(key, entry);
+    }
+    entry.units += 1;
+  }
+  for (const { state, ...consumption } of bound.values()) {
+    state.pool -= consumption.units;
+    state.consumed.push(consumption);
+  }
+  markApplied(run, `p:${p.id}`, promotionSource(p), total);
+  return true;
+}
+
+/** §8.5.2 `apply_group_offer`: BXGY and bundles. */
+function applyGroupOffer(
+  run: Run,
+  p: PromotionConfig,
+  rule: RuleConfig,
+  rc: RuleChannelConfig,
+  me: Combinable,
+) {
+  const groups = [...rule.groups].sort(
+    (a, b) => a.sort_order - b.sort_order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  if (groups.length === 0) {
+    reason(run, p, 'NO_ELIGIBLE_ITEMS');
+    return;
+  }
+  const unitSelection = rule.unit_selection ?? 'most_expensive_first';
+  const rewardUnitSelection = rule.reward_unit_selection ?? 'cheapest_first';
+  const slots: Slot[] = run.lines.map((state, key) => ({
+    key,
+    lineId: state.line.line_id,
+    sortIndex: state.line.sort_index,
+    price: state.catalogueUnit,
+    available: state.pool,
+  }));
+  const matchers: MatchGroup[] = groups.map((group) => {
+    const eligible = offerLines(run, p, rule, group.selector, me);
+    return {
+      quantity: group.quantity,
+      role: group.role,
+      order: selectionOrder(group.role, unitSelection, rewardUnitSelection),
+      eligible: eligible.map((state) => run.lines.indexOf(state)),
+    };
+  });
+  let nMax = maxInstances(slots, matchers);
+  if (rule.repeat === false) nMax = Math.min(nMax, 1);
+  const perOrder = p.max_applications_per_order ?? null;
+  if (perOrder !== null) nMax = Math.min(nMax, perOrder);
+  const matched =
+    nMax === 0
+      ? { n: 0, assignment: matchers.map(() => new Map<number, number>()) }
+      : matchGroups(slots, matchers, nMax, {
+          unitSelection,
+          rewardUnitSelection,
+          sortOrders: groups.map((group) => group.sort_order),
+        });
+  const n = matched.n;
+  let granted = false;
+  if (n === 0) {
+    reason(run, p, 'NO_ELIGIBLE_ITEMS', { detail: 'groups_incomplete' });
+  } else {
+    const instances = buildInstances(slots, matchers, matched.assignment, n);
+    const mode = rule.bundle_reward_mode ?? 'per_item';
+    const valueType = rule.reward_value_type ?? 'percentage';
+    const valueText = rc.reward_value ?? rule.reward_value;
+    const rewards = instanceRewards(instances, {
+      mode,
+      valueType,
+      value: units(valueText),
+      overrides: groups.map((group) => units(group.reward_value_override)),
+      roles: groups.map((group) => group.role),
+      bundlePrice: units(rc.bundle_price_amount),
+      decimals: run.decimals,
+    });
+    if (rewards.noImprovement > 0) {
+      reason(run, p, 'NO_PRICE_IMPROVEMENT', {
+        detail: `instances:${String(rewards.noImprovement)}`,
+      });
+    }
+    const assigned = rewards.units.map(({ unit, discount }) => ({
+      state: run.lines[unit.slot.key] as LineState,
+      role: groups[unit.group]?.role ?? 'both',
+      discount,
+    }));
+    granted = grantLineOffer(run, p, rule, rc, me, assigned, {
+      valueType:
+        mode === 'fixed_off_instance'
+          ? 'fixed'
+          : mode === 'fixed_instance_price'
+            ? 'fixed_price'
+            : valueType,
+      value:
+        mode === 'per_item'
+          ? (valueText ?? groups.find((g) => g.reward_value_override)?.reward_value_override ?? '0')
+          : (rc.bundle_price_amount ?? '0'),
+      applicationCount: n,
+    });
+  }
+  const more = rule.repeat !== false || !granted;
+  if (more && (perOrder === null || (granted ? n : 0) < perOrder)) {
+    bundleGap(run, p, rule, rc, groups, matchers);
+  }
+}
+
+/**
+ * §8.13 `bundle_incomplete`: after the instances that apply, the units still in the pool fill
+ * the groups of one more instance (qualifiers first, then by group order); when at least one group
+ * is filled and another is not, the gap names the missing groups and units.
+ */
+function bundleGap(
+  run: Run,
+  p: PromotionConfig,
+  rule: RuleConfig,
+  rc: RuleChannelConfig,
+  groups: readonly GroupConfig[],
+  matchers: readonly MatchGroup[],
+) {
+  if (!run.ctx.options.hints || !p.near_miss_enabled) return;
+  const left = new Map(run.lines.map((state, key) => [key, state.pool]));
+  const order = groups
+    .map((group, index) => ({ group, index }))
+    .sort(
+      (a, b) =>
+        Number(a.group.role !== 'qualifier') - Number(b.group.role !== 'qualifier') ||
+        a.index - b.index,
+    );
+  let filled = 0;
+  const missing: { group_id: string; label: string; quantity: number }[] = [];
+  for (const { group, index } of order) {
+    let need = group.quantity;
+    for (const key of matchers[index]?.eligible ?? []) {
+      const free = left.get(key) ?? 0;
+      const used = Math.min(free, need);
+      left.set(key, free - used);
+      need -= used;
+      if (need === 0) break;
+    }
+    if (need === 0) filled += 1;
+    else missing.push({ group_id: group.id, label: group.label, quantity: need });
+  }
+  if (filled === 0 || missing.length === 0) return;
+  const threshold = BigInt(groups.reduce((acc, group) => acc + group.quantity, 0));
+  const lacking = BigInt(missing.reduce((acc, group) => acc + group.quantity, 0));
+  const mode = rule.bundle_reward_mode ?? 'per_item';
+  const value =
+    mode === 'per_item'
+      ? (rc.reward_value ??
+        rule.reward_value ??
+        groups.find((g) => g.reward_value_override)?.reward_value_override ??
+        null)
+      : rc.bundle_price_amount;
+  run.gaps.push({
+    kind: 'bundle_incomplete',
+    source: { type: 'promotion', id: p.id, rule_id: rule.id, voucher_code: null },
+    name: nameOf(p, run.ctx.locale),
+    template: templateOf(p, run.ctx.locale),
+    threshold,
+    current: threshold - lacking,
+    missing: lacking,
+    reward:
+      value === null
+        ? null
+        : {
+            value_type:
+              mode === 'fixed_off_instance'
+                ? 'fixed'
+                : mode === 'fixed_instance_price'
+                  ? 'fixed_price'
+                  : (rule.reward_value_type ?? 'percentage'),
+            value,
+            estimated: null,
+          },
+    missing_groups: missing,
+  });
+}
+
+/** §8.5.5 `apply_quantity_tiers`. */
+function applyQuantityTiers(
+  run: Run,
+  p: PromotionConfig,
+  rule: RuleConfig,
+  rc: RuleChannelConfig,
+  me: Combinable,
+) {
+  const group = rule.groups[0] ?? null;
+  const eligible = offerLines(run, p, rule, group?.selector ?? null, me);
+  const count = eligible.reduce((acc, state) => acc + state.pool, 0);
+  const tiers = [...(rc.tiers ?? [])].sort((a, b) => Number(a.threshold) - Number(b.threshold));
+  const valueTypeOf = (tier: Tier) => tier.value_type ?? rule.reward_value_type ?? 'percentage';
+  let reached = -1;
+  tiers.forEach((tier, index) => {
+    if (Number(tier.threshold) <= count) reached = index;
+  });
+  const gap = (tier: Tier | undefined) => {
+    if (!tier || !run.ctx.options.hints || !p.near_miss_enabled) return;
+    const threshold = BigInt(Number(tier.threshold));
+    run.gaps.push({
+      kind: 'quantity_threshold',
+      source: { type: 'promotion', id: p.id, rule_id: rule.id, voucher_code: null },
+      name: nameOf(p, run.ctx.locale),
+      template: templateOf(p, run.ctx.locale),
+      threshold,
+      current: BigInt(count),
+      missing: threshold - BigInt(count),
+      reward: { value_type: valueTypeOf(tier), value: tier.value, estimated: null },
+    });
+  };
+  if (reached < 0) {
+    reason(run, p, count === 0 ? 'NO_ELIGIBLE_ITEMS' : 'PREDICATE_FALSE', { detail: 'tier' });
+    if (count > 0) gap(tiers[0]);
+    return;
+  }
+  const tier = tiers[reached] as Tier;
+  const ordered = eligible
+    .map((state) => ({
+      state,
+      slot: {
+        key: 0,
+        lineId: state.line.line_id,
+        sortIndex: state.line.sort_index,
+        price: state.catalogueUnit,
+        available: state.pool,
+      },
+    }))
+    .sort((a, b) => bySelection(rule.unit_selection ?? 'most_expensive_first')(a.slot, b.slot))
+    .flatMap(({ state }) => Array.from({ length: state.pool }, () => state));
+  const incremental = rule.tier_mode === 'incremental';
+  const assigned = ordered.map((state, index) => {
+    let applied: Tier | undefined = tier;
+    if (incremental) {
+      applied = undefined;
+      for (const candidate of tiers) {
+        if (Number(candidate.threshold) <= index + 1) applied = candidate;
+      }
+    }
+    const discount = applied
+      ? unitDiscount(
+          valueTypeOf(applied),
+          parseDecimal(applied.value),
+          state.catalogueUnit,
+          run.decimals,
+        )
+      : 0n;
+    return { state, role: 'both', discount };
+  });
+  const granted = grantLineOffer(run, p, rule, rc, me, assigned, {
+    valueType: valueTypeOf(tier),
+    value: tier.value,
+    applicationCount: reached + 1,
+  });
+  if (granted) gap(tiers[reached + 1]);
+}
+
+/**
+ * §8.3 PARTIAL: what of a line an order-class discount `me` may use when line offers it does not
+ * combine with consumed some of its units: the other units' part of the line totals. Null when
+ * no unit is left.
+ */
+type Share = { before: bigint; remaining: bigint; units: number };
+
+/** The lines `keep` accepts that still have a share for `me`, with their shares. */
+function orderShares(
+  run: Run,
+  me: Combinable,
+  keep: (state: LineState) => boolean,
+): { eligible: LineState[]; shares: Map<LineState, Share> } {
+  const shares = new Map<LineState, Share>();
+  const eligible = run.lines.filter((state) => {
+    if (!keep(state)) return false;
+    const share = shareOf(state, me);
+    if (share === null) return false;
+    shares.set(state, share);
+    return true;
+  });
+  return { eligible, shares };
+}
+
+function shareOf(state: LineState, me: Combinable): Share | null {
+  const qty = state.line.quantity;
+  let blocked = 0;
+  let blockedDiscount = 0n;
+  for (const entry of state.consumed) {
+    if (compatible(me, entry.by)) continue;
+    blocked += entry.units;
+    blockedDiscount += entry.amount;
+  }
+  if (blocked === 0) return { before: state.beforeOrder, remaining: state.remaining, units: qty };
+  if (blocked >= qty) return null;
+  const before = state.beforeOrder - (state.catalogueUnit * BigInt(blocked) - blockedDiscount);
+  if (before <= 0n || state.beforeOrder <= 0n) return null;
+  return {
+    before,
+    remaining: (state.remaining * before) / state.beforeOrder,
+    units: qty - blocked,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
 // Step 4: order promotions, vouchers, loyalty (§8.6)
 
 /** Applies an order-level amount over the eligible lines (01 §6.1) and records it. */
@@ -881,11 +1422,12 @@ function applyOrderAmount(
   eligible: readonly LineState[],
   amount: bigint,
   record: Omit<AppliedDiscount, 'id' | 'allocations' | 'amount' | 'scope' | 'line_id'>,
+  weights?: ReadonlyMap<LineState, Share>,
 ): AppliedDiscount {
   const ordered = [...eligible].sort((a, b) => byLineOrder(a.line, b.line));
   const shares = allocate(
     amount,
-    ordered.map((state) => state.remaining),
+    ordered.map((state) => weights?.get(state)?.remaining ?? state.remaining),
     run.decimals,
   );
   const allocations: AppliedDiscount['allocations'] = [];
@@ -1027,11 +1569,13 @@ function orderStage(run: Run) {
       continue;
     }
     const me: Combinable = { kind: 'promotion', id: p.id, cls: 'order', p };
-    const eligible = run.lines.filter((state) => {
-      if (lineExclusion(run, state, p, me) !== null) return false;
-      return matches(run, state, rule.catalogue_predicate);
-    });
-    const basis = sum(eligible.map((state) => state.beforeOrder));
+    const { eligible, shares } = orderShares(
+      run,
+      me,
+      (state) =>
+        lineExclusion(run, state, p, me) === null && matches(run, state, rule.catalogue_predicate),
+    );
+    const basis = sum(eligible.map((state) => shares.get(state)?.before ?? 0n));
     if (p.type === 'tiered' && rule.reward_type !== 'shipping_discount') {
       tierGap(run, p, rule, rc.tiers ?? [], basis);
     }
@@ -1162,7 +1706,7 @@ function orderStage(run: Run) {
       reason(run, p, 'ZERO_DISCOUNT');
       continue;
     }
-    const base = sum(eligible.map((state) => state.remaining));
+    const base = sum(eligible.map((state) => shares.get(state)?.remaining ?? 0n));
     let amount = discountAmount(valueType, value, base, run.decimals);
     const cap = units(rc.max_discount_amount);
     if (cap !== null && amount > cap) {
@@ -1181,24 +1725,30 @@ function orderStage(run: Run) {
       reason(run, p, 'ZERO_DISCOUNT');
       continue;
     }
-    applyOrderAmount(run, eligible, amount, {
-      source: 'promotion',
-      source_id: p.id,
-      promotion_rule_id: rule.id,
-      voucher_code: null,
-      voucher_code_id: null,
-      name: nameOf(p, ctx.locale),
-      reason: p.type === 'tiered' ? 'spend_tier' : 'order_promotion',
-      value_type: valueType,
-      value: valueText,
-      currency: ctx.channel.currency,
-      discount_class: 'order',
-      promotion_type: p.type,
-      quantity_affected: null,
-      application_count: applicationCount,
-      is_gift_reward: false,
-      unit_amounts: [],
-    });
+    applyOrderAmount(
+      run,
+      eligible,
+      amount,
+      {
+        source: 'promotion',
+        source_id: p.id,
+        promotion_rule_id: rule.id,
+        voucher_code: null,
+        voucher_code_id: null,
+        name: nameOf(p, ctx.locale),
+        reason: p.type === 'tiered' ? 'spend_tier' : 'order_promotion',
+        value_type: valueType,
+        value: valueText,
+        currency: ctx.channel.currency,
+        discount_class: 'order',
+        promotion_type: p.type,
+        quantity_affected: null,
+        application_count: applicationCount,
+        is_gift_reward: false,
+        unit_amounts: [],
+      },
+      shares,
+    );
     run.cart.push(me);
     markApplied(run, `p:${p.id}`, promotionSource(p), amount);
   }
@@ -1259,10 +1809,12 @@ function voucherStage(run: Run) {
       run.cart.push(me);
       continue;
     }
-    const eligible = run.lines.filter(
+    const { eligible, shares } = orderShares(
+      run,
+      me,
       (line) => lineExclusion(run, line, v, me) === null && matches(run, line, v.applicability),
     );
-    const basis = sum(eligible.map((line) => line.beforeOrder));
+    const basis = sum(eligible.map((line) => shares.get(line)?.before ?? 0n));
     const minSpent = units(v.min_spent_amount);
     if (eligible.length === 0) {
       state.status = 'inactive';
@@ -1281,7 +1833,7 @@ function voucherStage(run: Run) {
       });
       continue;
     }
-    const quantity = eligible.reduce((acc, line) => acc + line.line.quantity, 0);
+    const quantity = eligible.reduce((acc, line) => acc + (shares.get(line)?.units ?? 0), 0);
     if (v.min_quantity !== null && quantity < v.min_quantity) {
       state.status = 'inactive';
       state.error_code = 'VOUCHER_MIN_QUANTITY_NOT_REACHED';
@@ -1352,12 +1904,13 @@ function voucherStage(run: Run) {
     if (v.type === 'specific_items' && v.item_application !== 'eligible_subtotal') {
       // Units most expensive first (each_unit, up to max_discounted_units) or the single cheapest.
       const unitsList = eligible
-        .flatMap((line) =>
-          Array.from({ length: line.line.quantity }, () => ({
+        .flatMap((line) => {
+          const share = shares.get(line) as Share;
+          return Array.from({ length: share.units }, () => ({
             line,
-            price: line.remaining / BigInt(line.line.quantity),
-          })),
-        )
+            price: share.remaining / BigInt(share.units),
+          }));
+        })
         .sort(
           (a, b) =>
             (a.price === b.price ? 0 : a.price > b.price ? -1 : 1) ||
@@ -1373,7 +1926,7 @@ function voucherStage(run: Run) {
         perLine.set(unit.line, (perLine.get(unit.line) ?? 0n) + d);
       }
       for (const [line, total] of perLine) {
-        const capped = min(total, line.remaining);
+        const capped = min(total, shares.get(line)?.remaining ?? 0n);
         perLine.set(line, capped);
         const count = chosen.filter((unit) => unit.line === line).length;
         unitAmounts.push({
@@ -1384,7 +1937,7 @@ function voucherStage(run: Run) {
       }
       amount = sum([...perLine.values()]);
     } else {
-      const base = sum(eligible.map((line) => line.remaining));
+      const base = sum(eligible.map((line) => shares.get(line)?.remaining ?? 0n));
       amount = discountAmount(valueType, value, base, run.decimals);
     }
     const cap = units(v.max_discount_amount);
@@ -1441,7 +1994,7 @@ function voucherStage(run: Run) {
         allocations,
       });
     } else {
-      applyOrderAmount(run, eligible, amount, record);
+      applyOrderAmount(run, eligible, amount, record, shares);
     }
     run.cart.push(me);
     markApplied(run, `v:${v.code_id}`, source, amount);
@@ -1481,7 +2034,9 @@ function loyaltyStage(run: Run) {
       });
       continue;
     }
-    const eligible = run.lines.filter(
+    const { eligible, shares } = orderShares(
+      run,
+      me,
       (line) =>
         lineExclusion(
           run,
@@ -1490,7 +2045,7 @@ function loyaltyStage(run: Run) {
           me,
         ) === null,
     );
-    const base = sum(eligible.map((line) => line.remaining));
+    const base = sum(eligible.map((line) => shares.get(line)?.remaining ?? 0n));
     const amount = discountAmount(
       reward.value_type,
       parseDecimal(reward.value),
@@ -1498,24 +2053,30 @@ function loyaltyStage(run: Run) {
       run.decimals,
     );
     if (amount === 0n) continue;
-    applyOrderAmount(run, eligible, amount, {
-      source: 'loyalty',
-      source_id: reward.loyalty_redemption_id,
-      promotion_rule_id: null,
-      voucher_code: null,
-      voucher_code_id: null,
-      name: reward.name,
-      reason: 'loyalty_reward',
-      value_type: reward.value_type,
-      value: reward.value,
-      currency: ctx.channel.currency,
-      discount_class: 'order',
-      promotion_type: null,
-      quantity_affected: null,
-      application_count: null,
-      is_gift_reward: false,
-      unit_amounts: [],
-    });
+    applyOrderAmount(
+      run,
+      eligible,
+      amount,
+      {
+        source: 'loyalty',
+        source_id: reward.loyalty_redemption_id,
+        promotion_rule_id: null,
+        voucher_code: null,
+        voucher_code_id: null,
+        name: reward.name,
+        reason: 'loyalty_reward',
+        value_type: reward.value_type,
+        value: reward.value,
+        currency: ctx.channel.currency,
+        discount_class: 'order',
+        promotion_type: null,
+        quantity_affected: null,
+        application_count: null,
+        is_gift_reward: false,
+        unit_amounts: [],
+      },
+      shares,
+    );
     run.cart.push(me);
     markApplied(run, `l:${reward.loyalty_redemption_id}`, source, amount);
   }
@@ -1657,6 +2218,8 @@ function pipeline(ctx: EngineContext, config: DiscountConfig, scope: Scope): Run
       orderDiscount: 0n,
       remaining: 0n,
       beforeOrder: 0n,
+      pool: line.is_gift || line.bundle_parent_line_id !== null ? 0 : line.quantity,
+      consumed: [],
     };
   });
   const run: Run = {
@@ -1676,13 +2239,19 @@ function pipeline(ctx: EngineContext, config: DiscountConfig, scope: Scope): Run
     gaps: [],
   };
   catalogueStage(run);
+  const settle = () => {
+    for (const state of lines) {
+      // Gift lines keep their price here; their gift discount prices them at zero and they take
+      // no part in bases (BR-F13-11).
+      state.beforeOrder = state.catalogueUnit * BigInt(state.line.quantity) - state.lineOffer;
+      state.remaining = state.beforeOrder;
+    }
+  };
+  // Order predicates of line offers read the totals after step 2.
+  settle();
+  lineOfferStage(run);
   manualLineStage(run);
-  for (const state of lines) {
-    // Step 3 (line offers, F13.6) reduces `remaining` by `lineOffer`. Gift lines keep their price
-    // here; their gift discount prices them at zero and they take no part in bases (BR-F13-11).
-    state.beforeOrder = state.catalogueUnit * BigInt(state.line.quantity) - state.lineOffer;
-    state.remaining = state.beforeOrder;
-  }
+  settle();
   orderStage(run);
   voucherStage(run);
   loyaltyStage(run);
@@ -1766,11 +2335,18 @@ function buildResult(run: Run, scenarios: Scenario[] | null): EngineResult {
     order_discount_amount: state.orderDiscount,
     subtotal_before_order: state.beforeOrder,
     total: state.remaining,
-    units_consumed_by: [],
+    units_consumed_by: state.consumed.map((entry) => ({
+      discount_id: entry.discountId,
+      units: entry.units,
+      role: entry.role,
+    })),
   }));
   const reservations: EngineResult['reservations_required'] = [];
   for (const applied of run.applied) {
-    if (applied.source === 'promotion' && applied.source_id) {
+    if (
+      (applied.source === 'promotion' || applied.source === 'bundle_offer') &&
+      applied.source_id
+    ) {
       const p = config.promotions.find((entry) => entry.id === applied.source_id);
       if (
         p &&
@@ -1995,6 +2571,8 @@ export function evaluateShipping(
       orderDiscount: result?.order_discount_amount ?? 0n,
       remaining: result?.total ?? 0n,
       beforeOrder: result?.subtotal_before_order ?? 0n,
+      pool: 0,
+      consumed: [],
     };
   });
   const run: Run = {
@@ -2016,7 +2594,7 @@ export function evaluateShipping(
   // An exclusive promotion's scenario won (§8.7 rule 4): nothing joins it, shipping included.
   const exclusiveWon = r1.applied_discounts.some(
     (applied) =>
-      applied.source === 'promotion' &&
+      (applied.source === 'promotion' || applied.source === 'bundle_offer') &&
       config.promotions.find((entry) => entry.id === applied.source_id)?.is_exclusive === true,
   );
 

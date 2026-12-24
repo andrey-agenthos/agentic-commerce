@@ -160,6 +160,8 @@ export const RECOMMENDATION_FILTER_REASON_VALUES = [
   'min_rating',
   'selector',
   'diversity',
+  /** F11.16 §8.11.3: a threshold filler priced outside [missing, missing × slack]. */
+  'threshold_price',
 ] as const;
 export type RecommendationFilterReason = (typeof RECOMMENDATION_FILTER_REASON_VALUES)[number];
 
@@ -269,7 +271,50 @@ export const DEFAULT_PLACEMENTS = {
     min_items: 1,
     max_items: 8,
   },
+  // F11.15: the live F13 bundle offers of the product as `bundle_offers` cards (no items).
+  pdp_bundle_offer: {
+    surface: 'pdp',
+    context_type: 'product',
+    relation_types: [],
+    steps: [{ source: 'promotion_offers', weight: 1 }],
+    min_items: 0,
+    max_items: 3,
+  },
+  // F11.16 §8.11.3: complements priced to close the nearest threshold, with `progress`.
+  cart_threshold_fillers: {
+    surface: 'cart',
+    context_type: 'cart',
+    relation_types: [
+      'complementary',
+      'accessory',
+      'frequently_bought_together',
+      'spare_part',
+      'add_on',
+    ],
+    steps: [{ source: 'threshold_fillers', weight: 1 }],
+    min_items: 1,
+    max_items: 6,
+  },
+  // F11.16: spare parts and refills of the signed-in customer's past purchases.
+  account_reorder_parts: {
+    surface: 'account',
+    context_type: 'customer',
+    relation_types: ['spare_part'],
+    steps: [{ source: 'buy_again', weight: 1 }],
+    min_items: 1,
+    max_items: 8,
+  },
 } as const satisfies Record<string, PlacementDefaults>;
+
+/**
+ * §8.9.3 reason codes of a recommended item: the relation's codes plus `threshold_filler`
+ * (§8.11.3 "Add {missing} for {reward}"), which only the read path gives.
+ */
+export const RECOMMENDATION_REASON_CODE_VALUES = [
+  ...RELATION_REASON_CODE_VALUES,
+  'threshold_filler',
+] as const;
+export type RecommendationReasonCode = (typeof RECOMMENDATION_REASON_CODE_VALUES)[number];
 
 /** §8.9.3 default reason labels (English sources; the storefront translates by `message_key`). */
 export const REASON_LABELS = {
@@ -400,9 +445,39 @@ export const REASON_LABELS = {
     ui_element: 'label',
     max_length: 40,
   }),
-} as const satisfies Partial<
-  Record<(typeof RELATION_REASON_CODE_VALUES)[number], MessageDescriptor>
->;
+  threshold_filler: defineMessage({
+    key: 'merch.reason.threshold_filler',
+    source: 'Add {missing} for {reward}',
+    description:
+      'Reason label of a cart filler product that closes the gap to a cart reward. {missing} is the formatted amount still missing, {reward} the reward (e.g. free shipping).',
+    ui_element: 'label',
+    max_length: 60,
+    placeholders: [
+      { name: 'missing', type: 'string', example: '30,00 KM' },
+      { name: 'reward', type: 'string', example: 'free shipping' },
+    ],
+  }),
+} as const satisfies Partial<Record<RecommendationReasonCode, MessageDescriptor>>;
+
+/** F11.16 §8.11.3 the reward of a free-shipping threshold in `progress.reward_label`. */
+export const NUDGE_MESSAGES = {
+  free_shipping: defineMessage({
+    key: 'merch.nudge.free_shipping',
+    source: 'free shipping',
+    description:
+      'Reward of the free-shipping threshold in the cart progress bar and filler reasons ("Add 30,00 KM for free shipping"); lower case, it is inserted into a sentence.',
+    ui_element: 'label',
+    max_length: 40,
+  }),
+  a_discount: defineMessage({
+    key: 'merch.nudge.a_discount',
+    source: 'a discount',
+    description:
+      'Reward of a spend threshold promotion without its own label in the cart progress bar ("Add 30,00 KM for a discount"); lower case, it is inserted into a sentence.',
+    ui_element: 'label',
+    max_length: 40,
+  }),
+} as const satisfies Record<string, MessageDescriptor>;
 
 export const RECOMMENDATION_ERRORS = {
   PLACEMENT_NOT_FOUND: {
@@ -453,11 +528,104 @@ export const RecommendationContextSchema = z.object({
       z.object({
         variant_id: z.string().min(1).max(100),
         quantity: z.number().int().min(1).max(9999).default(1),
+        /** F11.16 the cart line id: add-on items name it in `attachment.line_metadata`. */
+        line_id: z.string().min(1).max(100).optional(),
       }),
     )
     .max(100)
     .optional(),
   exclude_product_ids: z.array(z.string().min(1).max(100)).max(100).optional(),
+});
+
+const RecommendationMoney = z.object({ amount: z.string(), currency: z.string() });
+
+/**
+ * §8.10.7 a live F13 bundle offer priced for the anchor and the chosen partners by the F13 engine
+ * (the discount checkout gives when the same variants are in the cart).
+ */
+export const RecommendationBundleOfferSchema = z.object({
+  promotion_id: z.string(),
+  type: z.enum(['bundle', 'buy_x_get_y']),
+  label: z.string().nullable(),
+  items: z.array(
+    z.object({
+      product_id: z.string(),
+      variant_id: z.string(),
+      quantity: z.number().int(),
+      role: z.enum(['anchor', 'partner']),
+      group_id: z.string().nullable(),
+      unit_price: RecommendationMoney,
+      discounted_unit_price: RecommendationMoney,
+    }),
+  ),
+  items_total: RecommendationMoney,
+  discount: RecommendationMoney,
+  total: RecommendationMoney,
+  /** discount / items_total × 100, two decimals. */
+  savings_percent: z.number(),
+  ends_at: z.string().nullable(),
+});
+export type RecommendationBundleOffer = z.output<typeof RecommendationBundleOfferSchema>;
+
+/** §8.10.7 a `pdp_bundle_offer` card: the offer plus the partner products to show and add. */
+export const RecommendationBundleOfferCardSchema = RecommendationBundleOfferSchema.extend({
+  kind: z.literal('bundle_offer'),
+  partner_items: z.array(
+    z.object({
+      product: StorefrontProductSummarySchema,
+      variant_id: z.string(),
+      quantity: z.number().int(),
+      group_id: z.string().nullable(),
+      group_label: z.string(),
+    }),
+  ),
+});
+export type RecommendationBundleOfferCard = z.output<typeof RecommendationBundleOfferCardSchema>;
+
+/** §8.9.2 an upgrade against the anchor: price, up to 6 attributes and rating differences. */
+export const RecommendationComparisonSchema = z.object({
+  target_product_id: z.string(),
+  /** Target price − anchor price (lowest discounted, else listed price in the channel). */
+  price_delta: RecommendationMoney.nullable(),
+  attributes: z
+    .array(
+      z.object({
+        attribute: z.string(),
+        anchor_value: z.string().nullable(),
+        target_value: z.string().nullable(),
+      }),
+    )
+    .max(6),
+  rating_delta: z.number().nullable(),
+});
+export type RecommendationComparison = z.output<typeof RecommendationComparisonSchema>;
+
+/** §8.11.3 the nearest cart threshold, for a progress bar. */
+export const RecommendationProgressSchema = z.object({
+  kind: z.enum(['subtotal_threshold', 'free_shipping_threshold']),
+  /** The F13 promotion (`prm_…`) or F17 shipping method (`shm_…`) behind the threshold. */
+  source_id: z.string(),
+  threshold: RecommendationMoney,
+  current: RecommendationMoney,
+  missing: RecommendationMoney,
+  /** current / threshold, 0–1. */
+  ratio: z.number(),
+  /** The reward: the promotion's label, else the F26 message `message_key`. */
+  reward_label: z.string(),
+  message_key: z.string().nullable(),
+});
+export type RecommendationProgress = z.output<typeof RecommendationProgressSchema>;
+
+/**
+ * §8.9.1 an add-on attached to a cart line: the storefront adds it with `line_metadata` (F15
+ * keeps `_attached_to_line_id`), `quantity_per_anchor_unit` units per unit of the anchor line.
+ */
+export const RecommendationAttachmentSchema = z.object({
+  anchor_product_id: z.string(),
+  anchor_variant_id: z.string().nullable(),
+  anchor_line_id: z.string().nullable(),
+  quantity_per_anchor_unit: z.number().int(),
+  line_metadata: z.record(z.string(), z.string()),
 });
 
 export const RecommendationItemSchema = z.object({
@@ -478,7 +646,7 @@ export const RecommendationItemSchema = z.object({
    */
   reason: z
     .object({
-      code: z.enum(RELATION_REASON_CODE_VALUES),
+      code: z.enum(RECOMMENDATION_REASON_CODE_VALUES),
       label: z.string(),
       message_key: z.string().nullable(),
       params: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
@@ -488,6 +656,12 @@ export const RecommendationItemSchema = z.object({
   score: z.number(),
   /** The strategy source that contributed most to the score (§5.12 `source`). */
   source: z.enum(RECOMMENDATION_SOURCE_VALUES).optional(),
+  /** F11.15: a live F13 bundle offer the anchor and this item complete together. */
+  bundle_offer: RecommendationBundleOfferSchema.optional(),
+  /** F11.16: upsell items, the comparison with the anchor (§8.9.2). */
+  comparison: RecommendationComparisonSchema.optional(),
+  /** F11.16: add-on items, the cart line they attach to (§8.9.1). */
+  attachment: RecommendationAttachmentSchema.optional(),
 });
 
 /** `context` of a request: an object, or JSON text in a GET query. */
@@ -503,9 +677,12 @@ export const RecommendationResponseSchema = z.object({
   }),
   ab_variant: z.string().nullable(),
   items: z.array(RecommendationItemSchema),
-  bundle_offers: z.array(z.never()),
-  comparison: z.null(),
-  progress: z.null(),
+  /** F11.15 `pdp_bundle_offer` (a `promotion_offers` step): the product's live bundle offers. */
+  bundle_offers: z.array(RecommendationBundleOfferCardSchema),
+  /** F11.16 upsell placements: the comparison of the first item with the anchor. */
+  comparison: RecommendationComparisonSchema.nullable(),
+  /** F11.16 `threshold_fillers` placements: the nearest threshold of the cart. */
+  progress: RecommendationProgressSchema.nullable(),
   /** `hit`: served from the response cache; `ttl_seconds`: the placement's cache lifetime. */
   cache: z.object({ hit: z.boolean(), ttl_seconds: z.number().int() }),
   empty_reason: z.enum(['paused', 'insufficient_candidates', 'invalid_context']).nullable(),
@@ -513,7 +690,7 @@ export const RecommendationResponseSchema = z.object({
 export type RecommendationResponse = z.output<typeof RecommendationResponseSchema>;
 
 const GET_SUMMARY =
-  'The products a placement (pdp_complete_the_look, pdp_fbt, pdp_similar, pdp_upgrade, add_to_cart_addons, cart_fbt, checkout_addons, oos_alternatives, or one of the store) shows for a product (`context.product_id`, optionally `variant_id`) or cart lines (`context.lines`), from the product relations of the allowed types. The strategy chain blends the sources by weight; pinned items come first, then manual order, then score, ties by product id, so the same input gives the same order. Only products visible and buyable in the channel and, unless the placement allows it, in stock; the anchors, cart lines (also given with a product context) and `exclude_product_ids` are left out; at most `max_per_category` / `max_per_brand` per category and brand unless too few remain. `context` may be JSON text in a GET query. A paused placement answers no items with `empty_reason: paused`. Responses are cached per placement version, A/B variant, anchors, channel, locale and minute (`cache.hit`). A placement with a running A/B experiment assigns the shopper a variant by `visitor_id` (or the signed-in customer, per the experiment) and answers with it in `ab_variant`; the same shopper always gets the same variant.';
+  'The products a placement (pdp_complete_the_look, pdp_fbt, pdp_similar, pdp_upgrade, add_to_cart_addons, cart_fbt, checkout_addons, oos_alternatives, or one of the store) shows for a product (`context.product_id`, optionally `variant_id`) or cart lines (`context.lines`), from the product relations of the allowed types. The strategy chain blends the sources by weight; pinned items come first, then manual order, then score, ties by product id, so the same input gives the same order. Only products visible and buyable in the channel and, unless the placement allows it, in stock; the anchors, cart lines (also given with a product context) and `exclude_product_ids` are left out; at most `max_per_category` / `max_per_brand` per category and brand unless too few remain. `context` may be JSON text in a GET query. A paused placement answers no items with `empty_reason: paused`. Responses are cached per placement version, A/B variant, anchors, channel, locale and minute (`cache.hit`). A placement with a running A/B experiment assigns the shopper a variant by `visitor_id` (or the signed-in customer, per the experiment) and answers with it in `ab_variant`; the same shopper always gets the same variant. `pdp_bundle_offer` answers `bundle_offers`: the live bundle offers of the product with a partner per group and the price the cart will get (items total, discount, total); other product placements add `bundle_offer` to an item that completes an offer with the product. Upsell items carry `comparison` (the first also as the top-level `comparison`), add-on items `attachment` (the cart line to attach to, from `context.lines[].line_id`). `cart_threshold_fillers` answers products priced to close the nearest spend or free-shipping threshold and `progress` (threshold, current, missing, reward). `account_reorder_parts` (customer context) needs a signed-in customer: spare parts of their past purchases.';
 
 export const recommendationsGet = registry.define({
   name: 'recommendations.get',
@@ -631,7 +808,15 @@ export const placementPreview = registry.define({
         source: z.enum(RECOMMENDATION_SOURCE_VALUES),
         weight: z.number(),
         candidates: z.number().int(),
-        skipped: z.enum(['fallback_not_needed', 'chain_filled', 'source_not_available']).nullable(),
+        skipped: z
+          .enum([
+            'fallback_not_needed',
+            'chain_filled',
+            'source_not_available',
+            'no_gap',
+            'no_customer',
+          ])
+          .nullable(),
       }),
     ),
   }),

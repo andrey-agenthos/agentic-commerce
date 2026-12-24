@@ -867,7 +867,7 @@ Personal account (`/account`, available from user menu in both dashboards; F01):
 
 Shell regions: **Header** (64 px): store switcher (logo + store name ▾), environment switcher (pill), channel filter, global search field (opens palette), job tracker icon (spinner badge with running count), notifications bell (unread count), help (docs, keyboard shortcuts, what's new, contact support), assistant toggle (✨), user menu. **Left nav** (240 px; collapsible). **Content** (max width 1440 px for forms; lists full width). **Right panel** (assistant / history / notifications drawers, 420 px, resizable 320–720).
 
-**The sidebar is short** (user decision 2026-12-24, after comparing it with Saleor's). It holds the pages staff open every day, 27 links for someone who may open everything (26 at the decision; Reviews joined when F14.13 built it):
+**The sidebar is short** (user decision 2026-12-24, after comparing it with Saleor's). It holds the pages staff open every day, 28 links for someone who may open everything (26 at the decision; Reviews joined when F14.13 built it, Merchandising when F11 built its overview):
 
 - **Daily links** come first in a section. **Setup links** (types, attributes: marked ⚙ below) end it, below a dashed divider, in smaller text with a gear icon (`setup` in `STORE_NAVIGATION`).
 - **Pages under a link** (marked ↳) are not in the sidebar. They open from the page header of every page in the group, always as tabs next to the title, after a vertical line. This also holds for pages under Settings (Shipping: Zones · Carriers · Packages · Coverage · Test shipping); those pages show the way back to Settings as breadcrumbs before the title. The header stays in place while the page scrolls (Products, Campaigns). The sidebar link stays active on them, and ⌘K finds them. A user who may open such a page but not its parent sees it in the parent's place.
@@ -887,7 +887,6 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 | Catalog (`catalog`) | Products | `/products` | F07 | `products:read` | — |
 | | ↳ Tags | `/tags` | F08 | `tags:read` | — |
 | | ↳ Bundles & relations | `/merchandising/relations` | F11 | `merchandising:read` | — |
-| | ↳ Relation rules | `/merchandising/rules` | F11 | `merchandising:read` | — |
 | | Categories | `/categories` | F08 | `categories:read` | — |
 | | Collections | `/collections` | F08 | `collections:read` | — |
 | | Brands | `/brands` | F08 | `brands:read` | — |
@@ -918,8 +917,9 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 | | Store credit — *planned* | `/store-credit` | F13 | `store_credit:read` | — |
 | | Loyalty | `/loyalty` | F20 | `loyalty:read` | — |
 | | ↳ Referrals — *planned* | `/loyalty/referrals` | F20 | `loyalty:read` | — |
-| | Merchandising & recommendations — *planned* | `/merchandising` (tabs: Relations, Rules, Placements, Bundles offers link → F13) | F11 | `merchandising:read` | — |
-| | ↳ Placements — *planned* (with the Merchandising page) | `/merchandising/placements` | F11 | `merchandising:read` | — |
+| | Merchandising (tabs: Overview · Relation rules · Placements) | `/merchandising` | F11 | `merchandising:read` | — |
+| | ↳ Relation rules | `/merchandising/rules` | F11 | `merchandising:read` | — |
+| | ↳ Placements | `/merchandising/placements` | F11 | `merchandising:read` | — |
 | | SEO (tabs: Redirects, SEO audit, SEO settings; moved from Content, R-27) | `/marketing/seo` (old `/redirects`, `/seo` redirect) | F21 | `seo:read` | — |
 | | Marketing analytics (link to F22 *Marketing* and *Traffic* report tabs) — *planned* | `/analytics/marketing` | F22 | `analytics:read` | — |
 | | *(app items `navigation.marketing`)* | | F04 | | |
@@ -1293,7 +1293,7 @@ Widget and full page (`/setup`): header "Set up your store" + progress ring (e.g
 ## 15. Acceptance criteria
 
 - AC-F25-01 Given a user with only `orders:read` and `customers:read`, when loading the store dashboard, then the nav shows Home, Orders (Orders only, no Draft orders/Returns unless permitted), Customers (Customers, Customer groups; Wishlists and GDPR requests once they are built), and no Products/Marketing/Content/Analytics/Configuration sections except Staff alerts.
-- AC-F25-01a Given a user with every permission, then the sidebar has 27 links and each opens a built page; Tags, Vouchers, Stock movements and Message templates are not among them but open from the header of their area and from ⌘K, with the area's link active.
+- AC-F25-01a Given a user with every permission, then the sidebar has 28 links and each opens a built page; Tags, Vouchers, Stock movements and Message templates are not among them but open from the header of their area and from ⌘K, with the area's link active.
 - AC-F25-02 Given a staging environment, then every page shows the non-dismissible amber banner, the tab title starts with `[STAGING]`, and the environment pill reads "Staging".
 - AC-F25-03 Given the user is on `/orders?filter=…` in production and switches to staging, then the route `/orders` with the same filter is opened in staging and the channel filter maps by channel slug.
 - AC-F25-04 Given a user restricted to channel PL, then the channel filter lists only PL and cannot be cleared to other channels, and the orders list request always includes channel PL.

@@ -2,7 +2,8 @@ import { defineMessage } from '@commerce/messages';
 
 // F13 §8.13 near-miss hint texts (F26 messages in the `storefront` namespace). A promotion's own
 // `near_miss_template` (translated) replaces the default of its kind. Placeholders: `missing_amount`
-// and `missing_quantity` (formatted), `reward` (the reward text below or the storefront label).
+// and `missing_quantity` (formatted), `reward` (the reward text below or the storefront label),
+// `missing_groups` (`bundle_incomplete`: the labels of the groups the offer still needs).
 
 export const DISCOUNT_HINT_MESSAGES = {
   subtotal_threshold: defineMessage({
@@ -25,6 +26,17 @@ export const DISCOUNT_HINT_MESSAGES = {
     placeholders: [
       { name: 'missing_quantity', type: 'string', example: '2' },
       { name: 'reward', type: 'string', example: '10 % off' },
+    ],
+  }),
+  bundle_incomplete: defineMessage({
+    key: 'storefront.discount_hint.bundle_incomplete',
+    source: 'Add {missing_quantity} more item(s) to complete the offer and get {reward}.',
+    description:
+      'Near-miss hint in the cart (F13 §8.13): a bundle or buy-x-get-y offer needs more items for its next application. {missing_quantity} is the number of items still missing, {reward} the reward. A promotion template may also use {missing_groups}, the labels of the groups still missing.',
+    ui_element: 'message',
+    placeholders: [
+      { name: 'missing_quantity', type: 'string', example: '1' },
+      { name: 'reward', type: 'string', example: '5 % off' },
     ],
   }),
   reward_fixed: defineMessage({

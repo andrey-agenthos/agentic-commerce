@@ -32,6 +32,8 @@ import {
   useToast,
 } from '../../../shared/ui';
 import { productRelationsQuery, productSearch } from '../api/queries';
+import { BundleOfferWizard } from '../components/bundle-offer-wizard';
+import { bundleOfferMessages } from '../lib/bundle-offer-messages';
 import { merchandisingMessages } from '../lib/messages';
 
 const m = merchandisingMessages.relations;
@@ -70,6 +72,7 @@ export function RelationsPage() {
   const canDelete = can(dashboard.permissions, 'merchandising:delete');
   const [product, setProduct] = useState<PickerOption | null>(null);
   const [adding, setAdding] = useState(false);
+  const [offering, setOffering] = useState(false);
   const search = productSearch(api, environmentId);
 
   return (
@@ -78,14 +81,23 @@ export function RelationsPage() {
         title={t(m.title)}
         actions={
           canWrite && product !== null ? (
-            <Button
-              variant="primary"
-              onClick={() => {
-                setAdding(true);
-              }}
-            >
-              {t(m.add)}
-            </Button>
+            <>
+              <Button
+                onClick={() => {
+                  setOffering(true);
+                }}
+              >
+                {t(bundleOfferMessages.open)}
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setAdding(true);
+                }}
+              >
+                {t(m.add)}
+              </Button>
+            </>
           ) : undefined
         }
       />
@@ -124,6 +136,17 @@ export function RelationsPage() {
           search={search}
           onClose={() => {
             setAdding(false);
+          }}
+        />
+      ) : null}
+      {offering && product !== null ? (
+        <BundleOfferWizard
+          environmentId={environmentId}
+          product={product}
+          channels={dashboard.channels}
+          canCreate={can(dashboard.permissions, 'discounts:write')}
+          onClose={() => {
+            setOffering(false);
           }}
         />
       ) : null}

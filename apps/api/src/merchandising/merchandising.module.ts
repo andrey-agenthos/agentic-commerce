@@ -12,6 +12,9 @@ import {
   bundleUpdateDefinition,
   copurchaseRun,
   copurchaseStats,
+  merchandisingBundleOfferPartners,
+  merchandisingBundleOfferPreview,
+  merchandisingCreateBundleOfferFromRelations,
   merchandisingJobCancel,
   merchandisingJobGet,
   merchandisingJobList,
@@ -65,6 +68,7 @@ import {
   type MerchandisingDependencies,
   type MerchandisingModuleOptions,
 } from './ports.js';
+import { bundleOfferHandlers } from './bundle-offer.handlers.js';
 import { bundleHandlers } from './bundle.handlers.js';
 import { miningHandlers } from './mining.handlers.js';
 import { COPURCHASE_JOB, copurchaseTick } from './mining.js';
@@ -138,6 +142,13 @@ export class MerchandisingModule
     this.handlers.implement(recommendationsGet, recommend.get);
     this.handlers.implement(recommendationsGetBatch, recommend.getBatch);
     this.handlers.implement(placementPreview, recommend.preview);
+    const offers = bundleOfferHandlers(this.handlers, this.deps);
+    this.handlers.implement(merchandisingBundleOfferPartners, offers.partners);
+    this.handlers.implement(merchandisingBundleOfferPreview, offers.preview);
+    this.handlers.implement(
+      merchandisingCreateBundleOfferFromRelations,
+      offers.createFromRelations,
+    );
     const placements = placementHandlers(this.deps);
     this.handlers.implement(placementList, placements.list);
     this.handlers.implement(placementGet, placements.get);
