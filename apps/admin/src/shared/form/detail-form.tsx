@@ -14,6 +14,8 @@ type DetailFormProps<V extends FieldValues, R extends VersionedResource> = {
   /** Without it the page is read-only: no inputs, no save bar (BR-F25-12). */
   writePermission: PermissionExpression;
   mode?: 'edit' | 'create';
+  /** The form's `id` when an `EntitySurface` holds it: its footer saves, so there is no save bar. */
+  formId?: string;
   /** The entity's name in the conflict title, e.g. "product". */
   entity: string;
   labelOf: (field: string) => MessageDescriptor;
@@ -47,6 +49,7 @@ export function DetailForm<V extends FieldValues, R extends VersionedResource>(
 function DetailFormBody<V extends FieldValues, R extends VersionedResource>({
   detail,
   mode = 'edit',
+  formId,
   entity,
   labelOf,
   actorOf,
@@ -67,6 +70,10 @@ function DetailFormBody<V extends FieldValues, R extends VersionedResource>({
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
+        // Over this form a dialog may be open with its own form: only the one in use saves.
+        const layer =
+          event.target instanceof Element ? event.target.closest('[role=dialog]') : null;
+        if (layer && !layer.contains(formRef.current)) return;
         formRef.current?.requestSubmit();
       }
     };
@@ -81,6 +88,7 @@ function DetailFormBody<V extends FieldValues, R extends VersionedResource>({
     <FormProvider {...form}>
       <form
         ref={formRef}
+        id={formId}
         noValidate
         className="flex flex-col gap-4"
         onSubmit={(event) => {
@@ -136,19 +144,21 @@ function DetailFormBody<V extends FieldValues, R extends VersionedResource>({
             : ''}
         </div>
         {children}
-        <EditOnly>
-          <SaveBar
-            dirty={dirty}
-            saving={saving}
-            errorCount={errorNames.length}
-            mode={mode}
-            onDiscard={detail.discard}
-            onJumpToError={() => {
-              const first = errorNames[0];
-              if (first) form.setFocus(first as never);
-            }}
-          />
-        </EditOnly>
+        {formId === undefined ? (
+          <EditOnly>
+            <SaveBar
+              dirty={dirty}
+              saving={saving}
+              errorCount={errorNames.length}
+              mode={mode}
+              onDiscard={detail.discard}
+              onJumpToError={() => {
+                const first = errorNames[0];
+                if (first) form.setFocus(first as never);
+              }}
+            />
+          </EditOnly>
+        ) : null}
       </form>
       <UnsavedChangesDialog guard={guard} />
       <ConflictDialog

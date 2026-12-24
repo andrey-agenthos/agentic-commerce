@@ -8,10 +8,9 @@ type Permissions = Parameters<typeof can>[0];
 export const canReadAttributes = (permissions: Permissions) =>
   can(permissions, 'attributes:read') && can(permissions, 'product_types:read');
 
-/** What the attribute editors need besides their value: who may add values, where to manage them. */
+/** What the attribute editors need besides their value: who may add and manage values. */
 export function attributeContext(
   client: ApiClientOptions & { environmentId: string },
-  base: string,
   timeZone: string,
   permissions: Permissions,
 ): EditorContext {
@@ -26,8 +25,8 @@ export function attributeContext(
           ? 'attributes:write'
           : 'products:write',
       ),
-    attributeHref: can(permissions, 'attributes:write')
-      ? (id) => `${base}/attributes/${id}`
+    manageValues: can(permissions, 'attributes:write')
+      ? { canDelete: can(permissions, 'attributes:delete') }
       : undefined,
   };
 }

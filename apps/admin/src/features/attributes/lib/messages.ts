@@ -119,6 +119,21 @@ export const attributesMessages = {
   },
 
   // Detail page (§12.3)
+  /** The dialogs over a page that uses an attribute (F25 §12.8.2). */
+  dialogs: {
+    valuesTitle: m('dialogs.values_title', 'Manage values: {name}'),
+    valuesScope: m(
+      'dialogs.values_scope',
+      'Changes are saved right away and apply everywhere this attribute is used.',
+    ),
+    editTitle: m('dialogs.edit_title', 'Edit attribute'),
+    editScope: m(
+      'dialogs.edit_scope',
+      '{count, plural, one {Used by # product type. Changes apply to all its products.} other {Used by # product types. Changes apply to all their products.}}',
+    ),
+    slugLocked: m('dialogs.slug_locked', 'Used by product types, so it can’t be changed here.'),
+    loadFailed: m('dialogs.load_failed', 'The attribute could not be loaded.'),
+  },
   detail: {
     back: m('detail.back', 'Attributes'),
     tabGeneral: m('detail.tab.general', 'General'),

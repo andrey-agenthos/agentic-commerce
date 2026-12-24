@@ -278,6 +278,236 @@ describe('attributes in the product editor', () => {
   });
 });
 
+describe('adding an attribute from the product editor', () => {
+  const NOTHING = { has_variants: false, product_attributes: [], variant_attributes: [] };
+  const EDIT_TYPE = [...ALL, 'product_types:write'];
+  const loaded = (request: Sent) =>
+    request.path === '/product/prd_1' && request.method === 'GET'
+      ? json(200, product({ attributes: [] }))
+      : undefined;
+  const posted = (sent: Sent[], end: string) =>
+    sent.filter((item) => item.method !== 'GET' && item.path.endsWith(end));
+
+  it('keeps the card for a type without attributes (AC-F06-67)', async () => {
+    render(`${BASE}/products/prd_1`, NOTHING, loaded, EDIT_TYPE);
+    await screen.findByText('This product type has no product attributes.');
+    const card = screen.getByRole('region', { name: 'Attributes' });
+    expect(within(card).getByRole('button', { name: 'Edit product type' })).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Add attribute' })).toBeTruthy();
+  });
+
+  it('shows only the message without product_types:write (AC-F06-67)', async () => {
+    render(`${BASE}/products/prd_1`, NOTHING, loaded);
+    expect(await screen.findByText('This product type has no product attributes.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit product type' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add attribute' })).toBeNull();
+  });
+
+  it('assigns to the type and keeps unsaved changes (AC-F06-68)', async () => {
+    const user = userEvent.setup();
+    const withDefault = { ...FIT, default_value: { plain_text: 'Regular' } } as Attribute;
+    let type: Record<string, unknown> = {
+      ...PRODUCT_TYPE,
+      ...NOTHING,
+      product_attributes: [assign(CARE, 1)],
+      product_count: 3,
+    };
+    const sent = render(
+      `${BASE}/products/prd_1`,
+      {},
+      (request) => {
+        if (request.path === '/attribute') return json(200, page([withDefault, CARE]));
+        if (request.method !== 'GET' && request.path.startsWith('/product-type/pty_1')) {
+          type = { ...type, product_attributes: [assign(CARE, 1), assign(FIT, 2)] };
+          return json(200, type);
+        }
+        if (request.path === '/product-type/pty_1') return json(200, type);
+        return loaded(request);
+      },
+      EDIT_TYPE,
+    );
+    await user.type(await screen.findByLabelText('Care'), 'Wash cold');
+    await user.click(screen.getByRole('button', { name: 'Add attribute' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add attribute' });
+    expect(
+      within(dialog).getByText('This adds the attribute to all products of type Apparel.'),
+    ).toBeTruthy();
+    // No attributes:write: only existing attributes can be picked.
+    expect(within(dialog).queryByRole('button', { name: 'Create attribute' })).toBeNull();
+    await user.click(await within(dialog).findByRole('checkbox', { name: /Fit/ }));
+    expect(within(dialog).queryByText(/Apply default values/)).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Assign' }));
+
+    expect(await screen.findByLabelText('Fit')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>('Care').value).toBe('Wash cold');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    // The product itself is not saved.
+    const writes = sent.filter(
+      (item) => item.method !== 'GET' && !item.path.startsWith('/ui-i18n'),
+    );
+    expect(writes).toEqual([
+      {
+        method: 'POST',
+        path: '/product-type/pty_1/assign-attributes',
+        body: { level: 'product', items: [{ attribute: 'atr_fit' }] },
+      },
+    ]);
+  });
+
+  it('creates an attribute and assigns it (AC-F06-69)', async () => {
+    const user = userEvent.setup();
+    let type: Record<string, unknown> = { ...PRODUCT_TYPE, ...NOTHING };
+    const sent = render(
+      `${BASE}/products/prd_1`,
+      {},
+      (request) => {
+        if (request.path === '/attribute' && request.method === 'POST') return json(201, ORIGIN);
+        if (request.method !== 'GET' && request.path.startsWith('/product-type/pty_1')) {
+          type = { ...type, product_attributes: [assign(ORIGIN, 1)] };
+          return json(200, type);
+        }
+        if (request.path === '/product-type/pty_1') return json(200, type);
+        return loaded(request);
+      },
+      [...EDIT_TYPE, 'attributes:write'],
+    );
+    await user.click(await screen.findByRole('button', { name: 'Add attribute' }));
+    await user.click(await screen.findByRole('button', { name: 'Create attribute' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Create attribute' });
+    await user.type(within(dialog).getByLabelText('Name'), 'Origin');
+    await user.click(within(dialog).getByRole('button', { name: 'Create and assign' }));
+    expect(await screen.findByLabelText('Origin')).toBeTruthy();
+    expect(posted(sent, '/attribute')[0]?.body).toMatchObject({ name: 'Origin' });
+    expect(sent.filter((item) => item.method !== 'GET').at(-1)?.body).toEqual({
+      level: 'product',
+      items: [{ attribute: 'atr_origin' }],
+    });
+  });
+});
+
+describe('managing what is missing without leaving the product (F25 §12.8.2)', () => {
+  const SWATCH = definition('atr_shade', 'Shade', { input_type: 'swatch' });
+  const swatch = (id: string, name: string, hex: string) => ({
+    ...attributeValue(id, name),
+    usage_count: 0,
+    swatch: { hex, asset: null },
+  });
+
+  function renderSwatch(permissions: string[]) {
+    let values = [swatch('val_red', 'Red', '#ff0000')];
+    return render(
+      `${BASE}/products/prd_1`,
+      {
+        has_variants: false,
+        product_attributes: [assign(CARE, 1), assign(SWATCH, 2)],
+        variant_attributes: [],
+      },
+      (request) => {
+        if (request.path === '/attribute') return json(200, page([CARE, SWATCH]));
+        if (request.path === '/attribute/atr_shade') return json(200, SWATCH);
+        if (request.path === '/attribute-value' && request.method === 'POST') {
+          values = [...values, swatch('val_teal', 'Teal', '#008080')];
+          return json(201, values[1]);
+        }
+        if (request.path === '/attribute-value') return json(200, page(values));
+        return request.path === '/product/prd_1'
+          ? json(200, product({ attributes: [] }))
+          : undefined;
+      },
+      permissions,
+    );
+  }
+
+  it('adds a value in a dialog and offers it right after (AC-F06-70)', async () => {
+    const user = userEvent.setup();
+    const sent = renderSwatch([...ALL, 'attributes:write']);
+    const before = window.location.pathname;
+    await user.type(await screen.findByLabelText('Care'), 'Wash cold');
+    const opener = screen.getByRole('button', { name: 'Manage values: Shade' });
+    await user.click(opener);
+    const dialog = await screen.findByRole('dialog', { name: 'Manage values: Shade' });
+
+    // Escape in the new row closes the row, not the dialog.
+    await user.click(within(dialog).getByRole('button', { name: 'Add value' }));
+    await user.type(within(dialog).getByRole('textbox', { name: 'New value name' }), 'x{Escape}');
+    expect(within(dialog).queryByRole('textbox', { name: 'New value name' })).toBeNull();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Add value' }));
+    const name = within(dialog).getByRole('textbox', { name: 'New value name' });
+    await user.clear(name);
+    await user.type(name, 'Teal{Enter}');
+    expect(await within(dialog).findByRole('button', { name: /^Edit .*Teal/ })).toBeTruthy();
+    // ⌘S in the dialog leaves the product under it alone.
+    await user.keyboard('{Meta>}s{/Meta}');
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(opener);
+    });
+    await user.click(await screen.findByRole('radio', { name: 'Teal' }));
+    expect(screen.getByRole('radio', { name: 'Teal' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByLabelText<HTMLInputElement>('Care').value).toBe('Wash cold');
+    expect(window.location.pathname).toBe(before);
+    expect(sent.some((item) => item.path === '/product/prd_1' && item.method !== 'GET')).toBe(
+      false,
+    );
+  });
+
+  it('hides "Manage values" without attributes:write', async () => {
+    renderSwatch(ALL);
+    expect(await screen.findByRole('radio', { name: 'Red' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Manage values: Shade' })).toBeNull();
+  });
+
+  it('edits the product type in a dialog and keeps unsaved changes (AC-F06-71)', async () => {
+    const user = userEvent.setup();
+    let type: Record<string, unknown> = {
+      ...PRODUCT_TYPE,
+      has_variants: false,
+      product_attributes: [],
+      variant_attributes: [],
+    };
+    const sent = render(
+      `${BASE}/products/prd_1`,
+      {},
+      (request) => {
+        if (request.path === '/attribute') return json(200, page([FIT, CARE]));
+        if (request.path === '/product-type/pty_1/assign-attributes') {
+          type = { ...type, product_attributes: [assign(FIT, 1)] };
+          return json(200, type);
+        }
+        if (request.path === '/product-type/pty_1') return json(200, type);
+        return request.path === '/product/prd_1'
+          ? json(200, product({ attributes: [] }))
+          : undefined;
+      },
+      [...ALL, 'product_types:write'],
+    );
+    const name = await screen.findByLabelText<HTMLInputElement>('Name');
+    await user.type(name, ' new');
+    const typed = name.value;
+    await user.click(await screen.findByRole('button', { name: 'Edit product type' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit product type: Apparel' });
+    expect(within(dialog).queryByRole('button', { name: 'Create attribute' })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: /^Assign/ }));
+    const assignDialog = await screen.findByRole('dialog', { name: 'Assign attributes' });
+    await user.click(await within(assignDialog).findByRole('checkbox', { name: /Fit/ }));
+    await user.click(within(assignDialog).getByRole('button', { name: 'Assign' }));
+
+    expect(await within(dialog).findByTestId('assignment-fit')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(await screen.findByLabelText('Fit')).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe(typed);
+    expect(sent.some((item) => item.path === '/product/prd_1' && item.method !== 'GET')).toBe(
+      false,
+    );
+  });
+});
+
 describe('attributes on the variant page', () => {
   it('puts the options first and saves a changed option', async () => {
     const user = userEvent.setup();

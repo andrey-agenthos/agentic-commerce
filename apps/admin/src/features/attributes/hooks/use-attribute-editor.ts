@@ -1,5 +1,5 @@
 import { callOperation, type ApiClientOptions } from '@commerce/api-client';
-import { attributeGet, attributeUpdate, type Attribute } from '@commerce/contracts';
+import { attributeGet, attributeList, attributeUpdate, type Attribute } from '@commerce/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { checkEntries, useDetailForm } from '../../../shared/form';
 import { useT } from '../../../shared/i18n';
@@ -7,20 +7,27 @@ import { attributeQuery } from '../api/queries';
 import { SLUG, toValues, updatePayload, type AttributeValues } from '../lib/attribute-form';
 import { attributesMessages as m } from '../lib/messages';
 
-/** The General tab of an attribute: one form saved with `expected_version` (F06 §12.3). */
+/** The form of an attribute, saved with `expected_version` (F06 §12.3): its page and its dialog. */
 export function useAttributeEditor({
   client,
   environmentId,
   attribute,
+  onSaved,
 }: {
   client: ApiClientOptions;
   environmentId: string;
   attribute: Attribute;
+  onSaved?: () => void;
 }) {
   const t = useT();
   const queryClient = useQueryClient();
   const slugEditable = attribute.assigned_type_count === 0;
-  return useDetailForm<AttributeValues, Attribute>({
+  const fetchLatest = () => callOperation(client, attributeGet, { id: attribute.id });
+  const keep = (latest: Attribute) => {
+    queryClient.setQueryData(attributeQuery(client, environmentId, latest.id).queryKey, latest);
+    void queryClient.invalidateQueries({ queryKey: [attributeList.name] });
+  };
+  const detail = useDetailForm<AttributeValues, Attribute>({
     resource: attribute,
     toValues,
     schema: attributeUpdate.input,
@@ -53,11 +60,11 @@ export function useAttributeEditor({
       }
       return issues;
     },
-    fetchLatest: () => callOperation(client, attributeGet, { id: attribute.id }),
+    fetchLatest,
     rowKeys: { metadata: 'key', private_metadata: 'key' },
     onSaved: (saved) => {
-      queryClient.setQueryData(attributeQuery(client, environmentId, saved.id).queryKey, saved);
-      void queryClient.invalidateQueries({ queryKey: ['attribute.list'] });
+      keep(saved);
+      onSaved?.();
     },
     save: ({ values, expectedVersion }) =>
       callOperation(client, attributeUpdate, {
@@ -66,4 +73,13 @@ export function useAttributeEditor({
         expected_version: expectedVersion,
       }),
   });
+  return {
+    ...detail,
+    /** After a value change: its new version is the base of the next save, typed input stays. */
+    reload: async () => {
+      const latest = await fetchLatest();
+      keep(latest);
+      detail.adopt(latest);
+    },
+  };
 }

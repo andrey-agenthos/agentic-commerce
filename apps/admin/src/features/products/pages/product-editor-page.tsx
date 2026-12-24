@@ -1,8 +1,10 @@
 import type { Product } from '@commerce/contracts';
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
+import { Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
+import { AddAttributeDialog, EditTypeAttributesDialog } from '../../product-types';
 import { DetailForm, DetailLayout, HistoryPanel } from '../../../shared/form';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
 import { productQuery } from '../api/queries';
@@ -23,6 +25,7 @@ import { attributeContext, canReadAttributes } from '../lib/attribute-context';
 import { useStoreContext } from '../hooks/use-channels';
 import { editorMessages as m } from '../lib/editor-messages';
 import { productMessages } from '../lib/messages';
+import { Button } from '../../../shared/ui';
 
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
 
@@ -68,6 +71,7 @@ export function ProductEditor({ product: initial, mode }: EditorProps) {
   });
   const product = mode === 'edit' ? live.data : initial;
   const [history, setHistory] = useState(false);
+  const [typeDialog, setTypeDialog] = useState<'add' | 'edit' | null>(null);
 
   const attributes = useTypeAttributes({
     client: api,
@@ -77,8 +81,10 @@ export function ProductEditor({ product: initial, mode }: EditorProps) {
   });
   const fields = {
     groups: attributes.groups,
-    context: attributeContext(client, base, store.timeZone, permissions),
+    context: attributeContext(client, store.timeZone, permissions),
   };
+  const canEditType = can(permissions, 'product_types:write');
+  const canAddAttribute = canEditType && can(permissions, 'products:write');
   const editor = useProductEditor({
     client,
     environmentId,
@@ -97,6 +103,10 @@ export function ProductEditor({ product: initial, mode }: EditorProps) {
     queryClient.setQueryData(key, next);
     editor.adopt(next);
     void queryClient.invalidateQueries({ queryKey: ['product.list'] });
+  };
+  const typeChanged = () => {
+    // The number of missing required attributes; the form keeps what the user typed.
+    if (mode === 'edit') void queryClient.invalidateQueries({ queryKey: key });
   };
   const open = (href: string) => {
     void router.navigate({ href });
@@ -171,7 +181,38 @@ export function ProductEditor({ product: initial, mode }: EditorProps) {
             <GeneralCard />
             <MediaCard client={client} product={product} onChanged={changed} />
             {attributes.status === 'ready' ? (
-              <AttributeFields name="attributes" assignments={attributes.product} {...fields} />
+              <AttributeFields
+                name="attributes"
+                assignments={attributes.product}
+                empty={{
+                  action: canEditType ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-fg px-1.5 underline"
+                      onClick={() => {
+                        setTypeDialog('edit');
+                      }}
+                    >
+                      {t(m.attributes.editType)}
+                    </Button>
+                  ) : null,
+                }}
+                action={
+                  canAddAttribute ? (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setTypeDialog('add');
+                      }}
+                    >
+                      <Plus aria-hidden="true" className="size-3.5" />
+                      {t(m.attributes.add)}
+                    </Button>
+                  ) : null
+                }
+                {...fields}
+              />
             ) : (
               <AttributesFallback
                 status={attributes.status}
@@ -229,6 +270,33 @@ export function ProductEditor({ product: initial, mode }: EditorProps) {
           </>
         }
       />
+      {typeDialog === 'add' && attributes.type ? (
+        <AddAttributeDialog
+          type={attributes.type}
+          client={client}
+          groups={attributes.groups}
+          context={fields.context}
+          canCreate={can(permissions, 'attributes:write')}
+          onClose={() => {
+            setTypeDialog(null);
+          }}
+          onAdded={typeChanged}
+        />
+      ) : null}
+      {typeDialog === 'edit' && attributes.type ? (
+        <EditTypeAttributesDialog
+          type={attributes.type}
+          client={client}
+          groups={attributes.groups}
+          timeZone={store.timeZone}
+          permissions={permissions}
+          canCreateAttribute={can(permissions, 'attributes:write')}
+          onClose={() => {
+            setTypeDialog(null);
+          }}
+          onChanged={typeChanged}
+        />
+      ) : null}
       {mode === 'edit' ? (
         <HistoryPanel
           open={history}

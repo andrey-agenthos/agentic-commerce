@@ -2096,7 +2096,7 @@ Used by: F07 product editor (product-level attributes), F07 variant editor and v
 - **Read-only mode:** if the user lacks `products:write`, editors render as formatted values (same as storefront display).
 - **Stale/invalid values:** values that fail current validation (BR-F06-08) show an amber icon "This value doesn't meet the attribute's current rules: {reason}." Archived values show a grey "Archived" chip. Invalid references show "Not allowed by attribute settings".
 - **Keyboard:** Tab order follows layout. Dropdown/multiselect open with Enter/Space/↓. Typing filters options. Ctrl/Cmd+Enter in rich text saves the form.
-- **Empty attribute list:** "This product type has no product attributes. **Edit product type**" (link, if `product_types:write`).
+- **Empty attribute list:** the "Attributes" card stays, with "This product type has no product attributes. **Edit product type**" (if `product_types:write`; opens the type's product-level assignments, the §12.6 table, in a dialog over the page, F25 §12.8.2, so unsaved changes stay; variant attributes, options and default backfill stay on the product type page).
 
 **In the product editor (F06.15).** The renderer is part of the product form, not a separate save: attribute changes count toward the save bar, only changed attributes are sent (`{attribute, <input_type>: null}` clears), and `expected_version` covers them.
 
@@ -2104,6 +2104,7 @@ Used by: F07 product editor (product-level attributes), F07 variant editor and v
 - *Create, type without variants:* the same cards, empty. Empty attributes are not sent, so the server applies their defaults (BR-F06-37).
 - *Create, type with variants:* a **First variant** card is added with the option pickers (selection attributes, all required), the other variant attributes, SKU and prices, because `product.create` needs one variant when the type has options (BR-F07-03). More variants are added or generated after the first save.
 - *Variant page:* the "Variant options" card first, then the other variant attributes.
+- *Add attribute:* a button in the header of the first product-level attribute card, in edit and create mode, for users with `product_types:write`, `products:write` and the two read permissions below. It opens the §12.7 assign dialog at product level, titled "Add attribute", which says "This adds the attribute to all products of type {type}." and offers **Create attribute** (name and input type, §12.6) with `attributes:write`. An attribute is never added to a single product (BR-F07-06). The assignment saves at once, apart from the product form: unsaved changes stay, and the new field appears empty. "Apply default values to existing products" is not offered here, because it would change the open product behind its form; it stays on the product type page, as do variant attributes and options.
 - *Permissions:* without `products:write` values are read-only. Without `attributes:read` or `product_types:read` the cards are replaced by the count of missing required attributes.
 
 #### 12.4.2 Editors per input type (edit mode)
@@ -2112,7 +2113,7 @@ Used by: F07 product editor (product-level attributes), F07 variant editor and v
 |---|---|---|---|
 | **dropdown** | Searchable single-select combobox | Options: non-archived values in attribute value order, label = name, optional external reference in grey. Remote search after 300 ms for > 100 values (`attribute_value.list search`), 50 results per page with infinite scroll. Footer option **+ Create "{typed text}"** when inline creation is allowed and the user has the required permission (creates on save, shown with a "New" chip). Clear (×) button when not a selection attribute or in drafts. Archived current value shown with an "Archived" chip and can't be re-picked once changed. | "Select a value." (required, at publish) · "You can't create values for this attribute." |
 | **multiselect** | Multi-select combobox with chips | Chips in selection order, draggable to reorder (sets `sort_order`). Same search and create behavior. Counter "3 / 10" when `max_values` < 100. Backspace removes the last chip. Paste of comma-separated text matches existing values by name (case-insensitive) and offers creating the rest. | "Select at most {max} values." · "Select at least {min} values." (publish) |
-| **swatch** | Swatch grid picker | Grid of 28 px chips (hex fill or image thumbnail) with name tooltip, search box above when > 24 values, selected chip ringed. Compact mode (datagrid): chip + name in a dropdown. No inline creation (link "Manage values" opens the attribute in a new tab when the user has `attributes:write`). | "Select a color." |
+| **swatch** | Swatch grid picker | Grid of 28 px chips (hex fill or image thumbnail) with name tooltip, search box above when > 24 values, selected chip ringed. Compact mode (datagrid): chip + name in a dropdown. No one-click creation from typed text, because a swatch needs a color or image: **Manage values** (with `attributes:write`) opens the attribute's values in a dialog over the page, and new values can be chosen right after (F25 §12.8.2). | "Select a color." |
 | **boolean** | Tri-state segmented control **Yes / No / Not set** | "Not set" = unset (hidden when `false_means_unset`, then it's a single checkbox "Yes"). Labels use the value names (e.g. "Organic / Not organic"). | – |
 | **plain_text** | Single-line input, or textarea (auto-grow 2–10 rows) if multiline | Character counter "120 / 255" appears at 80 % of max. Regex validated on blur with `regex_message` or "Value doesn't match the required format." Transform applied live (upper/lower) with caret preserved. Trimming on blur. Translate icon (globe) opens the translation side panel for this value (only if translatable, §5.13.5). | "Must be at least {min} characters." · "Must be at most {max} characters." |
 | **rich_text** | Block editor (EditorJS-compatible) with toolbar limited to `allowed_blocks` / `allowed_inline` | Min height 120 px, expands. "Expand" button opens full-screen editor. Paste from Word/HTML is sanitized (allowed marks only). Image blocks open the F09 picker. Counter of plaintext characters. AI action "Improve / Shorten / Translate draft" (F07 AI, if entitled). | "Text is too long ({n} / {max} characters)." |
@@ -2201,7 +2202,7 @@ Header: name, kind badge, product count link "312 products", overflow (*Duplicat
 | Column | Content / editor |
 |---|---|
 | ⠿ | drag handle |
-| Attribute | name + input type icon + slug; link opens attribute in new tab |
+| Attribute | name + input type icon + slug; click opens the attribute's edit form in a dialog over the page (F25 §12.8.2) |
 | Group | select (inherit = attribute's group, shown as "Fabric & Care (default)"); change saves immediately |
 | Required | tri-state select: Inherit (Yes/No) / Required / Optional → `value_required_override` |
 | Values | short summary (e.g. "24 values", "Numeric · cm") |
@@ -2451,6 +2452,12 @@ Select target type (only allowed conversions per §8.10 shown, others disabled w
 - **AC-F06-64** Given a product in the editor, when the user changes one attribute and clears another and saves, then `product.update` carries exactly those two entries, the cleared one as `null`.
 - **AC-F06-65** Given a new product of a type with options, when the user saves without choosing an option, then the option shows an error and nothing is sent; with the options chosen, `product.create` carries one variant with them.
 - **AC-F06-66** Given a server error on an attribute entry, then the message appears at that attribute's row.
+- **AC-F06-67** Given a product whose type has no product attributes, when the editor opens, then the "Attributes" card shows the empty message, with **Edit product type** and **Add attribute** only for a user with `product_types:write`.
+- **AC-F06-68** Given a product with unsaved changes, when the user adds an attribute from the card, then `product_type.assign_attributes` is sent at product level, the new field appears, and the unsaved changes are kept.
+- **AC-F06-69** Given the "Add attribute" dialog, when the user creates an attribute there, then it is created, assigned to the product type and shown as a field.
+- **AC-F06-70** Given a product with unsaved changes and a swatch attribute, when the user adds a value under **Manage values**, then it happens in a dialog, the new value can be chosen right after, and the unsaved changes are kept.
+- **AC-F06-71** Given a product with unsaved changes, when the user opens **Edit product type** and assigns an attribute, then it happens in a dialog, the new field appears, and nothing is sent for the product.
+- **AC-F06-72** Given the product type page with unsaved changes, when the user clicks an attribute's name, then the attribute's form opens in a dialog; saving it sends `attribute.update` only, closes the dialog and keeps the type's unsaved changes.
 
 ---
 
@@ -2478,7 +2485,7 @@ Select target type (only allowed conversions per §8.10 shown, others disabled w
 | **F06.12** Dashboard: product types | Product type list, editor (General, Product attributes, Variant attributes, assign modal with defaults, option toggles, level move, preview card), templates | F06.5, F06.7, F06.11 | – |
 | **F06.13** MCP & AI tools | Destructive two-step confirm with impact tokens; `product_type_suggest_schema`, `attribute_values_normalize`, `catalog_fill_attributes`; dashboard AI buttons | F06.7, F04 MCP, F03 entitlement `ai_content` | 56, 57 |
 | **F06.14** Storefront preview & product-type filter *(v1.1)* | §12.6 Preview card *Admin \| Storefront* toggle (Product details / Shopper picks / Variant facts zones, "Not shown to shoppers" list, live on reorder/visibility change); §12.1 attribute list *Product type* filter with counts and `Customer attributes` chip; `attribute.list` filter `product_type_ids[]` | F06.12 | Preview zones match storefront API attribute placement for a fixture type |
-| **F06.15** Attribute editing | `attributes[]` on admin product and variant outputs (§9.1), `attribute.usage`, one-page create and edit (§12.2, §12.3), the renderer in the product and variant editors (§12.4.1) | F06.10, F06.11, F07.13 | 58–66 |
+| **F06.15** Attribute editing | `attributes[]` on admin product and variant outputs (§9.1), `attribute.usage`, one-page create and edit (§12.2, §12.3), the renderer in the product and variant editors, "Add attribute" and the dialogs over an open form (§12.4.1) | F06.10, F06.11, F07.13 | 58–72 |
 
 Parallelization: F06.1 → (F06.2, F06.4, F06.5 in parallel) → F06.3 & F06.6 → (F06.7, F06.9, F06.11 in parallel) → (F06.8, F06.10, F06.12, F06.13).
 

@@ -207,6 +207,8 @@ export const editorMessages = {
       'attributes.unavailable',
       'The attributes of this product type could not be loaded, or you don’t have permission to view them.',
     ),
+    add: m('attributes.add', 'Add attribute'),
+    editType: m('attributes.edit_type', 'Edit product type'),
     variantTitle: m('attributes.variant_title', 'Variant attributes'),
     chooseOption: m('attributes.choose_option', 'Choose a value for {name}.'),
     missing: m(

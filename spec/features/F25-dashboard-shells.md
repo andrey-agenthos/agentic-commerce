@@ -359,6 +359,7 @@ erDiagram
 - BR-F25-53 Money is always displayed with its currency (formatted by UI locale), never converted silently; converted amounts (reporting currency) are labeled "≈".
 - BR-F25-54 IDs: every detail page shows the prefixed public ID with a copy button; `external_reference` shown when present.
 - BR-F25-55 Create and edit share one form on one surface, and creating never opens a different form: the create and edit surface is a centred dialog (or a page for large editors), and a row click opens a read-only sheet with an Edit button (§12.8.1). Create from a list returns to the list with a bottom-right toast (10 s) linking to the new entity. Sheet and dialog entities have no `/new` or `/{id}` route.
+- BR-F25-56 The user never leaves the page to finish a task: anything missing while creating or editing an entity is created or managed in a dialog over the current page, and the result appears in that page at once with all unsaved input kept. No navigation, no new tab (§12.8.2).
 
 ---
 
@@ -1065,7 +1066,21 @@ URL state of the list route: `?item={id}` opens the sheet, `?item=new` the creat
 
 **After create**: the dialog closes, the list refetches and a toast appears **bottom-right for 10 s** (pauses while hovered or focused): "{Entity} '{name}' created" with a link **View {name}** that opens the entity's sheet. When the form was opened from an entity picker ("Create brand '{q}'", §12.11), it is prefilled with the typed name, the new entity is selected in the picker on success, and nothing navigates.
 
-**Entry points** into create: the list's primary action, the empty-state CTA, entity pickers, ⌘K "New {entity}" and setup-guide CTAs. All of them open the same surface through `?item=new`.
+**Entry points** into create: the list's primary action, the empty-state CTA, entity pickers, ⌘K "New {entity}" and setup-guide CTAs. All of them open the same surface through `?item=new`, except entity pickers and other fields inside a form, which open it over the current page without changing the route (§12.8.2).
+
+### 12.8.2 Never leave the page: missing things are added in place
+
+Applies to every create and edit surface in both dashboards, page or dialog (BR-F25-56). Example: while creating a product the user needs one more attribute, or one more value of an attribute. Both are added from the product page, in a dialog.
+
+1. **Every field that references another entity can add a missing one.** A picker offers "Create {entity} '{q}'"; a section made of such entities (attributes, options, channels…) has an **Add** button. An empty picker or section shows the same action, never just "none found" or a link to another page.
+2. **"Manage…" is a dialog too.** Managing existing items from a form (Manage values: add, rename, reorder, archive) opens the management UI in a dialog over the page. It never opens the entity's page, in the same tab or a new one.
+3. **The result is there at once.** On save the dialog closes, the new item appears in the field and is selected, and changed items show their new names. No reload and no second search. Where selecting is not meaningful (Manage values), the options are refreshed and the current selection stays.
+4. **Nothing is lost.** Unsaved input, scroll position and open sections of the page stay. The dialog saves on its own, apart from the form underneath; cancelling it changes nothing. Focus returns to the field it was opened from.
+5. **The dialog is the entity's own form** (§12.8.1), prefilled with what the page already knows (typed name, product type, channel). An entity whose editor is a page (product type) opens the part that is needed as a dialog, at the large width if necessary. A dialog may open from a dialog; the one below stays as it was.
+6. **Side effects are stated.** If the addition reaches further than the current entity, the dialog says so ("This adds the attribute to all products of type {type}.").
+7. **Permissions:** without the permission to create or manage the entity the action is hidden; if the missing item blocks the task, the field says which permission is needed.
+
+Not affected: links that only show something (view on storefront, a file or label, external documentation) and a user's own ⌘/Ctrl-click.
 
 
 ### 12.9 Conflict dialog
@@ -1284,6 +1299,8 @@ Widget and full page (`/setup`): header "Set up your store" + progress ring (e.g
 - AC-F25-05 Given a dirty product form, when the user clicks a nav item, then the unsaved-changes modal appears and navigation happens only after "Discard changes".
 - AC-F25-05a Given the brands list, when the user clicks "New brand", then a centred dialog with the full brand form (the same form as editing) opens at `/catalog/brands?item=new` with no `/new` route; on Create it closes and a bottom-right toast lasting 10 s links to the brand, whose sheet opens on click (BR-F25-55).
 - AC-F25-05b Given the brands list, when the user clicks a row, then a read-only side sheet with an Edit button opens, and Edit opens the edit dialog with Delete at the bottom left in red; ⌘-click opens `/catalog/brands?item={id}` in a new tab, which shows the same sheet over the list.
+- AC-F25-05c Given a product form with unsaved changes, when the user creates a missing entity from one of its fields, then a dialog opens over the page, the route does not change and no tab opens; on save the dialog closes, the new entity is selected in the field and the unsaved changes are kept (BR-F25-56).
+- AC-F25-05d Given the same form, when the user opens "Manage values" on an attribute and adds a value, then it happens in a dialog and the value can be chosen in the field right after, without a reload.
 - AC-F25-06 Given user A and B load product P (version 5); A saves name; B saves description, then B's save auto-merges (no dialog) and the product has both changes (version 7).
 - AC-F25-07 Given A and B both change the name, then B sees the conflict dialog with both names and can choose one.
 - AC-F25-08 Given a saved view with `filter.status = ["unfulfilled"]` shared with role "Order manager", then members with that role see it in the Views menu and others do not.

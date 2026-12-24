@@ -377,6 +377,7 @@ export function ValuesCard({
                 <td className="p-2" colSpan={2}>
                   <Input
                     ref={focusOnMount}
+                    data-keeps-escape
                     aria-label={t(m.values.newName)}
                     value={newName}
                     onChange={(event) => {
@@ -467,6 +468,7 @@ export function ValuesCard({
                       <span className="flex items-center gap-1">
                         <Input
                           ref={focusOnMount}
+                          data-keeps-escape
                           aria-label={t(m.values.edit, { name: row.name })}
                           value={draft.name}
                           onChange={(event) => {

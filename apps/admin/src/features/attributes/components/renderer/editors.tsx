@@ -36,6 +36,7 @@ import { choiceOptionsQuery } from '../../api/queries';
 import { rendererMessages as m } from '../../lib/renderer/messages';
 import { plaintextLength } from '../../lib/renderer/rich-text-blocks';
 import { convertUnit, convertibleUnits } from '../../lib/renderer/units';
+import { ManageValuesDialog } from '../manage-values-dialog';
 import type { AttributeDraft, ChoiceRef, FileRef, RefTarget } from '../../lib/renderer/value';
 
 /** What every editor needs besides its own value. */
@@ -45,8 +46,8 @@ export type EditorContext = {
   timeZone: string;
   /** May the user create a value of this attribute inline (F06 §8.1.1, AC-F06-55)? */
   canCreateValues: (attribute: Attribute) => boolean;
-  /** Link to the attribute page ("Manage values"), when the user has `attributes:write`. */
-  attributeHref?: ((id: string) => string) | undefined;
+  /** "Manage values" in a dialog, for a user with `attributes:write`. */
+  manageValues?: { canDelete: boolean } | undefined;
 };
 
 export type EditorProps<D extends AttributeDraft = AttributeDraft> = {
@@ -237,7 +238,10 @@ function SwatchGrid(props: EditorProps<Extract<AttributeDraft, { kind: 'choice' 
   const { values } = useChoiceOptions(context, attribute, search);
   const lower = search.trim().toLowerCase();
   const shown = values.filter((value) => lower === '' || value.name.toLowerCase().includes(lower));
+  const [managing, setManaging] = useState(false);
   const selected = draft.values[0]?.id ?? null;
+  // "Manage values" may have renamed the chosen value since it was picked.
+  const selectedName = values.find((value) => value.id === selected)?.name ?? draft.values[0]?.name;
   return (
     <div className="flex flex-col gap-2">
       {attribute.value_count > 24 ? (
@@ -273,21 +277,34 @@ function SwatchGrid(props: EditorProps<Extract<AttributeDraft, { kind: 'choice' 
       </div>
       {draft.values[0] ? (
         <p className="text-muted-fg flex items-center gap-2 text-xs">
-          {draft.values[0].name}
+          {selectedName}
           {draft.values[0].archived ? (
             <StatusBadge tone="neutral">{t(m.archivedChip)}</StatusBadge>
           ) : null}
         </p>
       ) : null}
-      {context.attributeHref ? (
-        <a
-          className="text-xs underline"
-          href={context.attributeHref(attribute.id)}
-          target="_blank"
-          rel="noreferrer"
+      {context.manageValues ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="self-start px-1.5 text-xs underline"
+          aria-label={t(m.manageValuesOf, { name: attribute.name })}
+          onClick={() => {
+            setManaging(true);
+          }}
         >
           {t(m.manageValues)}
-        </a>
+        </Button>
+      ) : null}
+      {managing && context.manageValues ? (
+        <ManageValuesDialog
+          client={context.client}
+          attribute={attribute}
+          canDelete={context.manageValues.canDelete}
+          onClose={() => {
+            setManaging(false);
+          }}
+        />
       ) : null}
     </div>
   );

@@ -7,7 +7,7 @@ import {
   type Attribute,
   type ProductType,
 } from '@commerce/contracts';
-import { ArrowDown, ArrowUp, Ellipsis, ExternalLink } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ellipsis } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { INPUT_TYPE_ICONS, attributesMessages } from '../../attributes';
 import { Card } from '../../../shared/form';
@@ -41,10 +41,12 @@ export type AssignmentHandlers = {
   onToggleOption: (entry: VariantAssignment, next: boolean) => void;
   /** The level's attribute ids in the new order (`product_type.reorder_attributes`). */
   onReorder: (level: Level, ids: string[]) => void;
-  onMove: (entry: Assignment, to: Level) => void;
+  onMove: ((entry: Assignment, to: Level) => void) | undefined;
   onRemove: (entry: Assignment) => void;
   onAssign: (level: Level) => void;
-  onCreate: (level: Level) => void;
+  onCreate: ((level: Level) => void) | undefined;
+  /** The attribute's own form, in a dialog over this page (F25 §12.8.2). */
+  onOpenAttribute: (entry: Assignment) => void;
 };
 
 type CardProps = AssignmentHandlers & {
@@ -55,7 +57,6 @@ type CardProps = AssignmentHandlers & {
   groups: readonly { id: string; name: string }[];
   canWrite: boolean;
   busy: boolean;
-  attributeHref: (id: string) => string;
 };
 
 function ValuesSummary({ definition }: { definition: Attribute | undefined }) {
@@ -189,18 +190,17 @@ function Row({
         <div className="flex items-center gap-2">
           <Icon aria-hidden="true" className="text-muted-fg size-4 shrink-0" />
           <div className="flex min-w-0 flex-col">
-            <span className="flex items-center gap-1 text-sm font-medium">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="-ml-2.5 h-6 self-start"
+              aria-label={t(m.assignments.open, { name })}
+              onClick={() => {
+                props.onOpenAttribute(entry);
+              }}
+            >
               {name}
-              <a
-                href={props.attributeHref(entry.attribute.id)}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={t(m.assignments.open, { name })}
-                className="text-muted-fg hover:text-fg"
-              >
-                <ExternalLink aria-hidden="true" className="size-3" />
-              </a>
-            </span>
+            </Button>
             <span className="text-muted-fg font-mono text-xs">{entry.attribute.slug}</span>
           </div>
         </div>,
@@ -331,15 +331,17 @@ function Row({
               }
             >
               <div className="flex flex-col gap-1">
-                <Button
-                  variant="ghost"
-                  disabled={busy || option}
-                  onClick={() => {
-                    props.onMove(entry, level === 'product' ? 'variant' : 'product');
-                  }}
-                >
-                  {t(level === 'product' ? m.assignments.toVariant : m.assignments.toProduct)}
-                </Button>
+                {props.onMove ? (
+                  <Button
+                    variant="ghost"
+                    disabled={busy || option}
+                    onClick={() => {
+                      props.onMove?.(entry, level === 'product' ? 'variant' : 'product');
+                    }}
+                  >
+                    {t(level === 'product' ? m.assignments.toVariant : m.assignments.toProduct)}
+                  </Button>
+                ) : null}
                 <Button
                   variant="ghost"
                   disabled={busy}
@@ -390,14 +392,16 @@ export function AssignmentsCard(props: CardProps) {
       ) : null}
       {canWrite ? (
         <>
-          <Button
-            disabled={busy}
-            onClick={() => {
-              props.onCreate(level);
-            }}
-          >
-            {t(m.assignments.createAttribute)}
-          </Button>
+          {props.onCreate ? (
+            <Button
+              disabled={busy}
+              onClick={() => {
+                props.onCreate?.(level);
+              }}
+            >
+              {t(m.assignments.createAttribute)}
+            </Button>
+          ) : null}
           <Button
             variant="primary"
             disabled={busy || rows.length >= max}

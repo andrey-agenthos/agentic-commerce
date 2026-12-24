@@ -1,39 +1,19 @@
 import { callOperation } from '@commerce/api-client';
-import {
-  productTypeGet,
-  productTypeReorderAttributes,
-  productTypeUpdate,
-  productTypeUpdateAttributeAssignment,
-  type ProductType,
-} from '@commerce/contracts';
+import { productTypeGet, productTypeUpdate, type ProductType } from '@commerce/contracts';
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { Ellipsis } from 'lucide-react';
 import { useState } from 'react';
-import { attributeGroupsQuery, attributesBySlugQuery, type EditorContext } from '../../attributes';
+import { attributeGroupsQuery } from '../../attributes';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { DetailForm, DetailLayout, useDetailForm } from '../../../shared/form';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
 import { Button, PageHeader, Popover, StatusBadge } from '../../../shared/ui';
 import { productTypeQuery, taxClassesQuery } from '../api/queries';
-import {
-  AssignmentsCard,
-  type Assignment,
-  type AssignmentHandlers,
-  type Level,
-} from '../components/assignments-card';
 import { GeneralCard } from '../components/general-card';
 import { PreviewCard, ProductsCard } from '../components/rail-cards';
-import {
-  AssignDialog,
-  CreateAttributeDialog,
-  DeleteTypeDialog,
-  DuplicateDialog,
-  MoveDialog,
-  OptionBlockedDialog,
-  OptionOnDialog,
-  RemoveDialog,
-} from '../components/type-dialogs';
+import { TypeAssignments } from '../components/type-assignments';
+import { DeleteTypeDialog, DuplicateDialog } from '../components/type-dialogs';
 import { productsHref } from '../components/type-cells';
 import { useTypeActions } from '../hooks/use-type-actions';
 import { productTypesMessages as m } from '../lib/messages';
@@ -57,14 +37,7 @@ const FIELD_LABEL: Record<string, MessageDescriptor> = {
   external_reference: m.fields.externalReference,
 };
 
-type OpenDialog =
-  | { kind: 'assign' | 'create'; level: Level }
-  | { kind: 'remove'; entry: Assignment }
-  | { kind: 'move'; entry: Assignment; to: Level }
-  | { kind: 'option'; entry: Assignment }
-  | { kind: 'blocked'; name: string }
-  | { kind: 'delete' | 'duplicate' }
-  | null;
+type OpenDialog = 'delete' | 'duplicate' | null;
 
 function TypeEditor({ initial }: { initial: ProductType }) {
   const t = useT();
@@ -92,16 +65,10 @@ function TypeEditor({ initial }: { initial: ProductType }) {
   const slugs = [...type.product_attributes, ...type.variant_attributes].map(
     (entry) => entry.attribute.slug,
   );
-  const definitionList = useQuery({
-    ...attributesBySlugQuery(api, environmentId, slugs),
-    enabled: slugs.length > 0,
-  });
-  const definitions = new Map((definitionList.data ?? []).map((entry) => [entry.slug, entry]));
   const units = {
     weight: dashboard.store_settings.weight_unit,
     dimension: dashboard.store_settings.dimension_unit,
   };
-  const groups = groupList.items.map((entry) => ({ id: entry.id, name: entry.name }));
   const base = `/${params.orgSlug}/${params.storeSlug}/${params.envSlug}`;
   const [dialog, setDialog] = useState<OpenDialog>(null);
 
@@ -156,89 +123,6 @@ function TypeEditor({ initial }: { initial: ProductType }) {
     onType: detail.adopt,
   });
 
-  const handlers: AssignmentHandlers = {
-    onUpdate: (entry, fields) => {
-      void actions.run(
-        () =>
-          callOperation(client, productTypeUpdateAttributeAssignment, {
-            id: type.id,
-            attribute: entry.attribute.id,
-            ...fields,
-          }),
-        m.assignments.saved,
-      );
-    },
-    onToggleOption: (entry, next) => {
-      if (next) {
-        if (type.product_count > 0) {
-          setDialog({ kind: 'option', entry });
-          return;
-        }
-        void actions.run(
-          () =>
-            callOperation(client, productTypeUpdateAttributeAssignment, {
-              id: type.id,
-              attribute: entry.attribute.id,
-              is_variant_selection: true,
-            }),
-          m.assignments.saved,
-        );
-        return;
-      }
-      void (async () => {
-        const preview = await actions.run(() =>
-          callOperation(client, productTypeUpdateAttributeAssignment, {
-            id: type.id,
-            attribute: entry.attribute.id,
-            is_variant_selection: false,
-            dry_run: true,
-          }),
-        );
-        if (preview === undefined) return;
-        if ('blocked' in preview && preview.blocked) {
-          setDialog({ kind: 'blocked', name: entry.attribute.name });
-          return;
-        }
-        await actions.run(
-          () =>
-            callOperation(client, productTypeUpdateAttributeAssignment, {
-              id: type.id,
-              attribute: entry.attribute.id,
-              is_variant_selection: false,
-            }),
-          m.assignments.saved,
-        );
-      })();
-    },
-    onReorder: (level, ids) => {
-      void actions.run(
-        () =>
-          callOperation(client, productTypeReorderAttributes, {
-            id: type.id,
-            level,
-            ordered_attribute_ids: ids,
-          }),
-        m.assignments.orderSaved,
-      );
-    },
-    onMove: (entry, to) => {
-      setDialog({ kind: 'move', entry, to });
-    },
-    onRemove: (entry) => {
-      setDialog({ kind: 'remove', entry });
-    },
-    onAssign: (level) => {
-      setDialog({ kind: 'assign', level });
-    },
-    onCreate: (level) => {
-      setDialog({ kind: 'create', level });
-    },
-  };
-  const context: EditorContext = {
-    client,
-    timeZone: dashboard.store_settings.timezone,
-    canCreateValues: () => false,
-  };
   const dialogBase = {
     type,
     client,
@@ -248,16 +132,6 @@ function TypeEditor({ initial }: { initial: ProductType }) {
       if (!open) setDialog(null);
     },
   };
-  const cardProps = {
-    ...handlers,
-    type,
-    definitions,
-    groups,
-    canWrite,
-    busy: actions.busy,
-    attributeHref: (id: string) => `${base}/attributes/${id}`,
-  };
-  const optionEntry = dialog?.kind === 'option' ? dialog.entry : null;
   const open = (href: string) => {
     void router.navigate({ href });
   };
@@ -292,7 +166,7 @@ function TypeEditor({ initial }: { initial: ProductType }) {
                     <Button
                       variant="ghost"
                       onClick={() => {
-                        setDialog({ kind: 'duplicate' });
+                        setDialog('duplicate');
                       }}
                     >
                       {t(m.header.duplicate)}
@@ -302,7 +176,7 @@ function TypeEditor({ initial }: { initial: ProductType }) {
                     <Button
                       variant="ghost"
                       onClick={() => {
-                        setDialog({ kind: 'delete' });
+                        setDialog('delete');
                       }}
                     >
                       {t(m.header.delete)}
@@ -339,8 +213,15 @@ function TypeEditor({ initial }: { initial: ProductType }) {
                   options.map((entry) => [entry.attribute.slug, entry.attribute.name]),
                 )}
               />
-              <AssignmentsCard {...cardProps} level="product" />
-              <AssignmentsCard {...cardProps} level="variant" />
+              <TypeAssignments
+                type={type}
+                client={client}
+                groups={groupList.items}
+                timeZone={dashboard.store_settings.timezone}
+                permissions={permissions}
+                levels={['product', 'variant']}
+                onType={detail.adopt}
+              />
             </>
           }
           rail={
@@ -359,32 +240,7 @@ function TypeEditor({ initial }: { initial: ProductType }) {
           }
         />
       </DetailForm>
-      {dialog?.kind === 'assign' ? (
-        <AssignDialog {...dialogBase} open level={dialog.level} groups={groups} context={context} />
-      ) : null}
-      {dialog?.kind === 'create' ? (
-        <CreateAttributeDialog {...dialogBase} open level={dialog.level} />
-      ) : null}
-      {dialog?.kind === 'remove' ? (
-        <RemoveDialog {...dialogBase} open entry={dialog.entry} />
-      ) : null}
-      {dialog?.kind === 'move' ? (
-        <MoveDialog {...dialogBase} open entry={dialog.entry} to={dialog.to} />
-      ) : null}
-      {optionEntry ? (
-        <OptionOnDialog
-          {...dialogBase}
-          open
-          attribute={definitions.get(optionEntry.attribute.slug)}
-          context={context}
-        />
-      ) : null}
-      <OptionBlockedDialog
-        open={dialog?.kind === 'blocked'}
-        onOpenChange={dialogBase.onOpenChange}
-        name={dialog?.kind === 'blocked' ? dialog.name : ''}
-      />
-      {dialog?.kind === 'delete' ? (
+      {dialog === 'delete' ? (
         <DeleteTypeDialog
           {...dialogBase}
           open
@@ -397,7 +253,7 @@ function TypeEditor({ initial }: { initial: ProductType }) {
           }}
         />
       ) : null}
-      {dialog?.kind === 'duplicate' ? (
+      {dialog === 'duplicate' ? (
         <DuplicateDialog
           {...dialogBase}
           open

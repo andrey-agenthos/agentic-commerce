@@ -117,6 +117,11 @@ apps/admin/src/
   - **If the shadcn/Radix component does not exist in `shared/ui` yet, add it there first** (`pnpm dlx shadcn@latest add <name>` or the equivalent, then style it on the tokens), then use it. Do not fall back to the native element "for now", and do not build a one-off lookalike inline.
   - A form field wraps these through the shadcn `Form`/`Field` primitives and `useController` (FE-62), so Radix controls work inside React Hook Form.
   - Enforced by `no-restricted-syntax` on `JSX` `<select>`, `<option>`, `<datalist>`, `<input type="checkbox|radio|range|date|time|datetime-local|color">` and on `window.confirm|alert|prompt` outside `shared/ui`/`packages/ui` (where the wrapper lives). An exception is an `eslint-disable-next-line … -- FE-48a: <reason>` (§11).
+- **FE-48b** **The user never leaves the page to finish a task.** Whatever is missing while creating or editing something is added or managed in a `Dialog` over the current page, never by navigating and never in a new tab. The behaviour is normative in F25 §12.8.2 (BR-F25-56). In code:
+  - The entity's form is one component, exported from its feature's `index.ts` and mounted by both its own surface and the dialog. A form that exists only inside a page is extracted first; no second, reduced copy of it.
+  - The dialog has its own form and mutation. Its submit must not submit or reset the form underneath (React synthetic events bubble through portals: stop propagation of `submit`).
+  - On success, invalidate the queries the page reads and set the field to the new id. The host form's other values and dirty state stay as they are.
+  - In review, a `<Link>`, `href` or `target="_blank"` to another dashboard page inside a create or edit form is a defect when the user needs that page to complete the form.
 - **FE-49 [lint]** No user-facing string literals in JSX; all text through F26 `t()` (BR-F26-02). All numbers, money, dates and units through the F26 formatting library (BR-F26-30).
 - **FE-50** Styling with Tailwind utilities and the tokens in `spec/design/admin-ui/tokens.css`. No raw hex colors or arbitrary pixel values where a token exists; no inline `style` except for values computed at runtime (canvas positions, virtualized row offsets).
 

@@ -131,10 +131,17 @@ export function AssignDialog(
     level: Level;
     groups: readonly { id: string; name: string }[];
     context: EditorContext;
+    title?: string;
+    description?: string;
+    /** "Create attribute" at the bottom left. */
+    onCreate?: (() => void) | undefined;
+    /** Off where a product of the type is open: backfilling would change it behind its form. */
+    offerDefaults?: boolean;
+    onAssigned?: () => void;
   },
 ) {
   const t = useT();
-  const { type, level, client, open } = props;
+  const { type, level, client, open, offerDefaults = true } = props;
   const [search, setSearch] = useState('');
   const [inputType, setInputType] = useState('');
   const [group, setGroup] = useState('');
@@ -171,7 +178,9 @@ export function AssignDialog(
       m.assignDialog.assigned,
       { count: selected.length },
     );
-    if (result !== undefined) props.onOpenChange(false);
+    if (result === undefined) return;
+    props.onAssigned?.();
+    props.onOpenChange(false);
   };
   const toggle = (attribute: Attribute, on: boolean) => {
     setSelected((previous) =>
@@ -221,7 +230,19 @@ export function AssignDialog(
     <Dialog
       open={open}
       onOpenChange={props.onOpenChange}
-      title={t(step === 1 ? m.assignDialog.title : m.assignDialog.defaultsTitle)}
+      title={
+        step === 1 ? (props.title ?? t(m.assignDialog.title)) : t(m.assignDialog.defaultsTitle)
+      }
+      {...(props.description === undefined ? {} : { description: props.description })}
+      {...(props.onCreate && step === 1
+        ? {
+            footerStart: (
+              <Button variant="ghost" onClick={props.onCreate}>
+                {t(m.assignments.createAttribute)}
+              </Button>
+            ),
+          }
+        : {})}
       footer={footer}
     >
       {step === 1 ? (
@@ -323,7 +344,7 @@ export function AssignDialog(
           {list.isSuccess && list.data.items.length === 0 ? (
             <p className="text-muted-fg text-sm">{t(m.assignDialog.none)}</p>
           ) : null}
-          {type.product_count > 0 && withDefaults.length > 0 ? (
+          {offerDefaults && type.product_count > 0 && withDefaults.length > 0 ? (
             <span className="flex items-center gap-2 text-sm">
               <Checkbox
                 id="apply-default"
@@ -622,7 +643,9 @@ export function MoveDialog(props: BaseProps & { entry: Assignment | null; to: Le
 }
 
 /** "Create attribute" from the type editor: name and input type, then assigned at once (§12.6). */
-export function CreateAttributeDialog(props: BaseProps & { level: Level }) {
+export function CreateAttributeDialog(
+  props: BaseProps & { level: Level; description?: string; onAssigned?: () => void },
+) {
   const t = useT();
   const { type, client, level } = props;
   const [name, setName] = useState('');
@@ -646,13 +669,16 @@ export function CreateAttributeDialog(props: BaseProps & { level: Level }) {
       m.assignDialog.assigned,
       { count: 1 },
     );
-    if (assigned !== undefined) props.onOpenChange(false);
+    if (assigned === undefined) return;
+    props.onAssigned?.();
+    props.onOpenChange(false);
   };
   return (
     <Dialog
       open={props.open}
       onOpenChange={props.onOpenChange}
       title={t(m.createAttribute.title)}
+      {...(props.description === undefined ? {} : { description: props.description })}
       footer={
         <>
           <CancelButton props={props} />

@@ -189,12 +189,12 @@ type Call = { method: string; url: string; body: string };
 
 function setup(
   path: string,
-  options: { existing?: readonly unknown[]; blockedOff?: boolean } = {},
+  options: { existing?: readonly unknown[]; blockedOff?: boolean; permissions?: string[] } = {},
 ) {
   const calls: Call[] = [];
   const existing = options.existing ?? ATTRIBUTES;
   const view = renderDashboard(path, {
-    permissions: ALL,
+    permissions: options.permissions ?? ALL,
     handle: (url, init) => {
       const method = init?.method ?? 'GET';
       const body = typeof init?.body === 'string' ? init.body : '';
@@ -205,6 +205,12 @@ function setup(
       if (url.startsWith('/env/api/attribute-group')) return json(200, page([]));
       if (url.startsWith('/env/api/attribute-value')) {
         return json(200, page([value('atv_s', 'S'), value('atv_m', 'M')]));
+      }
+      if (url.startsWith('/env/api/attribute/')) {
+        if (url.includes('/usage')) return undefined;
+        if (method === 'GET') return json(200, MATERIAL);
+        record();
+        return json(200, { ...MATERIAL, name: 'Fabric', version: 2 });
       }
       if (url.startsWith('/env/api/attribute')) {
         if (method === 'POST') {
@@ -451,5 +457,56 @@ describe('product type editor (F06.12, §12.6–12.8)', () => {
       level: 'product',
       ordered_attribute_ids: ['atr_line', 'atr_mat'],
     });
+  });
+});
+
+describe('an attribute from the type page (F25 §12.8.2, AC-F06-72)', () => {
+  const EDIT = [...ALL, 'attributes:write'];
+
+  it('saves the attribute in a dialog and keeps the unsaved type', async () => {
+    const user = userEvent.setup();
+    const { calls, router } = setup(`${BASE}/product-types/pty_tshirt`, { permissions: EDIT });
+    const typeName = await screen.findByLabelText<HTMLInputElement>('Name');
+    await user.type(typeName, ' 2');
+    await user.click(await screen.findByRole('button', { name: 'Open attribute Material' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Material' });
+    const name = within(dialog).getByLabelText('Name');
+    await user.clear(name);
+    await user.type(name, 'Fabric');
+    // ⌘S saves the form in use, not the type under it.
+    await user.keyboard('{Meta>}s{/Meta}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    const writes = calls.filter((call) => call.method !== 'GET');
+    expect(writes.map((call) => call.url)).toEqual(['/env/api/attribute/atr_mat']);
+    expect(JSON.parse(writes[0]?.body ?? '{}')).toMatchObject({ name: 'Fabric' });
+    expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('T-shirt 2');
+    expect(router.state.location.pathname).toBe(`${BASE}/product-types/pty_tshirt`);
+  });
+
+  it('saves with the footer button and asks before closing over edits', async () => {
+    const user = userEvent.setup();
+    const { calls } = setup(`${BASE}/product-types/pty_tshirt`, { permissions: EDIT });
+    await user.click(await screen.findByRole('button', { name: 'Open attribute Material' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Material' });
+    await user.type(within(dialog).getByLabelText('Name'), ' x');
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Discard your changes?');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(calls.filter((call) => call.method !== 'GET').map((call) => call.url)).toEqual([
+      '/env/api/attribute/atr_mat',
+    ]);
+  });
+
+  it('is read-only without attributes:write', async () => {
+    const user = userEvent.setup();
+    setup(`${BASE}/product-types/pty_tshirt`);
+    await user.click(await screen.findByRole('button', { name: 'Open attribute Material' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Material' });
+    expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
   });
 });
