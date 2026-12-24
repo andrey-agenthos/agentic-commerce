@@ -194,6 +194,41 @@ export async function queueNewsletterWork(envelope: EventEnvelope): Promise<bool
   return (inserted.rowCount ?? 0) > 0;
 }
 
+type CodeEventData = {
+  voucher_code_id?: string;
+  order_id?: string | null;
+  previous_status?: string;
+};
+
+/**
+ * F20.8 §5.10: a loyalty reward code used by an order marks its redemption `used` (with the
+ * order); a released redemption of that code (order cancelled) makes it `issued` again.
+ */
+export async function trackRewardCode(envelope: EventEnvelope): Promise<boolean> {
+  const data = (envelope.data ?? {}) as CodeEventData;
+  const codeId = data.voucher_code_id ? decodePublicId('vcc', data.voucher_code_id) : undefined;
+  if (!codeId) return false;
+  if (envelope.type === 'voucher.code_redeemed') {
+    const orderId = data.order_id ? (decodePublicId('ord', data.order_id) ?? null) : null;
+    const used = await db.execute(sql`
+      update loyalty_redemption
+         set status = 'used', order_id = ${orderId}::uuid, version = version + 1,
+             updated_at = now(), updated_by_type = 'system', updated_by_id = null
+       where voucher_code_id = ${codeId}::uuid and status = 'issued'`);
+    return (used.rowCount ?? 0) > 0;
+  }
+  if (data.previous_status !== 'redeemed') return false;
+  const reissued = await db.execute(sql`
+    update loyalty_redemption
+       set status = 'issued', order_id = null, version = version + 1,
+           updated_at = now(), updated_by_type = 'system', updated_by_id = null
+     where voucher_code_id = ${codeId}::uuid and status = 'used'
+       and (issued_expires_at is null or issued_expires_at > now())`);
+  return (reissued.rowCount ?? 0) > 0;
+}
+
+const CODE_EVENTS = new Set(['voucher.code_redeemed', 'voucher.code_released']);
+
 export const loyaltyEnrollmentConsumer: ConsumerDefinition = {
   key: 'loyalty',
   types: [
@@ -203,19 +238,22 @@ export const loyaltyEnrollmentConsumer: ConsumerDefinition = {
     ...Object.keys(ORDER_WORK),
     ...Object.keys(REVIEW_WORK),
     'messaging.consent.changed',
+    ...CODE_EVENTS,
   ],
   async handle(envelope, { scope }) {
     if (scope.kind !== 'environment') return;
     await runInScope(scope, () =>
-      envelope.type in ORDER_WORK
-        ? queueOrderWork(envelope)
-        : envelope.type in REVIEW_WORK
-          ? queueReviewWork(envelope)
-          : envelope.type === 'messaging.consent.changed'
-            ? queueNewsletterWork(envelope)
-            : envelope.type === 'customer.deleted'
-              ? closeFromCustomerDeleted(envelope)
-              : enrollFromCustomerEvent(envelope),
+      CODE_EVENTS.has(envelope.type)
+        ? trackRewardCode(envelope)
+        : envelope.type in ORDER_WORK
+          ? queueOrderWork(envelope)
+          : envelope.type in REVIEW_WORK
+            ? queueReviewWork(envelope)
+            : envelope.type === 'messaging.consent.changed'
+              ? queueNewsletterWork(envelope)
+              : envelope.type === 'customer.deleted'
+                ? closeFromCustomerDeleted(envelope)
+                : enrollFromCustomerEvent(envelope),
     );
   },
 };

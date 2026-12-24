@@ -255,3 +255,67 @@ describe('loyalty order work (F20.3)', () => {
     }
   });
 });
+
+describe('loyalty reward codes (F20.8)', () => {
+  it('marks a reward code used by an order and issued again when the order releases it', async () => {
+    const codeId = newId();
+    const orderId = newId();
+    const redemptionId = newId();
+    await runInScope(scope, async () => {
+      const voucherId = newId();
+      await db.insert(schema.voucher).values({
+        id: voucherId,
+        name: 'Loyalty reward',
+        type: 'entire_order',
+      } as never);
+      await db.insert(schema.voucherCode).values({
+        id: codeId,
+        voucher_id: voucherId,
+        code: 'LOYTEST1',
+      } as never);
+      const found = await db.execute<{ id: string; program_id: string; customer_id: string }>(
+        sql`select id, program_id, customer_id from loyalty_member limit 1`,
+      );
+      const member = found.rows[0];
+      if (!member) throw new Error('no member');
+      await db.insert(schema.loyaltyRedemption).values({
+        id: redemptionId,
+        program_id: member.program_id,
+        member_id: member.id,
+        customer_id: member.customer_id,
+        redemption_type: 'account_voucher',
+        status: 'issued',
+        points: 1000,
+        voucher_code_id: codeId,
+        issued_code: 'LOYTEST1',
+        idempotency_key: `test:${redemptionId}`,
+      });
+    });
+    const codeEvent = (type: string, data: Record<string, unknown>) =>
+      ({
+        ...customerEvent(type, codeId, {}),
+        subject: { type: 'voucher', id: codeId },
+        data: { voucher_code_id: encodePublicId('vcc', codeId), code: 'LOYTEST1', ...data },
+      }) as EventEnvelope;
+    const state = () =>
+      runInScope(
+        scope,
+        async () =>
+          (
+            await db.execute<{ status: string; order_id: string | null }>(
+              sql`select status, order_id from loyalty_redemption where id = ${redemptionId}`,
+            )
+          ).rows[0],
+      );
+    await handle(codeEvent('voucher.code_redeemed', { order_id: encodePublicId('ord', orderId) }));
+    expect(await state()).toEqual({ status: 'used', order_id: orderId });
+    await handle(
+      codeEvent('voucher.code_released', {
+        order_id: encodePublicId('ord', orderId),
+        previous_status: 'redeemed',
+        release_reason: 'order_cancelled',
+      }),
+    );
+    expect(await state()).toEqual({ status: 'issued', order_id: null });
+  });
+});

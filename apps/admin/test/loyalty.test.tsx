@@ -92,6 +92,11 @@ const MEMBER = {
   lifetime_points_redeemed: 0,
   lifetime_points_expired: 0,
   tier_id: null,
+  tier_achieved_at: null,
+  tier_valid_until: null,
+  tier_grace_until: null,
+  tier_locked_until: null,
+  tier_qualifying_value: '0',
   next_expiry_on: null,
   next_expiry_points: null,
   last_activity_at: null,
@@ -138,13 +143,152 @@ const RULE = {
   updated_at: '2026-12-20T10:00:00.000Z',
 };
 
+const TIER = {
+  id: 'ltr_1',
+  program_id: 'lpg_1',
+  name: 'Base',
+  description: null,
+  rank: 0,
+  threshold_value: '0',
+  retention_threshold_value: null,
+  is_invite_only: false,
+  earn_multiplier: '1.000',
+  benefits: {},
+  color_hex: null,
+  status: 'active',
+  member_count: 12,
+  version: 1,
+  created_at: '2026-12-20T10:00:00.000Z',
+  updated_at: '2026-12-20T10:00:00.000Z',
+};
+
+const REWARD = {
+  id: 'lrw_1',
+  name: 'Majica',
+  description: null,
+  reward_type: 'custom',
+  points_cost: 300,
+  value_by_currency: null,
+  percent_value: null,
+  max_discount_by_currency: null,
+  free_product_variant_ids: [],
+  voucher_template_id: null,
+  voucher_validity_days: 90,
+  min_order_by_currency: null,
+  redeem_in: 'account',
+  channel_ids: null,
+  tier_ids: null,
+  min_tier_rank: null,
+  max_per_member: null,
+  limit_period: null,
+  stock_total: 5,
+  redeemed_count: 1,
+  refund_points_on_expiry: false,
+  status: 'active',
+  starts_at: null,
+  ends_at: null,
+  sort: 0,
+  fulfillment_instructions: null,
+  version: 1,
+  created_at: '2026-12-20T10:00:00.000Z',
+  updated_at: '2026-12-20T10:00:00.000Z',
+};
+
+const REDEMPTION = {
+  id: 'lrd_1',
+  member_id: 'lmb_1',
+  customer_id: 'cus_1',
+  reward_id: 'lrw_1',
+  reward_name: 'Majica',
+  redemption_type: 'custom',
+  status: 'pending_fulfillment',
+  points: 300,
+  points_restored: 0,
+  channel_id: null,
+  currency: 'BAM',
+  discount_amount: null,
+  checkout_id: null,
+  order_id: null,
+  voucher_code_id: null,
+  gift_card_id: null,
+  store_credit_account_id: null,
+  issued_expires_at: null,
+  ledger_entry_id: 'lle_1',
+  fulfilled_note: null,
+  cancel_reason: null,
+  created_at: '2026-12-21T10:00:00.000Z',
+  updated_at: '2026-12-21T10:00:00.000Z',
+};
+
+const REFERRAL_PROGRAM = {
+  id: 'rfp_1',
+  loyalty_program_id: 'lpg_1',
+  status: 'active',
+  referrer_reward: { type: 'points', points: 500 },
+  referee_reward: { type: 'store_credit', amount_by_currency: { PLN: '5.00' } },
+  referee_reward_timing: 'on_signup',
+  min_order_by_currency: { PLN: '100.00' },
+  require_return_window_passed: true,
+  qualification_window_days: 60,
+  new_customers_only: true,
+  max_rewards_per_referrer: null,
+  cap_period: null,
+  fraud_settings: {
+    block_disposable_email: true,
+    normalize_email: true,
+    checks: {},
+    velocity: { max_referrals_per_referrer_per_day: 10 },
+    weights: {},
+    hold_threshold: 40,
+    reject_threshold: 80,
+    auto_reject: false,
+  },
+  code_prefix: null,
+  code_length: 8,
+  share_url_template: '{storefront_url}/?ref={code}',
+  share_message: null,
+  terms_url: null,
+  version: 1,
+  created_at: '2026-12-20T10:00:00.000Z',
+  updated_at: '2026-12-20T10:00:00.000Z',
+};
+
+const REFERRAL = {
+  id: 'rfl_1',
+  code: 'ANNA7KQ2',
+  referrer_customer_id: 'cus_1',
+  referee_customer_id: 'cus_2',
+  referee_email: 'nina@mailinator.com',
+  source: 'code_at_signup',
+  status: 'on_hold',
+  qualifying_order_id: 'ord_1',
+  qualifies_at: null,
+  qualified_at: null,
+  rewarded_at: null,
+  rejected_at: null,
+  expires_at: '2027-02-20T10:00:00.000Z',
+  fraud_score: 30,
+  fraud_signals: [{ signal: 'disposable_email', weight: 30, detail: 'mailinator.com' }],
+  review_decision: null,
+  review_note: null,
+  rejected_reason: null,
+  referrer_reward: { type: 'points', points: 500 },
+  referee_reward: { type: 'none' },
+  referee_reward_issued_at: null,
+  version: 1,
+  created_at: '2026-12-21T10:00:00.000Z',
+  updated_at: '2026-12-21T10:00:00.000Z',
+};
+
 type Call = { url: string; body: unknown };
 
 function render(program: unknown, permissions: string[], calls: Call[] = []) {
   return renderDashboard(`${BASE}/loyalty`, {
     permissions,
     handle: (url, init) => {
-      if (!url.startsWith('/env/api/loyalty')) return undefined;
+      if (!url.startsWith('/env/api/loyalty') && !url.startsWith('/env/api/referrals')) {
+        return undefined;
+      }
       calls.push({
         url,
         body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : null,
@@ -167,6 +311,35 @@ function render(program: unknown, permissions: string[], calls: Call[] = []) {
         });
       }
       if (url.includes('/suspend')) return json(200, { ...MEMBER, status: 'suspended' });
+      if (url.startsWith('/env/api/referrals/program') && init?.method === 'POST') {
+        return json(201, REFERRAL_PROGRAM);
+      }
+      if (url.startsWith('/env/api/referrals/program')) {
+        return json(200, REFERRAL_PROGRAM);
+      }
+      if (url.includes('/approve'))
+        return json(200, { ...REFERRAL, status: 'awaiting_qualification' });
+      if (url.startsWith('/env/api/referrals')) {
+        return json(200, { items: [REFERRAL], page_info: PAGE_INFO });
+      }
+      if (url.startsWith('/env/api/loyalty/rewards') && init?.method === 'POST') {
+        return json(201, { ...REWARD, id: 'lrw_2' });
+      }
+      if (url.startsWith('/env/api/loyalty/rewards')) {
+        return json(200, { items: [REWARD], page_info: PAGE_INFO });
+      }
+      if (url.startsWith('/env/api/loyalty/redemptions') && url.includes('/fulfil')) {
+        return json(200, { ...REDEMPTION, status: 'fulfilled' });
+      }
+      if (url.startsWith('/env/api/loyalty/redemptions')) {
+        return json(200, { items: [REDEMPTION], page_info: PAGE_INFO });
+      }
+      if (url.startsWith('/env/api/loyalty/tiers') && init?.method === 'POST') {
+        return json(201, { ...TIER, id: 'ltr_2', name: 'Gold', rank: 1, member_count: 0 });
+      }
+      if (url.startsWith('/env/api/loyalty/tiers')) {
+        return json(200, { items: [TIER], page_info: PAGE_INFO });
+      }
       if (url.startsWith('/env/api/loyalty/earn-rules') && init?.method === 'POST') {
         return json(201, { ...RULE, id: 'ler_2', is_system: false });
       }
@@ -308,6 +481,101 @@ describe('loyalty dashboard (F20 §12)', () => {
         conditions: { review: { min_body_length: 50 } },
         cap_count_per_member: 5,
         cap_period: 'month',
+      });
+    });
+  });
+
+  it('adds a tier with a multiplier and benefits (F20.6)', async () => {
+    const calls: Call[] = [];
+    render({ ...PROGRAM, status: 'active' }, ['loyalty:read', 'loyalty:write'], calls);
+    await screen.findByTestId('loyalty-overview');
+    await userEvent.click(screen.getByRole('tab', { name: 'Tiers' }));
+    const tab = await screen.findByTestId('loyalty-tiers');
+    expect(await within(tab).findByText('12 members')).toBeTruthy();
+    await userEvent.click(within(tab).getByRole('button', { name: 'New tier' }));
+    const form = await screen.findByTestId('loyalty-tier-form');
+    await userEvent.type(within(form).getByLabelText('Name'), 'Gold');
+    await userEvent.type(within(form).getByLabelText('Qualifying threshold'), '3000');
+    const multiplier = within(form).getByLabelText('Points multiplier');
+    await userEvent.clear(multiplier);
+    await userEvent.type(multiplier, '2');
+    await userEvent.click(within(form).getByRole('checkbox', { name: 'Free shipping' }));
+    await userEvent.type(within(form).getByLabelText('Bonus points on reaching the tier'), '100');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(
+        calls.find((call) => call.url === '/env/api/loyalty/tiers' && call.body !== null)?.body,
+      ).toMatchObject({
+        name: 'Gold',
+        threshold_value: '3000',
+        earn_multiplier: '2',
+        benefits: { free_shipping: { enabled: true }, signup_bonus_on_reach: { points: 100 } },
+      });
+    });
+  });
+
+  it('adds an amount-off reward and marks a custom reward delivered (F20.8)', async () => {
+    const calls: Call[] = [];
+    render({ ...PROGRAM, status: 'active' }, ['loyalty:read', 'loyalty:write'], calls);
+    await screen.findByTestId('loyalty-overview');
+    await userEvent.click(screen.getByRole('tab', { name: 'Rewards' }));
+    const tab = await screen.findByTestId('loyalty-rewards');
+    expect(await within(tab).findByText('1 of 5')).toBeTruthy();
+    const redemptions = await screen.findByTestId('loyalty-redemptions');
+    await userEvent.click(
+      await within(redemptions).findByRole('button', { name: 'Mark delivered' }),
+    );
+    await waitFor(() => {
+      expect(calls.some((call) => call.url === '/env/api/loyalty/redemptions/lrd_1/fulfil')).toBe(
+        true,
+      );
+    });
+    await userEvent.click(within(tab).getByRole('button', { name: 'New reward' }));
+    const form = await screen.findByTestId('loyalty-reward-form');
+    await userEvent.type(within(form).getByLabelText('Name'), '10 KM popusta');
+    await userEvent.type(within(form).getByLabelText('Points'), '1000');
+    await userEvent.type(within(form).getByLabelText('Value (PLN)'), '10.00');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(
+        calls.find((call) => call.url === '/env/api/loyalty/rewards' && call.body !== null)?.body,
+      ).toMatchObject({
+        reward_type: 'fixed_amount_off',
+        name: '10 KM popusta',
+        points_cost: 1000,
+        value_by_currency: { PLN: '10.00' },
+      });
+    });
+  });
+
+  it('changes the referral program and approves a held referral (F20.11)', async () => {
+    const calls: Call[] = [];
+    render(
+      { ...PROGRAM, status: 'active' },
+      ['loyalty:read', 'loyalty:write', 'loyalty:manage_referrals'],
+      calls,
+    );
+    await screen.findByTestId('loyalty-overview');
+    await userEvent.click(screen.getByRole('tab', { name: 'Referrals' }));
+    const list = await screen.findByTestId('loyalty-referral-list');
+    expect(await within(list).findByText('Waiting for review')).toBeTruthy();
+    await userEvent.click(within(list).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => {
+      expect(calls.some((call) => call.url === '/env/api/referrals/rfl_1/approve')).toBe(true);
+    });
+    const form = await screen.findByTestId('loyalty-referral-form');
+    const points = within(form).getByLabelText('Points for the customer who refers');
+    await userEvent.clear(points);
+    await userEvent.type(points, '750');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(
+        calls.find((call) => call.url === '/env/api/referrals/program' && call.body !== null)?.body,
+      ).toMatchObject({
+        referrer_reward: { type: 'points', points: 750 },
+        referee_reward: { type: 'store_credit', amount_by_currency: { PLN: '5.00' } },
+        min_order_by_currency: { PLN: '100.00' },
+        expected_version: 1,
       });
     });
   });

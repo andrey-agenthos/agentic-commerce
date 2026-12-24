@@ -5,9 +5,12 @@ import { jobContext } from '../checkout/auto-complete.js';
 import type { OperationHandlers } from '../gateway/handlers.js';
 import { awardSignups, drainEventWork } from './engagement.js';
 import { drainOrderWork } from './order-earn.js';
+import { referralTick } from './referrals.js';
+import { expireRedemptions } from './rewards.js';
+import { tierDaily } from './tiers.js';
 import { computeExpiry, debitPoints, llt, lle, refreshMemberCaches } from './points.js';
 
-// F20 §8.6 points jobs (slices F20.2, F20.3): pending lots that are due become available, lots past their
+// F20 §8.6 points jobs (slices F20.2, F20.3; tiers F20.6): pending lots that are due become available, lots past their
 // expiry and balances of inactive members expire, and members are warned before points expire.
 // Every step is idempotent (ledger keys, lot status, the lot's `expiry_warnings_sent`), so the
 // job runs every 15 minutes rather than at fixed store-time hours.
@@ -24,7 +27,12 @@ const lmb = (id: string) => encodePublicId('lmb', id);
 const cus = (id: string) => encodePublicId('cus', id);
 const day = (date: Date) => date.toISOString().slice(0, 10);
 
-export type PointsTickResult = { released: number; expired: number; warned: number };
+export type PointsTickResult = {
+  released: number;
+  expired: number;
+  warned: number;
+  tiers?: number;
+};
 
 /** Every environment with an active or paused program, each in its own scope. */
 export async function loyaltyPointsTick(
@@ -51,6 +59,7 @@ export async function loyaltyPointsTick(
     total.released += result.released;
     total.expired += result.expired;
     total.warned += result.warned;
+    total.tiers = (total.tiers ?? 0) + (result.tiers ?? 0);
   }
   return total;
 }
@@ -75,7 +84,13 @@ async function tickEnvironment(
         ? await expireInactive(environment, program, now)
         : 0;
   const warned = await warnExpiring(environment, program, now);
-  return { released, expired, warned };
+  // F20.8: unused reward codes past their end.
+  await expireRedemptions(environment, program, now);
+  // F20.11 §8.12: referrals past their return window are rewarded; stale ones expire.
+  await referralTick(handlers, environment, now);
+  // F20.6 §8.7: tier validity, grace and downgrades (idempotent, so every run rather than daily).
+  const tiers = program.status === 'active' ? await tierDaily(environment, program, now) : 0;
+  return { released, expired, warned, tiers };
 }
 
 /** §8.6 release_pending: due pending lots become available; debt is repaid from them first. */

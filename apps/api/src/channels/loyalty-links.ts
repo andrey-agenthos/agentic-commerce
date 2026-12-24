@@ -2,7 +2,7 @@ import { decodePublicId } from '@commerce/contracts';
 import { and, db, eq, inArray, schema } from '@commerce/db';
 import type { LoyaltyChannels } from '../loyalty/ports.js';
 
-// F05 side of the F20 `LoyaltyChannels` port: channel existence and currency.
+// F05 side of the F20 `LoyaltyChannels` port: channel existence, currency and storefront URL.
 
 export class DatabaseLoyaltyChannels implements LoyaltyChannels {
   async currencies(environmentId: string, ids: readonly string[]): Promise<Map<string, string>> {
@@ -29,5 +29,19 @@ export class DatabaseLoyaltyChannels implements LoyaltyChannels {
       )
       .limit(1);
     return row?.id;
+  }
+
+  async storefrontUrl(channelId: string): Promise<string | null> {
+    const [row] = await db
+      .select({ baseUrl: schema.channel.storefront_base_url })
+      .from(schema.channel)
+      .where(eq(schema.channel.id, channelId))
+      .limit(1);
+    if (row?.baseUrl) return row.baseUrl;
+    const [store] = await db
+      .select({ url: schema.storeSettings.storefront_url })
+      .from(schema.storeSettings)
+      .limit(1);
+    return store?.url ?? null;
   }
 }

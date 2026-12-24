@@ -31,6 +31,8 @@ export interface LoyaltyChannels {
   currencies(environmentId: string, ids: readonly string[]): Promise<Map<string, string>>;
   /** The raw id of a channel by public id or slug. */
   resolve(environmentId: string, ref: string): Promise<string | undefined>;
+  /** The storefront URL of a channel (its own base URL, else the store's), for share links. */
+  storefrontUrl(channelId: string): Promise<string | null>;
 }
 
 export type LoyaltyDependencies = {

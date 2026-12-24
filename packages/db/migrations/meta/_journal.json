@@ -806,6 +806,27 @@
       "when": 1798036118903,
       "tag": "0114_gift_card_order_work",
       "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1798062286056,
+      "tag": "0115_loyalty_tiers",
+      "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1798062294361,
+      "tag": "0116_loyalty_rewards",
+      "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1798062303361,
+      "tag": "0117_referrals",
+      "breakpoints": true
     }
   ]
 }
