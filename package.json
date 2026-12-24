@@ -9,6 +9,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
+    "dev:shop": "turbo run dev --filter=@commerce/api --filter=@commerce/worker",
     "db:seed": "pnpm --filter @commerce/api seed:dev",
     "db:seed:olymp": "pnpm --filter @commerce/api seed:olymp",
     "lint": "turbo run lint",
