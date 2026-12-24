@@ -7,6 +7,7 @@ import {
   type OwnReview,
   type PublicReview,
   type Review,
+  type ReviewReport,
   type productRatingSummaryGet,
   type productRatingSummaryRecompute,
   type reviewBulkModerate,
@@ -32,6 +33,7 @@ import {
 import { and, db, eq, inArray, schema, sql } from '@commerce/db';
 import { emit, environmentOf, invalid, notFound, writeAudit } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
+import { productIdsInCategories } from '../categories/category-products.js';
 import { resolveStorefrontChannel } from '../storefront/channel.js';
 import { storeDisplayName } from '../store-settings/internal.js';
 import type { CustomerDependencies } from './ports.js';
@@ -41,6 +43,7 @@ import {
   normalizeText,
   type ModerationResult,
 } from './review-moderation.js';
+import type { PurchaseOrder, ReviewCatalogDisplays } from './review-ports.js';
 import { hashReviewToken } from './review-requests.js';
 import { loadReviewSettings, type LoadedReviewSettings } from './review-settings.js';
 import {
@@ -99,7 +102,17 @@ function voterKey(context: OperationContext): string {
   return `anon:${createHash('sha256').update(material).digest('hex')}`;
 }
 
+/** `review.list` value sorts (§9.4), newest first among equals. */
+const ADMIN_SORTS = {
+  rating_desc: sql`r.rating desc, r.id desc`,
+  rating_asc: sql`r.rating asc, r.id desc`,
+  helpful: sql`r.helpful_count desc, r.id desc`,
+  reports: sql`r.report_count desc, r.id desc`,
+} as const;
+
 type Extras = {
+  /** Admin views only: what F07 shows of the products and variants. */
+  displays?: ReviewCatalogDisplays;
   replies: Map<string, ReplyRow>;
   media: Map<string, { id: string; kind: 'image' | 'video'; alt_text: string | null }[]>;
   votes: Map<string, 'helpful' | 'not_helpful'>;
@@ -192,8 +205,23 @@ const presentOwn = (row: ReviewRow, extras: Extras): OwnReview => ({
 
 function presentAdmin(row: ReviewRow, extras: Extras): Review {
   const reply = extras.replies.get(row.id);
+  const product = extras.displays?.products.get(row.product_id);
   return {
     ...presentOwn(row, extras),
+    product: product
+      ? {
+          id: encodePublicId('prd', row.product_id),
+          name: product.name,
+          slug: product.slug,
+          thumbnail: product.thumbnailAssetId ? encodePublicId('ast', product.thumbnailAssetId) : null,
+        }
+      : null,
+    variant: row.variant_id
+      ? {
+          id: encodePublicId('var', row.variant_id),
+          name: extras.displays?.variants.get(row.variant_id)?.name ?? null,
+        }
+      : null,
     customer_id: row.customer_id ? encodePublicId('cus', row.customer_id) : null,
     author_email: row.author_email,
     order_line_id: row.order_line_id ? encodePublicId('oln', row.order_line_id) : null,
@@ -218,10 +246,16 @@ function presentAdmin(row: ReviewRow, extras: Extras): Review {
   };
 }
 
-function presentReport(row: ReportRow) {
+/** The reported review in short (§12.8), by review id. */
+type ReportedReviews = Map<string, NonNullable<ReviewReport['review']>>;
+
+const EXCERPT_LENGTH = 160;
+
+function presentReport(row: ReportRow, reviews: ReportedReviews): ReviewReport {
   return {
     id: rrp(row.id),
     review_id: rev(row.review_id),
+    review: reviews.get(row.review_id) ?? null,
     reason: row.reason,
     comment: row.comment,
     status: row.status,
@@ -673,8 +707,68 @@ export function reviewHandlers(deps: CustomerDependencies) {
     return after;
   }
 
+  /** Extras of admin views: the public extras plus F07's product and variant names. */
+  async function adminExtras(rows: readonly ReviewRow[]): Promise<Extras> {
+    const extras = await extrasOf(rows, { publicOnly: false });
+    const first = rows[0];
+    if (first === undefined) return extras;
+    extras.displays = await catalog.displays(
+      first.environment_id,
+      [...new Set(rows.map((row) => row.product_id))],
+      [...new Set(rows.flatMap((row) => (row.variant_id ? [row.variant_id] : [])))],
+    );
+    return extras;
+  }
+
   async function adminView(row: ReviewRow): Promise<Review> {
-    return presentAdmin(row, await extrasOf([row], { publicOnly: false }));
+    return presentAdmin(row, await adminExtras([row]));
+  }
+
+  /** The reviews of report rows in short, for `presentReport`. */
+  async function reportedReviews(rows: readonly ReportRow[]): Promise<ReportedReviews> {
+    const ids = [...new Set(rows.map((row) => row.review_id))];
+    const out: ReportedReviews = new Map();
+    if (ids.length === 0) return out;
+    const reviews = await db
+      .select()
+      .from(schema.productReview)
+      .where(and(inArray(schema.productReview.id, ids), sql`${schema.productReview.deleted_at} is null`));
+    const first = reviews[0];
+    if (first === undefined) return out;
+    const displays = await catalog.displays(
+      first.environment_id,
+      [...new Set(reviews.map((review) => review.product_id))],
+      [],
+    );
+    for (const review of reviews) {
+      const body = review.body?.trim() ?? null;
+      out.set(review.id, {
+        rating: review.rating,
+        title: review.title,
+        excerpt:
+          body === null || body.length <= EXCERPT_LENGTH
+            ? body
+            : `${body.slice(0, EXCERPT_LENGTH).trimEnd()}…`,
+        status: review.status,
+        product_name: displays.products.get(review.product_id)?.name ?? null,
+      });
+    }
+    return out;
+  }
+
+  /** The author's reviews in the environment (customer id, or e-mail for a guest). */
+  async function authorStats(row: ReviewRow): Promise<{ reviews: number; published: number }> {
+    const author = row.customer_id
+      ? sql`customer_id = ${row.customer_id}::uuid`
+      : row.author_email
+        ? sql`customer_id is null and lower(author_email) = lower(${row.author_email})`
+        : sql`id = ${row.id}::uuid`;
+    const result = await db.execute<{ reviews: string; published: string }>(sql`
+      select count(*) as reviews, count(*) filter (where status = 'published') as published
+        from product_review
+       where environment_id = ${row.environment_id}::uuid and deleted_at is null and ${author}`);
+    const stats = result.rows[0];
+    return { reviews: Number(stats?.reviews ?? 0), published: Number(stats?.published ?? 0) };
   }
 
   /** The sent, unexpired review request of a token (F14.14), as raw ids. */
@@ -1130,6 +1224,21 @@ export function reviewHandlers(deps: CustomerDependencies) {
           )})`,
         );
       }
+      if (input.category_ids?.length) {
+        // F08's products of the categories with their subcategories (03 C-27).
+        const inCategories = await productIdsInCategories(
+          input.category_ids.map((ref) => decodeId('cat', ref, 'category_ids')),
+          true,
+        );
+        conditions.push(
+          inCategories.length === 0
+            ? sql`false`
+            : sql`r.product_id in (${sql.join(
+                inCategories.map((id) => sql`${id}::uuid`),
+                sql`, `,
+              )})`,
+        );
+      }
       if (input.customer_id) {
         conditions.push(
           sql`r.customer_id = ${decodeId('cus', input.customer_id, 'customer_id')}::uuid`,
@@ -1172,14 +1281,18 @@ export function reviewHandlers(deps: CustomerDependencies) {
           sql`(r.title ilike ${pattern} or r.body ilike ${pattern} or r.author_name ilike ${pattern})`,
         );
       }
-      const after = input.after ? decodePublicId('rev', input.after) : undefined;
-      // Ids are time-ordered (uuid v7): `oldest` walks them upwards, for the moderation queue.
+      const first = input.first;
+      const sortBy = input.sort ? ADMIN_SORTS[input.sort] : undefined;
+      // A value sort pages by offset; creation time pages by the time-ordered id (uuid v7), and
+      // `oldest` walks it upwards, for the moderation queue.
+      const offset = sortBy && input.after ? decodeOffset(input.after) : 0;
+      const after = !sortBy && input.after ? decodePublicId('rev', input.after) : undefined;
       const oldest = input.order === 'oldest';
       if (after) conditions.push(oldest ? sql`r.id > ${after}::uuid` : sql`r.id < ${after}::uuid`);
-      const first = input.first;
       const ids = await db.execute<{ id: string }>(sql`
         select r.id::text from product_review r where ${sql.join(conditions, sql` and `)}
-         order by r.id ${oldest ? sql`asc` : sql`desc`} limit ${first + 1}`);
+         order by ${sortBy ?? sql`r.id ${oldest ? sql`asc` : sql`desc`}`}
+         limit ${first + 1} offset ${offset}`);
       const page = ids.rows.slice(0, first).map((row) => row.id);
       const rows =
         page.length === 0
@@ -1190,16 +1303,23 @@ export function reviewHandlers(deps: CustomerDependencies) {
               .where(inArray(schema.productReview.id, page));
       const byId = new Map(rows.map((row) => [row.id, row]));
       const ordered = page.flatMap((id) => byId.get(id) ?? []);
-      const extras = await extrasOf(ordered, { publicOnly: false });
+      const extras = await adminExtras(ordered);
       const items = ordered.map((row) => presentAdmin(row, extras));
       return {
         items,
-        page_info: {
-          has_next_page: ids.rows.length > first,
-          has_previous_page: after !== undefined,
-          start_cursor: items[0]?.id ?? null,
-          end_cursor: items.at(-1)?.id ?? null,
-        },
+        page_info: sortBy
+          ? {
+              has_next_page: ids.rows.length > first,
+              has_previous_page: offset > 0,
+              start_cursor: items.length > 0 ? encodeOffset(offset) : null,
+              end_cursor: ids.rows.length > first ? encodeOffset(offset + first) : null,
+            }
+          : {
+              has_next_page: ids.rows.length > first,
+              has_previous_page: after !== undefined,
+              start_cursor: items[0]?.id ?? null,
+              end_cursor: items.at(-1)?.id ?? null,
+            },
       };
     }) satisfies OperationHandler<typeof reviewList>,
 
@@ -1210,7 +1330,17 @@ export function reviewHandlers(deps: CustomerDependencies) {
         .from(schema.reviewReport)
         .where(eq(schema.reviewReport.review_id, row.id))
         .orderBy(schema.reviewReport.created_at);
-      return { ...(await adminView(row)), reports: reports.map(presentReport) };
+      const orders = row.order_line_id
+        ? await deps.reviewPurchases.ordersOfLines(row.environment_id, [row.order_line_id])
+        : new Map<string, PurchaseOrder>();
+      const order = row.order_line_id ? orders.get(row.order_line_id) : undefined;
+      const reviews = await reportedReviews(reports);
+      return {
+        ...(await adminView(row)),
+        reports: reports.map((report) => presentReport(report, reviews)),
+        order: order ? { id: encodePublicId('ord', order.orderId), number: order.number } : null,
+        author_stats: await authorStats(row),
+      };
     }) satisfies OperationHandler<typeof reviewGet>,
 
     create: (async (input, context) => {
@@ -1482,6 +1612,9 @@ export function reviewHandlers(deps: CustomerDependencies) {
       const environmentId = environmentOf(context).id;
       const conditions = [eq(schema.reviewReport.environment_id, environmentId)];
       if (input.status) conditions.push(eq(schema.reviewReport.status, input.status));
+      if (input.reason?.length) {
+        conditions.push(inArray(schema.reviewReport.reason, input.reason));
+      }
       if (input.review_id) {
         conditions.push(
           eq(schema.reviewReport.review_id, decodeId('rev', input.review_id, 'review_id')),
@@ -1495,7 +1628,9 @@ export function reviewHandlers(deps: CustomerDependencies) {
         .where(and(...conditions))
         .orderBy(sql`${schema.reviewReport.id} desc`)
         .limit(input.first + 1);
-      const items = rows.slice(0, input.first).map(presentReport);
+      const pageRows = rows.slice(0, input.first);
+      const reviews = await reportedReviews(pageRows);
+      const items = pageRows.map((row) => presentReport(row, reviews));
       return {
         items,
         page_info: {
@@ -1583,7 +1718,8 @@ export function reviewHandlers(deps: CustomerDependencies) {
         resource: { type: 'review_report', id: ids[0] ?? '' },
         context: { action: input.action, report_ids: input.report_ids },
       });
-      return { items: resolved.map(presentReport) };
+      const reviews = await reportedReviews(resolved);
+      return { items: resolved.map((row) => presentReport(row, reviews)) };
     }) satisfies OperationHandler<typeof reviewReportResolve>,
 
     summaryGet: (async (input, context) => {

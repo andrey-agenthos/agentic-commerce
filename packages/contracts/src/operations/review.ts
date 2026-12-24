@@ -49,6 +49,9 @@ export const REVIEW_SORT_VALUES = [
   'featured',
 ] as const;
 
+/** Admin `review.list` sorts besides creation time (§9.4). */
+export const REVIEW_ADMIN_SORT_VALUES = ['rating_desc', 'rating_asc', 'helpful', 'reports'] as const;
+
 const Rating = z.number().int().min(1).max(5);
 
 // GET queries arrive as text (registry: "GET queries are flat strings"): booleans as true/false,
@@ -139,6 +142,17 @@ export const OwnReviewSchema = PublicReviewSchema.extend({
 export type OwnReview = z.infer<typeof OwnReviewSchema>;
 
 export const ReviewSchema = OwnReviewSchema.extend({
+  /** What the dashboard shows of the product (F07); null when the product is gone. */
+  product: z
+    .object({
+      id: z.string(),
+      name: z.string(),
+      slug: z.string(),
+      /** Asset id of the product's thumbnail (F07 BR-F07-43). */
+      thumbnail: z.string().nullable(),
+    })
+    .nullable(),
+  variant: z.object({ id: z.string(), name: z.string().nullable() }).nullable(),
   customer_id: z.string().nullable(),
   author_email: z.string().nullable(),
   order_line_id: z.string().nullable(),
@@ -159,6 +173,17 @@ export type Review = z.infer<typeof ReviewSchema>;
 export const ReviewReportSchema = z.object({
   id: z.string(),
   review_id: z.string(),
+  /** The reported review in short, for the reports list (§12.8); null when it was deleted. */
+  review: z
+    .object({
+      rating: z.number().int(),
+      title: z.string().nullable(),
+      /** The first 160 characters of the body. */
+      excerpt: z.string().nullable(),
+      status: z.enum(REVIEW_STATUS_VALUES),
+      product_name: z.string().nullable(),
+    })
+    .nullable(),
   reason: z.enum(REVIEW_REPORT_REASON_VALUES),
   comment: z.string().nullable(),
   status: z.enum(['open', 'dismissed', 'upheld']),
@@ -166,6 +191,7 @@ export const ReviewReportSchema = z.object({
   resolved_at: z.iso.datetime().nullable(),
   created_at: z.iso.datetime(),
 });
+export type ReviewReport = z.infer<typeof ReviewReportSchema>;
 
 const PublishCondition = z.object({
   field: z.enum([
@@ -409,10 +435,11 @@ export const reviewList = registry.define({
   kind: 'list',
   title: 'List reviews',
   summary:
-    'Reviews in any status, filtered by status, product, customer, rating, verification, reply, open reports, locale, channel, moderation reason, source and creation date. `order` is `newest` (default) or `oldest` (the moderation queue).',
+    'Reviews in any status, filtered by status, product, category (with its subcategories), customer, rating, verification, reply, open reports, locale, channel, moderation reason, source and creation date. `order` is `newest` (default) or `oldest` (the moderation queue); `sort` `rating_desc`, `rating_asc`, `helpful` or `reports` sorts by that instead, newest first among equals.',
   input: listInput({
     status: QueryList(z.enum(REVIEW_STATUS_VALUES), 3).optional(),
     product_ids: QueryList(Id, 100).optional(),
+    category_ids: QueryList(Id, 20).optional(),
     customer_id: Id.optional(),
     rating: QueryList(QueryRating, 5).optional(),
     verified: QueryBoolean.optional(),
@@ -426,6 +453,7 @@ export const reviewList = registry.define({
     created_from: z.iso.datetime().optional(),
     created_to: z.iso.datetime().optional(),
     order: z.enum(['newest', 'oldest']).optional(),
+    sort: z.enum(REVIEW_ADMIN_SORT_VALUES).optional(),
   }),
   output: listOutput(ReviewSchema),
   permissions: ['reviews:read'],
@@ -438,7 +466,13 @@ export const reviewGet = registry.define({
   title: 'Get a review',
   summary: 'A review with its moderation signals, reply and reports.',
   input: z.object({ id: Id }),
-  output: ReviewSchema.extend({ reports: z.array(ReviewReportSchema) }),
+  output: ReviewSchema.extend({
+    reports: z.array(ReviewReportSchema),
+    /** The order of a verified purchase (F18), for the dashboard's link. */
+    order: z.object({ id: z.string(), number: z.string() }).nullable(),
+    /** The author's reviews in the environment (customer, or e-mail for a guest). */
+    author_stats: z.object({ reviews: z.number().int(), published: z.number().int() }),
+  }),
   permissions: ['reviews:read'],
 });
 
@@ -579,9 +613,10 @@ export const reviewReportsList = registry.define({
   surface: 'admin',
   kind: 'list',
   title: 'List review reports',
-  summary: 'Reports on reviews, filtered by status or review.',
+  summary: 'Reports on reviews, filtered by status, reason or review, each with the review in short.',
   input: listInput({
     status: z.enum(['open', 'dismissed', 'upheld']).optional(),
+    reason: QueryList(z.enum(REVIEW_REPORT_REASON_VALUES), 6).optional(),
     review_id: Id.optional(),
   }),
   output: listOutput(ReviewReportSchema),

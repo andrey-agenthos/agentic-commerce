@@ -20,7 +20,7 @@ import {
  */
 
 type Result = { status: number; body: Json };
-type Product = { id: string; variants: { id: string }[] };
+type Product = { id: string; name: string; variants: { id: string }[] };
 type Review = {
   id: string;
   status: string;
@@ -41,6 +41,7 @@ let admin: string;
 let pk: string;
 let channel: { uuid: string; id: string };
 const products: Product[] = [];
+let categoryId: string;
 
 let ipCounter = 40;
 const nextIp = () => `198.51.100.${String((ipCounter += 1) % 250)}`;
@@ -93,7 +94,7 @@ async function shopper(first = 'Amra', last = 'Kovač') {
 let orders = 0;
 
 /** A fulfilled F18 order of the customer with one line of the product: a verified purchase (§8.12). */
-async function buys(customer: { id: string; email: string }, product: Product) {
+async function buys(customer: { id: string; email: string }, product: Product): Promise<string> {
   orders += 1;
   const orderId = newId();
   const placedAt = new Date(Date.now() - 86_400_000);
@@ -155,6 +156,7 @@ async function buys(customer: { id: string; email: string }, product: Product) {
       tax_amount: '7.26',
     });
   });
+  return String(9000 + orders);
 }
 
 const summaryOf = async (product: Product) =>
@@ -234,6 +236,7 @@ beforeAll(async () => {
     201,
   );
   const category = ok<{ id: string }>(await post('/category', { name: uniqueName('Gym') }), 201);
+  categoryId = category.id;
   for (const name of ['Bench', 'Rack', 'Rope', 'Mat', 'Ball', 'Band', 'Kettlebell', 'Rower']) {
     products.push(
       ok<Product>(
@@ -549,5 +552,80 @@ describe('F14.12 reviews', () => {
       await get(`/product-rating-summary?product_ids=${product(0).id}`),
     );
     expect(summaries.items[0]?.review_count).toBe(1);
+  });
+
+  it('shows staff the product, variant, order and author of a review; filters by category and sorts (F14.13)', async () => {
+    const author = await shopper('Nermin', 'Hodžić');
+    const number = await buys(author, product(6));
+    await buys(author, product(7));
+    const five = ok<Submitted>(
+      await submit(author.token, {
+        product_id: product(6).id,
+        rating: 5,
+        title: 'Top',
+        body: 'Kettlebell je odličan. '.repeat(12),
+      }),
+    );
+    const two = ok<Submitted>(
+      await submit(author.token, { product_id: product(7).id, rating: 2, body: 'Škripi.' }),
+    );
+
+    type Detailed = Review & {
+      product: { id: string; name: string; thumbnail: string | null } | null;
+      variant: { id: string; name: string | null } | null;
+      order: { id: string; number: string } | null;
+      author_stats: { reviews: number; published: number };
+    };
+    const detail = ok<Detailed>(await get(`/review/${five.review.id}`));
+    expect(detail.product).toMatchObject({ id: product(6).id, name: product(6).name });
+    expect(detail.order?.number).toBe(number);
+    expect(detail.author_stats).toEqual({ reviews: 2, published: 1 });
+    const unbought = ok<Detailed>(await get(`/review/${two.review.id}`));
+    expect(unbought.product?.name).toBe(product(7).name);
+
+    const both = `customer_id=${author.id}`;
+    const inCategory = ok<{ items: Detailed[] }>(
+      await get(`/review?${both}&category_ids=${categoryId}`),
+    );
+    expect(inCategory.items.map((item) => item.id).sort()).toEqual(
+      [five.review.id, two.review.id].sort(),
+    );
+    expect(inCategory.items[0]?.product?.name).toBeTruthy();
+    const other = ok<{ id: string }>(await post('/category', { name: uniqueName('Prazno') }), 201);
+    const none = ok<{ items: Detailed[] }>(await get(`/review?${both}&category_ids=${other.id}`));
+    expect(none.items).toEqual([]);
+
+    const lowest = ok<{ items: Detailed[] }>(await get(`/review?${both}&sort=rating_asc&first=1`));
+    expect(lowest.items.map((item) => item.rating)).toEqual([2]);
+    const next = ok<{ items: Detailed[]; page_info: { end_cursor: string | null } }>(
+      await get(`/review?${both}&sort=rating_asc&first=1`),
+    );
+    const second = ok<{ items: Detailed[] }>(
+      await get(
+        `/review?${both}&sort=rating_asc&first=1&after=${next.page_info.end_cursor ?? ''}`,
+      ),
+    );
+    expect(second.items.map((item) => item.rating)).toEqual([5]);
+    const highest = ok<{ items: Detailed[] }>(await get(`/review?${both}&sort=rating_desc`));
+    expect(highest.items.map((item) => item.rating)).toEqual([5, 2]);
+
+    const reporter = await shopper('Edin', 'Kurt');
+    ok(await sf(`/reviews/${five.review.id}/report`, { reason: 'fake' }, { token: reporter.token }));
+    type Report = {
+      reason: string;
+      review: { rating: number; excerpt: string | null; product_name: string | null } | null;
+    };
+    const fake = ok<{ items: Report[] }>(
+      await get(`/review-report?review_id=${five.review.id}&reason=fake`),
+    );
+    expect(fake.items).toHaveLength(1);
+    expect(fake.items[0]?.review?.product_name).toBe(product(6).name);
+    expect(fake.items[0]?.review?.rating).toBe(5);
+    expect(fake.items[0]?.review?.excerpt?.endsWith('…')).toBe(true);
+    expect(fake.items[0]?.review?.excerpt?.length).toBeLessThanOrEqual(161);
+    const spam = ok<{ items: Report[] }>(
+      await get(`/review-report?review_id=${five.review.id}&reason=spam`),
+    );
+    expect(spam.items).toEqual([]);
   });
 });
