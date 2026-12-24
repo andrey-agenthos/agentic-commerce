@@ -54,7 +54,8 @@ pnpm install
 cp .env.example .env          # first time only
 pnpm stack:up                 # Postgres 17 + Redis
 pnpm db:migrate               # as commerce_owner
-pnpm dev                      # all apps in watch mode
+pnpm dev --concurrency=20     # all apps in watch mode
+pnpm dev:shop                 # only the API and the worker, enough for the shops
 pnpm check                    # format, lint, typecheck, test, build — what CI runs
 pnpm db:generate              # after changing packages/db/src/schema
 pnpm db:seed:olymp            # Olymp Sport stores + secret keys for web-shop-app (.local/olymp-seed.json)

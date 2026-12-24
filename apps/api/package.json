@@ -4,12 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "dev": "tsc -p tsconfig.build.json && (tsc -p tsconfig.build.json --watch --preserveWatchOutput & node --watch --env-file-if-exists=../../.env dist/main.js)",
+    "build": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.build.json",
+    "dev": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.build.json && (node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.build.json --watch --preserveWatchOutput & node --watch --env-file-if-exists=../../.env dist/main.js)",
     "start": "node dist/main.js",
-    "seed:dev": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/seed/dev-user.js",
-    "seed:olymp": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/seed/olymp.js",
-    "typecheck": "tsc --noEmit",
+    "seed:dev": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/seed/dev-user.js",
+    "seed:olymp": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/seed/olymp.js",
+    "typecheck": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
     "i18n": "node --env-file-if-exists=../../.env dist/i18n/cli.js",
     "test": "vitest run"
