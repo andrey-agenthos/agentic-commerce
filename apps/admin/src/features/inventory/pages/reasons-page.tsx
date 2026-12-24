@@ -65,7 +65,7 @@ export function ReasonsPage() {
   return (
     <>
       <PageHeader title={t(m.reasons.title)} />
-      <div className="flex max-w-4xl flex-col gap-6 p-6">
+      <div className="surface-card m-6 flex max-w-4xl flex-col gap-6 p-5">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-muted-fg text-left">

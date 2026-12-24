@@ -208,7 +208,7 @@ export function ChannelCreatePage() {
   return (
     <>
       <PageHeader title={t(m.createTitle)} />
-      <div className="flex max-w-2xl flex-col gap-5 p-6">
+      <div className="surface-card m-6 flex max-w-2xl flex-col gap-5 p-5">
         <nav aria-label={t(m.createTitle)}>
           <ol className="flex flex-wrap gap-3 text-sm">
             {STEPS.map((name, position) => (

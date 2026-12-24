@@ -100,6 +100,21 @@ body {
   box-shadow: var(--glow-card-selected);
 }
 
+/*
+ * A card on the canvas. The surfaces used inside it (inputs, table heads, hover) follow the card, so
+ * they stay visible in dark mode, where the card is lighter than the page.
+ */
+@utility surface-card {
+  --bg: var(--card);
+  --panel: var(--card-panel);
+  --subtle: var(--card-subtle);
+  --row-hover: var(--card-panel);
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--lift);
+}
+
 /* Numbers that line up: SKUs, prices, counts. */
 @utility num {
   font-family: var(--font-mono);

@@ -71,7 +71,7 @@ export function AttributesTab({ client, environmentId, writable, editing, onEdit
   });
 
   return (
-    <div className="flex flex-col gap-4 p-6">
+    <div className="surface-card m-6 flex flex-col gap-4 overflow-x-auto p-5">
       {inferred > 0 ? (
         <p role="status" className="bg-warn-bg text-warn-fg rounded-md px-3 py-2 text-sm">
           {t(m.attributes.inferredBanner, { count: inferred })}

@@ -381,10 +381,10 @@ function SettingsForm({ settings, writable }: { settings: Settings; writable: bo
 
   const dirty = Object.keys(changes).length > 0;
   return (
-    <div className="flex max-w-3xl flex-col gap-8 p-6 text-sm">
+    <div className="flex max-w-3xl flex-col gap-4 p-6 text-sm">
       {writable ? null : <p className="text-muted-fg">{t(m.readOnly)}</p>}
       {SECTIONS.map((section) => (
-        <section key={section.title.key} className="flex flex-col gap-3">
+        <section key={section.title.key} className="surface-card flex flex-col gap-3 p-5">
           <h3 className="font-medium">{t(section.title)}</h3>
           <div className="grid gap-3 sm:grid-cols-2">
             {section.fields.map((field) => (

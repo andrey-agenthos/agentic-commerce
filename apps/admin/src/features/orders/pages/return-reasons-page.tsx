@@ -142,7 +142,7 @@ export function ReturnReasonsPage() {
           ) : null
         }
       />
-      <div className="flex flex-col gap-4 p-6 text-sm">
+      <div className="surface-card m-6 flex flex-col gap-4 overflow-x-auto p-5 text-sm">
         <Tabs
           value={tab}
           onValueChange={(value) => {

@@ -180,7 +180,7 @@ export function LanguagesPage() {
           {problem}
         </p>
       ) : null}
-      <div className="p-6">
+      <div className="surface-card m-6 overflow-x-auto p-5">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-muted-fg text-left">

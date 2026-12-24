@@ -45,7 +45,7 @@ export function LimitsTab({ client, environmentId, writable, adding, onAdding }:
     <div className="flex flex-col gap-4 overflow-auto p-4 md:p-6">
       <section
         aria-label={t(m.limits.howOften)}
-        className="border-border bg-panel flex max-w-2xl flex-col gap-3 rounded-lg border p-4"
+        className="surface-card flex max-w-2xl flex-col gap-3 p-4"
       >
         <h2 className="text-sm font-medium">{t(m.limits.howOften)}</h2>
         <p className="text-muted-fg text-xs">{t(m.limits.howOftenHint)}</p>
@@ -284,7 +284,7 @@ function QuietHoursForm(props: {
   return (
     <section
       aria-label={t(m.limits.quietTitle)}
-      className="border-border bg-panel flex max-w-2xl flex-col gap-3 rounded-lg border p-4"
+      className="surface-card flex max-w-2xl flex-col gap-3 p-4"
     >
       <h2 className="text-sm font-medium">{t(m.limits.quietTitle)}</h2>
       <p className="text-muted-fg text-xs">{t(m.limits.quietHint)}</p>

@@ -18,6 +18,7 @@ export {
 export { Sheet } from './sheet';
 export { RadioGroup, RadioGroupItem } from './radio-group';
 export { Select, type SelectOption } from './select';
+export { SurfaceCanvas } from './surface-canvas';
 export { Switch } from './switch';
 export { Textarea } from './textarea';
 export { Tooltip, TooltipProvider } from './tooltip';

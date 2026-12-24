@@ -377,7 +377,13 @@ export function SeoSettingsPage() {
         }}
       >
         <p className="text-muted-fg text-sm">{t(m.description)}</p>
-        <fieldset disabled={!canWrite} className="flex flex-col gap-5">
+        <fieldset
+          disabled={!canWrite}
+          // The titles tab brings a card per page type; the others are one card.
+          className={
+            tab === 'titles' ? 'flex flex-col gap-4' : 'surface-card flex flex-col gap-5 p-5'
+          }
+        >
           {tab === 'general' ? (
             <>
               {dashboard.environment.banner === null ? null : (
@@ -610,10 +616,7 @@ export function SeoSettingsPage() {
             <>
               <p className="text-muted-fg text-sm">{t(m.titles.localesHint)}</p>
               {TEMPLATE_KINDS.map((kind) => (
-                <section
-                  key={kind}
-                  className="border-border flex flex-col gap-3 rounded-lg border p-4"
-                >
+                <section key={kind} className="surface-card flex flex-col gap-3 p-4">
                   <h2 className="text-sm font-semibold">{t(m.titles.types[kind])}</h2>
                   <Field
                     id={`seo-title-${kind}`}

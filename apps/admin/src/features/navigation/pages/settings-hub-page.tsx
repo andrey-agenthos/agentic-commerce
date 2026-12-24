@@ -48,7 +48,7 @@ export function SettingsHubPage() {
     .filter((group) => group.items.length > 0);
 
   return (
-    <div className="flex min-h-full flex-col">
+    <>
       <PageHeader
         title={t(settingsHubMessages.title)}
         actions={
@@ -64,33 +64,31 @@ export function SettingsHubPage() {
           />
         }
       />
-      <div className="bg-canvas flex-1">
-        {groups.length === 0 ? (
-          <EmptyPanel title={t(settingsHubMessages.empty, { query: q.trim() })} />
-        ) : (
-          <div className="mx-auto flex max-w-[1120px] flex-col gap-8 p-4 lg:gap-10 lg:p-6">
-            {groups.map((group) => (
-              <section
-                key={group.key}
-                aria-labelledby={`settings-group-${group.key}`}
-                className="grid gap-x-8 gap-y-2 lg:grid-cols-[200px_minmax(0,1fr)]"
-              >
-                <h2 id={`settings-group-${group.key}`} className="text-sm font-medium lg:pt-4">
-                  {group.name}
-                </h2>
-                <ul className="grid gap-3 sm:grid-cols-2">
-                  {group.items.map((item) => (
-                    <li key={item.key}>
-                      <SettingsCard item={item} location={location} icon={navIcon(item.key)} />
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
+      {groups.length === 0 ? (
+        <EmptyPanel title={t(settingsHubMessages.empty, { query: q.trim() })} />
+      ) : (
+        <div className="mx-auto flex max-w-[1120px] flex-col gap-8 p-4 lg:gap-10 lg:p-6">
+          {groups.map((group) => (
+            <section
+              key={group.key}
+              aria-labelledby={`settings-group-${group.key}`}
+              className="grid gap-x-8 gap-y-2 lg:grid-cols-[200px_minmax(0,1fr)]"
+            >
+              <h2 id={`settings-group-${group.key}`} className="text-sm font-medium lg:pt-4">
+                {group.name}
+              </h2>
+              <ul className="grid gap-3 sm:grid-cols-2">
+                {group.items.map((item) => (
+                  <li key={item.key}>
+                    <SettingsCard item={item} location={location} icon={navIcon(item.key)} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -105,7 +103,7 @@ function SettingsCard({ item, location, icon: Icon }: SettingsCardProps) {
       href={navItemHref(location, item)}
       aria-labelledby={id}
       aria-describedby={description ? `${id}-description` : undefined}
-      className="bg-card border-border hover:border-border-strong shadow-[var(--lift)] focus-visible:border-accent focus-visible:glow-focus flex h-full gap-3 rounded-lg border p-4 outline-none"
+      className="surface-card hover:border-border-strong focus-visible:border-accent focus-visible:glow-focus flex h-full gap-3 p-4 outline-none"
     >
       <Icon aria-hidden="true" className="mt-px size-[18px] shrink-0" strokeWidth={1.75} />
       <span className="min-w-0 flex-1">

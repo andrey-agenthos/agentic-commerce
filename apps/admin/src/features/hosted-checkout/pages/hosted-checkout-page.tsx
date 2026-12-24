@@ -177,11 +177,8 @@ export function HostedCheckoutPage() {
               void submit(event);
             }}
           >
-            <fieldset
-              disabled={!canWrite}
-              className="border-border flex flex-col gap-5 rounded-lg border p-5"
-            >
-              <legend className="px-1 text-sm font-semibold">{t(m.branding.title)}</legend>
+            <fieldset disabled={!canWrite} className="surface-card flex flex-col gap-5 p-5">
+              <legend className="float-left text-sm font-semibold">{t(m.branding.title)}</legend>
               <div className="grid gap-5 md:grid-cols-2">
                 <Controller
                   control={control}
@@ -355,11 +352,8 @@ export function HostedCheckoutPage() {
               />
             </fieldset>
 
-            <fieldset
-              disabled={!canWrite}
-              className="border-border flex flex-col gap-4 rounded-lg border p-5"
-            >
-              <legend className="px-1 text-sm font-semibold">{t(m.links.title)}</legend>
+            <fieldset disabled={!canWrite} className="surface-card flex flex-col gap-4 p-5">
+              <legend className="float-left text-sm font-semibold">{t(m.links.title)}</legend>
               <Toggle
                 control={control}
                 name="cart_permalinks_enabled"
@@ -389,7 +383,7 @@ export function HostedCheckoutPage() {
             </fieldset>
 
             {canWrite ? (
-              <div className="bg-bg border-border sticky bottom-0 flex items-center gap-3 border-t py-3">
+              <div className="surface-card sticky bottom-4 flex items-center gap-3 px-5 py-3">
                 <Button type="submit" disabled={formState.isSubmitting || !formState.isDirty}>
                   {formState.isSubmitting ? t(m.saving) : t(m.save)}
                 </Button>
@@ -405,7 +399,7 @@ export function HostedCheckoutPage() {
             ) : null}
           </form>
 
-          <section className="border-border flex flex-col gap-4 rounded-lg border p-5">
+          <section className="surface-card flex flex-col gap-4 p-5">
             <h2 className="text-sm font-semibold">{t(m.channels.title)}</h2>
             {settings.channels.length === 0 ? (
               <p className="text-muted-fg text-sm">{t(m.channels.none)}</p>
@@ -420,7 +414,7 @@ export function HostedCheckoutPage() {
             )}
           </section>
         </div>
-        <div className="xl:sticky xl:top-4 xl:self-start">
+        <div className="surface-card p-5 xl:sticky xl:top-4 xl:self-start">
           <BrandingPreview
             colors={colors}
             font={watched.font ?? settings.font}
@@ -529,10 +523,7 @@ function StatusCard({
   };
 
   return (
-    <section
-      className="border-border flex flex-col gap-3 rounded-lg border p-5"
-      data-testid="hosted-status"
-    >
+    <section className="surface-card flex flex-col gap-3 p-5" data-testid="hosted-status">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <h2 className="text-sm font-semibold">{t(m.status.title)}</h2>

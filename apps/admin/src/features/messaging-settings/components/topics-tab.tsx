@@ -78,89 +78,91 @@ export function TopicsTab(props: Props) {
       {topics.length === 0 ? (
         <p className="text-muted-fg text-sm">{t(m.topics.empty)}</p>
       ) : (
-        <table className="border-border bg-panel w-full rounded-lg border text-sm">
-          <thead>
-            <tr className="text-muted-fg text-left">
-              <th className="px-4 py-2 font-medium">{t(m.topics.column.name)}</th>
-              <th className="px-4 py-2 font-medium">{t(m.topics.column.channels)}</th>
-              <th className="px-4 py-2 font-medium">{t(m.topics.column.defaultStatus)}</th>
-              <th className="px-4 py-2 font-medium">{t(m.topics.column.flags)}</th>
-              {writable ? (
-                <th className="px-4 py-2 text-right font-medium">{t(m.topics.column.actions)}</th>
-              ) : null}
-            </tr>
-          </thead>
-          <tbody>
-            {topics.map((topic, index) => (
-              <tr key={topic.id} className="border-border border-t">
-                <td className="px-4 py-2">
-                  <div className="font-medium">{topic.name}</div>
-                  <div className="num text-muted-fg text-xs">{topic.key}</div>
-                </td>
-                <td className="px-4 py-2">
-                  {topic.channels.map((channel) => t(m.channel[channel])).join(', ')}
-                </td>
-                <td className="px-4 py-2">{t(m.topics.defaultStatus[topic.default_status])}</td>
-                <td className="px-4 py-2">
-                  <span className="inline-flex flex-wrap gap-1">
-                    {topic.is_system ? (
-                      <StatusBadge tone="info">{t(m.topics.system)}</StatusBadge>
-                    ) : null}
-                    {topic.status === 'archived' ? (
-                      <StatusBadge tone="neutral">{t(m.topics.archived)}</StatusBadge>
-                    ) : null}
-                    {topic.is_public ? null : (
-                      <StatusBadge tone="neutral">{t(m.topics.hidden)}</StatusBadge>
-                    )}
-                    {topic.requires_double_opt_in ? (
-                      <StatusBadge tone="warn">{t(m.topics.doubleOptIn)}</StatusBadge>
-                    ) : null}
-                  </span>
-                </td>
+        <div className="surface-card overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-muted-fg text-left">
+                <th className="px-4 py-2 font-medium">{t(m.topics.column.name)}</th>
+                <th className="px-4 py-2 font-medium">{t(m.topics.column.channels)}</th>
+                <th className="px-4 py-2 font-medium">{t(m.topics.column.defaultStatus)}</th>
+                <th className="px-4 py-2 font-medium">{t(m.topics.column.flags)}</th>
                 {writable ? (
-                  <td className="px-4 py-2">
-                    <span className="flex justify-end gap-2">
-                      <Button
-                        aria-label={t(m.topics.moveUp, { name: topic.name })}
-                        disabled={run.isPending || index === 0}
-                        onClick={() => {
-                          move(index, -1);
-                        }}
-                      >
-                        <ArrowUp aria-hidden="true" className="size-3.5" />
-                      </Button>
-                      <Button
-                        aria-label={t(m.topics.moveDown, { name: topic.name })}
-                        disabled={run.isPending || index === topics.length - 1}
-                        onClick={() => {
-                          move(index, 1);
-                        }}
-                      >
-                        <ArrowDown aria-hidden="true" className="size-3.5" />
-                      </Button>
-                      <Button
-                        onClick={() => {
-                          setEditing(topic);
-                        }}
-                      >
-                        {t(m.topics.edit)}
-                      </Button>
-                      <Button
-                        disabled={run.isPending}
-                        onClick={() => {
-                          if (topic.status === 'archived') run.mutate({ kind: 'archive', topic });
-                          else setArchiving(topic);
-                        }}
-                      >
-                        {t(topic.status === 'archived' ? m.topics.restore : m.topics.archive)}
-                      </Button>
-                    </span>
-                  </td>
+                  <th className="px-4 py-2 text-right font-medium">{t(m.topics.column.actions)}</th>
                 ) : null}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {topics.map((topic, index) => (
+                <tr key={topic.id} className="border-border border-t">
+                  <td className="px-4 py-2">
+                    <div className="font-medium">{topic.name}</div>
+                    <div className="num text-muted-fg text-xs">{topic.key}</div>
+                  </td>
+                  <td className="px-4 py-2">
+                    {topic.channels.map((channel) => t(m.channel[channel])).join(', ')}
+                  </td>
+                  <td className="px-4 py-2">{t(m.topics.defaultStatus[topic.default_status])}</td>
+                  <td className="px-4 py-2">
+                    <span className="inline-flex flex-wrap gap-1">
+                      {topic.is_system ? (
+                        <StatusBadge tone="info">{t(m.topics.system)}</StatusBadge>
+                      ) : null}
+                      {topic.status === 'archived' ? (
+                        <StatusBadge tone="neutral">{t(m.topics.archived)}</StatusBadge>
+                      ) : null}
+                      {topic.is_public ? null : (
+                        <StatusBadge tone="neutral">{t(m.topics.hidden)}</StatusBadge>
+                      )}
+                      {topic.requires_double_opt_in ? (
+                        <StatusBadge tone="warn">{t(m.topics.doubleOptIn)}</StatusBadge>
+                      ) : null}
+                    </span>
+                  </td>
+                  {writable ? (
+                    <td className="px-4 py-2">
+                      <span className="flex justify-end gap-2">
+                        <Button
+                          aria-label={t(m.topics.moveUp, { name: topic.name })}
+                          disabled={run.isPending || index === 0}
+                          onClick={() => {
+                            move(index, -1);
+                          }}
+                        >
+                          <ArrowUp aria-hidden="true" className="size-3.5" />
+                        </Button>
+                        <Button
+                          aria-label={t(m.topics.moveDown, { name: topic.name })}
+                          disabled={run.isPending || index === topics.length - 1}
+                          onClick={() => {
+                            move(index, 1);
+                          }}
+                        >
+                          <ArrowDown aria-hidden="true" className="size-3.5" />
+                        </Button>
+                        <Button
+                          onClick={() => {
+                            setEditing(topic);
+                          }}
+                        >
+                          {t(m.topics.edit)}
+                        </Button>
+                        <Button
+                          disabled={run.isPending}
+                          onClick={() => {
+                            if (topic.status === 'archived') run.mutate({ kind: 'archive', topic });
+                            else setArchiving(topic);
+                          }}
+                        >
+                          {t(topic.status === 'archived' ? m.topics.restore : m.topics.archive)}
+                        </Button>
+                      </span>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       <PreferenceCenterForm client={client} environmentId={environmentId} writable={writable} />
       {props.adding || editing ? (
@@ -243,10 +245,7 @@ function PreferenceCenterForm(props: {
   });
 
   return (
-    <section
-      aria-label={t(m.topics.center.title)}
-      className="border-border bg-panel flex flex-col gap-3 rounded-lg border p-4"
-    >
+    <section aria-label={t(m.topics.center.title)} className="surface-card flex flex-col gap-3 p-4">
       <h2 className="text-sm font-medium">{t(m.topics.center.title)}</h2>
       <form
         className="flex max-w-xl flex-col gap-3"

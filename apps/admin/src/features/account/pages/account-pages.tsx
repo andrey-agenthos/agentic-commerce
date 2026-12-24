@@ -5,7 +5,7 @@ import {
   type ThemePreference,
 } from '../../../shared/hooks/use-theme-preference';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
-import { PageHeader, RadioGroup, RadioGroupItem } from '../../../shared/ui';
+import { PageHeader, RadioGroup, RadioGroupItem, SurfaceCanvas } from '../../../shared/ui';
 import { switchTargetsQuery } from '../../dashboard';
 import { myOrganizationsQuery } from '../../organizations';
 import { accountMessages } from '../messages';
@@ -75,9 +75,9 @@ export function AccountNotificationsPage() {
   const router = useRouter();
   const { data: targets } = useSuspenseQuery(switchTargetsQuery(router.options.context.api));
   return (
-    <>
+    <SurfaceCanvas>
       <PageHeader title={t(accountMessages.sections.notifications)} />
-      <div className="flex flex-col gap-3 p-4 text-sm">
+      <div className="surface-card m-6 flex max-w-3xl flex-col gap-3 p-5 text-sm">
         <p className="text-muted-fg">{t(accountMessages.notificationsBody)}</p>
         <ul className="flex flex-col gap-1">
           {targets.environments.map((environment) => {
@@ -107,7 +107,7 @@ export function AccountNotificationsPage() {
           })}
         </ul>
       </div>
-    </>
+    </SurfaceCanvas>
   );
 }
 

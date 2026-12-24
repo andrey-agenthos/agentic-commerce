@@ -84,7 +84,7 @@ export function NotificationSettingsPage() {
   return (
     <>
       <PageHeader title={t(m.title)} />
-      <div className="flex flex-col gap-6 p-6">
+      <div className="flex flex-col gap-4 p-6">
         {data.email_provider_missing ? (
           <p role="alert" className="text-warn-fg flex flex-wrap gap-1 text-sm">
             <span>{t(m.providerMissing)}</span>
@@ -108,8 +108,8 @@ export function NotificationSettingsPage() {
           if (items.length === 0) return null;
           const title = t(m.groups[group] ?? m.title);
           return (
-            <section key={group} aria-label={title}>
-              <h2 className="mb-2 text-base font-semibold">{title}</h2>
+            <section key={group} aria-label={title} className="surface-card overflow-x-auto p-5">
+              <h2 className="mb-2 text-sm font-semibold">{title}</h2>
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-muted-fg text-left">

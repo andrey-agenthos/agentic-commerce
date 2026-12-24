@@ -351,7 +351,7 @@ export function ImagePresetsPage() {
           ) : null
         }
       />
-      <div className="flex flex-col gap-4 overflow-y-auto p-6">
+      <div className="surface-card m-6 flex flex-col gap-4 overflow-x-auto p-5">
         <p className="text-muted-fg text-sm">{t(m.intro)}</p>
         <p className="num text-sm">
           {t(m.pregenerateCount, { count: pregenerated, max: MAX_PREGENERATED })}

@@ -240,7 +240,7 @@ export function CarrierEditor({ account }: Props) {
           {t(m.modes[account.mode])}
         </StatusBadge>
       </PageHeader>
-      <div className="flex max-w-4xl flex-col gap-6 p-6">
+      <div className="flex max-w-4xl flex-col gap-4 p-6">
         {problem ? (
           <p role="alert" className="text-bad-fg text-sm">
             {problem}
@@ -251,7 +251,7 @@ export function CarrierEditor({ account }: Props) {
             {notice}
           </p>
         ) : null}
-        <section className="flex flex-col gap-3">
+        <section className="surface-card flex flex-col gap-3 p-5">
           <h2 className="text-sm font-semibold">{t(m.detail.general)}</h2>
           <div className="grid grid-cols-2 gap-4">
             {field(t(m.detail.name), <Input {...form.register('name', { required: true })} />)}
@@ -272,7 +272,7 @@ export function CarrierEditor({ account }: Props) {
             <span>{t(m.detail.active)}</span>
           </div>
         </section>
-        <section className="flex flex-col gap-3">
+        <section className="surface-card flex flex-col gap-3 p-5">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold">{t(m.detail.services)}</h2>
             <Button
@@ -328,7 +328,7 @@ export function CarrierEditor({ account }: Props) {
             </tbody>
           </table>
         </section>
-        <section className="flex flex-col gap-3">
+        <section className="surface-card flex flex-col gap-3 p-5">
           <h2 className="text-sm font-semibold">{t(m.detail.labels)}</h2>
           <div className="grid grid-cols-2 gap-4">
             {field(
@@ -378,7 +378,7 @@ export function CarrierEditor({ account }: Props) {
             )}
           </div>
         </section>
-        <section className="flex flex-col gap-2">
+        <section className="surface-card flex flex-col gap-2 p-5">
           <h2 className="text-sm font-semibold">{t(m.pickup.section)}</h2>
           {provider === null ? (
             <p className="text-muted-fg text-sm">{t(m.pickup.noPoints)}</p>
@@ -406,7 +406,7 @@ export function CarrierEditor({ account }: Props) {
             </div>
           )}
         </section>
-        <section className="flex flex-col gap-2">
+        <section className="surface-card flex flex-col gap-2 p-5">
           <h2 className="text-sm font-semibold">{t(m.detail.health)}</h2>
           <dl className="grid grid-cols-2 gap-4 text-sm">
             <div>

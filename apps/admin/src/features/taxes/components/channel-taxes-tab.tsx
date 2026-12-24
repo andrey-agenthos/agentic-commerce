@@ -121,9 +121,9 @@ function ChannelTaxesForm({ channelId, config, appsAvailable, writable }: FormPr
   );
 
   return (
-    <div className="flex max-w-3xl flex-col gap-6 p-6">
+    <div className="flex max-w-3xl flex-col gap-4 p-6">
       {writable ? null : <p className="text-muted-fg text-sm">{t(m.channel.readOnly)}</p>}
-      <section className="flex flex-col gap-3">
+      <section className="surface-card flex flex-col gap-3 p-5">
         {toggle('charge_taxes')}
         {toggle('prices_entered_with_tax')}
         {toggle('display_gross_prices')}
@@ -171,7 +171,7 @@ function ChannelTaxesForm({ channelId, config, appsAvailable, writable }: FormPr
         <section
           role="alertdialog"
           aria-label={t(m.channel.conversionTitle)}
-          className="border-border rounded border p-4"
+          className="surface-card p-5"
         >
           <h3 className="text-sm font-medium">{t(m.channel.conversionTitle)}</h3>
           <p className="text-muted-fg mt-1 text-sm">{t(m.channel.conversionBody)}</p>
@@ -222,7 +222,7 @@ function ChannelTaxesForm({ channelId, config, appsAvailable, writable }: FormPr
         </div>
       ) : null}
 
-      <section>
+      <section className="surface-card p-5">
         <h3 className="mb-2 text-sm font-medium">{t(m.channel.effective)}</h3>
         <table className="w-full text-sm">
           <thead>

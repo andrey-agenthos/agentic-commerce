@@ -299,7 +299,7 @@ export function TaxesPage() {
       {tab === 'simulator' ? <SimulatorTab classes={classes.items} /> : null}
 
       {tab === 'rates' ? (
-        <section className="p-6">
+        <section className="surface-card m-6 overflow-x-auto p-5">
           {rates.items.length === 0 && countries.length === 0 ? (
             <p className="text-muted-fg text-sm">{t(m.rates.empty)}</p>
           ) : null}
@@ -376,7 +376,7 @@ export function TaxesPage() {
           ) : null}
         </section>
       ) : tab === 'classes' ? (
-        <section className="p-6">
+        <section className="surface-card m-6 overflow-x-auto p-5">
           {classes.items.length === 0 ? (
             <p className="text-muted-fg text-sm">{t(m.classes.empty)}</p>
           ) : (

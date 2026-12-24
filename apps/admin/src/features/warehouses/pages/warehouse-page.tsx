@@ -121,7 +121,7 @@ export function WarehousePage() {
           readOnly={!canWrite}
           onSubmit={save}
         />
-        <section className="max-w-2xl">
+        <section className="surface-card max-w-2xl p-5">
           <h2 className="mb-2 text-sm font-semibold">{t(m.detail.holidays)}</h2>
           {warehouse.holidays.length === 0 ? (
             <p className="text-muted-fg text-sm">{t(m.detail.noHolidays)}</p>

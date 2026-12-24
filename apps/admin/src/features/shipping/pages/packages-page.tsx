@@ -107,7 +107,7 @@ export function PackagesPage() {
   return (
     <>
       <PageHeader title={t(m.title)} actions={actions} />
-      <div className="flex flex-col gap-4 p-6">
+      <div className="surface-card m-6 flex flex-col gap-4 overflow-x-auto p-5">
         {problem ? (
           <p role="alert" className="text-bad-fg text-sm">
             {problem}

@@ -384,7 +384,7 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
       {query.isError && query.data ? (
         <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />
       ) : null}
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="in-[.surface-canvas]:surface-card flex min-h-0 flex-1 flex-col in-[.surface-canvas]:m-4 in-[.surface-canvas]:overflow-hidden">
         <ListResults
           // Selection and cursor trail belong to one result set.
           key={stateSignature(state)}

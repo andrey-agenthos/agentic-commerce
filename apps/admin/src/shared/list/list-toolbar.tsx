@@ -115,7 +115,7 @@ export function ListToolbar({
   const t = useT();
   const active = state.chips.length > 0 || state.q !== '' || (!!state.channel && !channelLocked);
   return (
-    <div className="border-border flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2">
+    <div className="bg-bg border-border flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2">
       <SearchBox key={searchKey} value={state.q} onCommit={onSearch} />
       <ul aria-label={t(listMessages.activeFilters)} className="flex flex-wrap items-center gap-2">
         {state.chips.map((chip, index) => (

@@ -140,7 +140,7 @@ export function WarehouseForm({ warehouse, readOnly = false, onSubmit }: Props) 
 
   return (
     <form
-      className="flex max-w-2xl flex-col gap-5"
+      className="surface-card flex max-w-2xl flex-col gap-5 p-5"
       onSubmit={(event) => {
         void submit(event);
       }}

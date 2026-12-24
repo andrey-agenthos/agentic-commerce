@@ -181,7 +181,7 @@ export function SectionForm({ def, groups, settings, environmentId, canWrite }: 
 
   return (
     <form
-      className="flex flex-col gap-6 p-6"
+      className="flex max-w-3xl flex-col gap-4 p-6"
       noValidate
       onSubmit={(event) => {
         setSaved(false);
@@ -189,9 +189,12 @@ export function SectionForm({ def, groups, settings, environmentId, canWrite }: 
       }}
     >
       {groups.map((group, index) => (
-        <fieldset key={group.heading?.key ?? index} className="flex flex-col gap-3">
+        <fieldset
+          key={group.heading?.key ?? index}
+          className="surface-card flex min-w-0 flex-col gap-3 p-5"
+        >
           {group.heading ? (
-            <legend className="mb-2 text-base font-semibold">{t(group.heading)}</legend>
+            <legend className="float-left mb-1 text-sm font-semibold">{t(group.heading)}</legend>
           ) : null}
           {group.fields.map((field) => (
             <FieldRow

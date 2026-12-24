@@ -183,15 +183,15 @@ export function OrderSettingsPage() {
           ) : null
         }
       />
-      <div className="flex flex-col gap-6 p-6 text-sm">
-        <section className="flex flex-col gap-2">
+      <div className="flex flex-col gap-4 p-6 text-sm">
+        <section className="surface-card flex flex-col gap-2 p-5">
           <h2 className="font-semibold">{t(m.channels)}</h2>
           {channels.items.length === 0 ? <p>{t(m.noChannels)}</p> : null}
           <div className="overflow-x-auto">
             <table className="min-w-full">
               <thead className="text-muted-fg text-left align-bottom">
                 <tr>
-                  <th className="bg-surface sticky left-0 py-1 pr-3 font-normal">{t(m.channel)}</th>
+                  <th className="bg-bg sticky left-0 py-1 pr-3 font-normal">{t(m.channel)}</th>
                   {COLUMNS.map((column) => (
                     <th key={column.key} className="px-2 py-1 font-normal">
                       <div>{t(column.label)}</div>
@@ -217,7 +217,7 @@ export function OrderSettingsPage() {
                   const href = `${base}/settings/channels/${row.channel_id}?tab=orders`;
                   return (
                     <tr key={row.channel_id} className="border-border border-t">
-                      <td className="bg-surface sticky left-0 py-2 pr-3">
+                      <td className="bg-bg sticky left-0 py-2 pr-3">
                         <div className="font-medium">{channel?.name}</div>
                         <div className="text-muted-fg">{channel?.currency_code}</div>
                       </td>
@@ -276,7 +276,7 @@ export function OrderSettingsPage() {
           ))}
           {saved ? <p role="status">{t(m.saved)}</p> : null}
         </section>
-        <section className="border-border flex flex-col gap-1 rounded-lg border p-4">
+        <section className="surface-card flex flex-col gap-1 p-5">
           <h2 className="font-semibold">{t(reasonMessages.title)}</h2>
           <p className="text-muted-fg">
             {t(reasonMessages.card, { returns: returnCount, refunds: refundCount })}

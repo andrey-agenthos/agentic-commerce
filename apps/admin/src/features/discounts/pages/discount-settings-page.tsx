@@ -73,7 +73,7 @@ export function DiscountSettingsPage() {
     <>
       <PageHeader title={t(m.title)} />
       <form
-        className="flex max-w-2xl flex-col gap-5 p-6"
+        className="surface-card m-6 flex max-w-2xl flex-col gap-5 p-5"
         onSubmit={(event) => {
           void submit(event);
         }}

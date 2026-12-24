@@ -18,6 +18,7 @@ import {
   Input,
   PageHeader,
   Select,
+  SurfaceCanvas,
   Tooltip,
 } from '../../../shared/ui';
 import { staffAlertTypesQuery, staffPreferencesQuery } from '../api/queries';
@@ -196,7 +197,7 @@ export function NotificationsPage() {
   const visible = types.items.filter((alert) => alert.user_has_permission);
 
   return (
-    <>
+    <SurfaceCanvas>
       <PageHeader
         title={t(m.title)}
         actions={
@@ -219,14 +220,14 @@ export function NotificationsPage() {
           {message.text}
         </p>
       ) : null}
-      <div className="flex flex-col gap-6 p-6">
+      <div className="flex flex-col gap-4 p-6">
         {visible.length === 0 ? <p className="text-muted-fg text-sm">{t(m.noRows)}</p> : null}
         {ALERT_GROUPS.map((group) => {
           const alerts = visible.filter((alert) => alert.group === group);
           if (alerts.length === 0) return null;
           return (
-            <section key={group}>
-              <h2 className="mb-2 text-base font-semibold">{t(m.groups[group] ?? m.title)}</h2>
+            <section key={group} className="surface-card overflow-x-auto p-5">
+              <h2 className="mb-2 text-sm font-semibold">{t(m.groups[group] ?? m.title)}</h2>
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-muted-fg text-left">
@@ -342,6 +343,6 @@ export function NotificationsPage() {
           );
         })}
       </div>
-    </>
+    </SurfaceCanvas>
   );
 }

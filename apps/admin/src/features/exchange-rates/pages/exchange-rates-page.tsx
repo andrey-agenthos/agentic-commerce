@@ -205,8 +205,8 @@ export function ExchangeRatesPage() {
           {notice}
         </p>
       ) : null}
-      <section className="flex max-w-2xl flex-col gap-3 p-6">
-        <h2 className="text-base font-semibold">{t(m.settings.heading)}</h2>
+      <section className="surface-card m-6 flex max-w-2xl flex-col gap-3 p-5">
+        <h2 className="text-sm font-semibold">{t(m.settings.heading)}</h2>
         {field(
           'xr-provider',
           m.settings.provider,
@@ -302,8 +302,8 @@ export function ExchangeRatesPage() {
           <p className="text-muted-fg text-sm">{t(m.readOnly)}</p>
         )}
       </section>
-      <section className="p-6">
-        <h2 className="mb-2 text-base font-semibold">{t(m.rates.heading)}</h2>
+      <section className="surface-card m-6 overflow-x-auto p-5">
+        <h2 className="mb-2 text-sm font-semibold">{t(m.rates.heading)}</h2>
         {rates.items.length === 0 ? (
           <p className="text-muted-fg text-sm">{t(m.rates.empty)}</p>
         ) : (

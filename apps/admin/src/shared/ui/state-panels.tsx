@@ -13,7 +13,10 @@ export function ErrorPanel({ error, onRetry }: ErrorPanelProps) {
   const t = useT();
   const api = error instanceof ApiRequestError ? error : null;
   return (
-    <div role="alert" className="border-border bg-panel flex flex-col gap-2 rounded-lg border p-4">
+    <div
+      role="alert"
+      className="border-border bg-panel in-[.surface-canvas]:surface-card flex flex-col gap-2 rounded-lg border p-4"
+    >
       <p className="text-bad-fg font-medium">{t(uiMessages.errorTitle)}</p>
       <p className="text-sm">{api?.message ?? t(uiMessages.errorGeneric)}</p>
       <p className="text-muted-fg flex gap-3 text-xs">

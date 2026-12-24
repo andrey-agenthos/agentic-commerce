@@ -119,7 +119,8 @@ type DetailLayoutProps = { header: ReactNode; main: ReactNode; rail?: ReactNode 
 /** Main column (about two thirds) and right rail (about one third) under the header (12.8). */
 export function DetailLayout({ header, main, rail }: DetailLayoutProps) {
   return (
-    <div className="flex flex-col gap-4 p-6">
+    // A page header given here is inset, so it shows the page behind it and not a strip of its own.
+    <div className="flex flex-col gap-4 p-6 [&>header]:bg-transparent">
       {header}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="flex flex-col gap-4 lg:col-span-2">{main}</div>

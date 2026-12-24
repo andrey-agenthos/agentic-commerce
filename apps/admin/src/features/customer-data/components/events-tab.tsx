@@ -138,7 +138,7 @@ export function EventsTab({
   });
 
   return (
-    <div className="flex flex-col gap-4 p-6">
+    <div className="surface-card m-6 flex flex-col gap-4 overflow-x-auto p-5">
       <div className="flex items-center gap-3">
         <Input
           aria-label={t(m.events.search)}

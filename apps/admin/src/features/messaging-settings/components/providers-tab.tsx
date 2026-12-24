@@ -106,11 +106,7 @@ export function ProvidersTab(props: Props) {
       {MESSAGING_CHANNEL_VALUES.map((channel) => {
         const configs = data.items.filter((item) => item.channel === channel);
         return (
-          <section
-            key={channel}
-            aria-label={t(m.channel[channel])}
-            className="border-border bg-panel rounded-lg border"
-          >
+          <section key={channel} aria-label={t(m.channel[channel])} className="surface-card">
             <h2 className="border-border border-b px-4 py-2 text-sm font-medium">
               {t(m.channel[channel])}
             </h2>

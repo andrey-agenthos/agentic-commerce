@@ -51,7 +51,7 @@ export function SimulatorTab({ classes }: { classes: TaxClass[] }) {
   };
 
   return (
-    <section className="flex max-w-4xl flex-col gap-6 p-6">
+    <section className="surface-card m-6 flex max-w-4xl flex-col gap-6 p-5">
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-sm">
           {t(m.simulator.channel)}

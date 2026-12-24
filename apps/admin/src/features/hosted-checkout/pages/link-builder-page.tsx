@@ -76,7 +76,7 @@ export function LinkBuilderPage() {
             {t(m.builder.disabled)}
           </p>
         ) : null}
-        <section className="border-border flex flex-col gap-4 rounded-lg border p-5">
+        <section className="surface-card flex flex-col gap-4 p-5">
           {settings.channels.length > 1 ? (
             <Select
               aria-label={t(m.builder.channel)}
@@ -186,7 +186,7 @@ export function LinkBuilderPage() {
           ) : null}
         </section>
         {built ? (
-          <section className="border-border flex flex-col gap-4 rounded-lg border p-5">
+          <section className="surface-card flex flex-col gap-4 p-5">
             <Field id={urlId} label={t(m.builder.url)}>
               <div className="flex gap-2">
                 <Input id={urlId} readOnly value={built.url} />

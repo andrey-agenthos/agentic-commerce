@@ -40,6 +40,7 @@ import { Route as OrgSlugStoreSlugEnvSlugDeliverabilityRouteImport } from './rou
 import { Route as OrgSlugStoreSlugEnvSlugLoyaltyRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.loyalty'
 import { Route as OrgSlugStoreSlugEnvSlugMessagesRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.messages'
 import { Route as OrgSlugStoreSlugEnvSlugSegmentsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.segments'
+import { Route as OrgSlugStoreSlugEnvSlugSettingsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings'
 import { Route as OOrgSlugBillingIndexRouteImport } from './routes/o.$orgSlug.billing.index'
 import { Route as OOrgSlugBillingInvoicesRouteImport } from './routes/o.$orgSlug.billing.invoices'
 import { Route as OOrgSlugBillingPaymentRouteImport } from './routes/o.$orgSlug.billing.payment'
@@ -323,6 +324,12 @@ const OrgSlugStoreSlugEnvSlugSegmentsRoute =
   OrgSlugStoreSlugEnvSlugSegmentsRouteImport.update({
     id: '/segments',
     path: '/segments',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugSettingsRoute =
+  OrgSlugStoreSlugEnvSlugSettingsRouteImport.update({
+    id: '/settings',
+    path: '/settings',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
 const OOrgSlugBillingIndexRoute = OOrgSlugBillingIndexRouteImport.update({
@@ -706,93 +713,93 @@ const OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute =
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsIndexRoute =
   OrgSlugStoreSlugEnvSlugSettingsIndexRouteImport.update({
-    id: '/settings/',
-    path: '/settings/',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/',
+    path: '/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsBrandingRoute =
   OrgSlugStoreSlugEnvSlugSettingsBrandingRouteImport.update({
-    id: '/settings/branding',
-    path: '/settings/branding',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/branding',
+    path: '/branding',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute =
   OrgSlugStoreSlugEnvSlugSettingsCustomerDataRouteImport.update({
-    id: '/settings/customer-data',
-    path: '/settings/customer-data',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/customer-data',
+    path: '/customer-data',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute =
   OrgSlugStoreSlugEnvSlugSettingsDataRetentionRouteImport.update({
-    id: '/settings/data-retention',
-    path: '/settings/data-retention',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/data-retention',
+    path: '/data-retention',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute =
   OrgSlugStoreSlugEnvSlugSettingsDiscountsRouteImport.update({
-    id: '/settings/discounts',
-    path: '/settings/discounts',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/discounts',
+    path: '/discounts',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute =
   OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRouteImport.update({
-    id: '/settings/exchange-rates',
-    path: '/settings/exchange-rates',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/exchange-rates',
+    path: '/exchange-rates',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsGeneralRoute =
   OrgSlugStoreSlugEnvSlugSettingsGeneralRouteImport.update({
-    id: '/settings/general',
-    path: '/settings/general',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/general',
+    path: '/general',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRoute =
   OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRouteImport.update({
-    id: '/settings/inventory-reasons',
-    path: '/settings/inventory-reasons',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/inventory-reasons',
+    path: '/inventory-reasons',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsLanguagesRoute =
   OrgSlugStoreSlugEnvSlugSettingsLanguagesRouteImport.update({
-    id: '/settings/languages',
-    path: '/settings/languages',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/languages',
+    path: '/languages',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsLegalRoute =
   OrgSlugStoreSlugEnvSlugSettingsLegalRouteImport.update({
-    id: '/settings/legal',
-    path: '/settings/legal',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/legal',
+    path: '/legal',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsMessagingRoute =
   OrgSlugStoreSlugEnvSlugSettingsMessagingRouteImport.update({
-    id: '/settings/messaging',
-    path: '/settings/messaging',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/messaging',
+    path: '/messaging',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsNotificationsRoute =
   OrgSlugStoreSlugEnvSlugSettingsNotificationsRouteImport.update({
-    id: '/settings/notifications',
-    path: '/settings/notifications',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/notifications',
+    path: '/notifications',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsNumberingRoute =
   OrgSlugStoreSlugEnvSlugSettingsNumberingRouteImport.update({
-    id: '/settings/numbering',
-    path: '/settings/numbering',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/numbering',
+    path: '/numbering',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsSeoRoute =
   OrgSlugStoreSlugEnvSlugSettingsSeoRouteImport.update({
-    id: '/settings/seo',
-    path: '/settings/seo',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/seo',
+    path: '/seo',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsTaxesRoute =
   OrgSlugStoreSlugEnvSlugSettingsTaxesRouteImport.update({
-    id: '/settings/taxes',
-    path: '/settings/taxes',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/taxes',
+    path: '/taxes',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugTagsIndexRoute =
   OrgSlugStoreSlugEnvSlugTagsIndexRouteImport.update({
@@ -892,75 +899,75 @@ const OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute =
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute =
   OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRouteImport.update({
-    id: '/settings/channels/',
-    path: '/settings/channels/',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/channels/',
+    path: '/channels/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute =
   OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRouteImport.update({
-    id: '/settings/channels/$channelId',
-    path: '/settings/channels/$channelId',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/channels/$channelId',
+    path: '/channels/$channelId',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute =
   OrgSlugStoreSlugEnvSlugSettingsChannelsNewRouteImport.update({
-    id: '/settings/channels/new',
-    path: '/settings/channels/new',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/channels/new',
+    path: '/channels/new',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute =
   OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRouteImport.update({
-    id: '/settings/checkout/hosted',
-    path: '/settings/checkout/hosted',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/checkout/hosted',
+    path: '/checkout/hosted',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute =
   OrgSlugStoreSlugEnvSlugSettingsMediaIndexRouteImport.update({
-    id: '/settings/media/',
-    path: '/settings/media/',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/media/',
+    path: '/media/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute =
   OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRouteImport.update({
-    id: '/settings/media/presets',
-    path: '/settings/media/presets',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/media/presets',
+    path: '/media/presets',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRoute =
   OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRouteImport.update({
-    id: '/settings/orders/',
-    path: '/settings/orders/',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/orders/',
+    path: '/orders/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsOrdersReasonsRoute =
   OrgSlugStoreSlugEnvSlugSettingsOrdersReasonsRouteImport.update({
-    id: '/settings/orders/reasons',
-    path: '/settings/orders/reasons',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/orders/reasons',
+    path: '/orders/reasons',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute =
   OrgSlugStoreSlugEnvSlugSettingsShippingIndexRouteImport.update({
-    id: '/settings/shipping/',
-    path: '/settings/shipping/',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/shipping/',
+    path: '/shipping/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute =
   OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRouteImport.update({
-    id: '/settings/warehouses/',
-    path: '/settings/warehouses/',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/warehouses/',
+    path: '/warehouses/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute =
   OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRouteImport.update({
-    id: '/settings/warehouses/$warehouseId',
-    path: '/settings/warehouses/$warehouseId',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/warehouses/$warehouseId',
+    path: '/warehouses/$warehouseId',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute =
   OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRouteImport.update({
-    id: '/settings/warehouses/new',
-    path: '/settings/warehouses/new',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/warehouses/new',
+    path: '/warehouses/new',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute =
   OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRouteImport.update({
@@ -1010,56 +1017,56 @@ const OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute =
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute =
   OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRouteImport.update({
-    id: '/settings/checkout/hosted_/links',
-    path: '/settings/checkout/hosted/links',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/checkout/hosted_/links',
+    path: '/checkout/hosted/links',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute =
   OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRouteImport.update({
-    id: '/settings/shipping/carriers/',
-    path: '/settings/shipping/carriers/',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/shipping/carriers/',
+    path: '/shipping/carriers/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute =
   OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRouteImport.update(
     {
-      id: '/settings/shipping/carriers/$carrierAccountId',
-      path: '/settings/shipping/carriers/$carrierAccountId',
-      getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+      id: '/shipping/carriers/$carrierAccountId',
+      path: '/shipping/carriers/$carrierAccountId',
+      getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
     } as any,
   )
 const OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute =
   OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRouteImport.update({
-    id: '/settings/shipping/packages/',
-    path: '/settings/shipping/packages/',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/shipping/packages/',
+    path: '/shipping/packages/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute =
   OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRouteImport.update({
-    id: '/settings/shipping/zones/new',
-    path: '/settings/shipping/zones/new',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/shipping/zones/new',
+    path: '/shipping/zones/new',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRoute =
   OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRouteImport.update({
-    id: '/settings/shipping/zones/$zoneId/',
-    path: '/settings/shipping/zones/$zoneId/',
-    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+    id: '/shipping/zones/$zoneId/',
+    path: '/shipping/zones/$zoneId/',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRoute =
   OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRouteImport.update(
     {
-      id: '/settings/shipping/zones/$zoneId/methods/$methodId',
-      path: '/settings/shipping/zones/$zoneId/methods/$methodId',
-      getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+      id: '/shipping/zones/$zoneId/methods/$methodId',
+      path: '/shipping/zones/$zoneId/methods/$methodId',
+      getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
     } as any,
   )
 const OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsNewRoute =
   OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsNewRouteImport.update(
     {
-      id: '/settings/shipping/zones/$zoneId/methods/new',
-      path: '/settings/shipping/zones/$zoneId/methods/new',
-      getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+      id: '/shipping/zones/$zoneId/methods/new',
+      path: '/shipping/zones/$zoneId/methods/new',
+      getParentRoute: () => OrgSlugStoreSlugEnvSlugSettingsRoute,
     } as any,
   )
 
@@ -1094,6 +1101,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/loyalty': typeof OrgSlugStoreSlugEnvSlugLoyaltyRoute
   '/$orgSlug/$storeSlug/$envSlug/messages': typeof OrgSlugStoreSlugEnvSlugMessagesRoute
   '/$orgSlug/$storeSlug/$envSlug/segments': typeof OrgSlugStoreSlugEnvSlugSegmentsRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings': typeof OrgSlugStoreSlugEnvSlugSettingsRouteWithChildren
   '/o/$orgSlug/billing/invoices': typeof OOrgSlugBillingInvoicesRoute
   '/o/$orgSlug/billing/payment': typeof OOrgSlugBillingPaymentRoute
   '/o/$orgSlug/billing/usage': typeof OOrgSlugBillingUsageRoute
@@ -1404,6 +1412,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/loyalty': typeof OrgSlugStoreSlugEnvSlugLoyaltyRoute
   '/$orgSlug/$storeSlug/$envSlug/messages': typeof OrgSlugStoreSlugEnvSlugMessagesRoute
   '/$orgSlug/$storeSlug/$envSlug/segments': typeof OrgSlugStoreSlugEnvSlugSegmentsRoute
+  '/$orgSlug/$storeSlug/$envSlug/settings': typeof OrgSlugStoreSlugEnvSlugSettingsRouteWithChildren
   '/o/$orgSlug/billing/invoices': typeof OOrgSlugBillingInvoicesRoute
   '/o/$orgSlug/billing/payment': typeof OOrgSlugBillingPaymentRoute
   '/o/$orgSlug/billing/usage': typeof OOrgSlugBillingUsageRoute
@@ -1562,6 +1571,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/loyalty'
     | '/$orgSlug/$storeSlug/$envSlug/messages'
     | '/$orgSlug/$storeSlug/$envSlug/segments'
+    | '/$orgSlug/$storeSlug/$envSlug/settings'
     | '/o/$orgSlug/billing/invoices'
     | '/o/$orgSlug/billing/payment'
     | '/o/$orgSlug/billing/usage'
@@ -1871,6 +1881,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/loyalty'
     | '/$orgSlug/$storeSlug/$envSlug/messages'
     | '/$orgSlug/$storeSlug/$envSlug/segments'
+    | '/$orgSlug/$storeSlug/$envSlug/settings'
     | '/o/$orgSlug/billing/invoices'
     | '/o/$orgSlug/billing/payment'
     | '/o/$orgSlug/billing/usage'
@@ -2228,6 +2239,13 @@ declare module '@tanstack/react-router' {
       path: '/segments'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/segments'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSegmentsRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/settings': {
+      id: '/$orgSlug/$storeSlug/$envSlug/settings'
+      path: '/settings'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/settings'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
     '/o/$orgSlug/billing/': {
@@ -2687,108 +2705,108 @@ declare module '@tanstack/react-router' {
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/'
-      path: '/settings'
+      path: '/'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsIndexRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/branding': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/branding'
-      path: '/settings/branding'
+      path: '/branding'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/branding'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/customer-data': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/customer-data'
-      path: '/settings/customer-data'
+      path: '/customer-data'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/customer-data'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCustomerDataRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/data-retention': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
-      path: '/settings/data-retention'
+      path: '/data-retention'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/data-retention'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/discounts': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/discounts'
-      path: '/settings/discounts'
+      path: '/discounts'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/discounts'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDiscountsRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates'
-      path: '/settings/exchange-rates'
+      path: '/exchange-rates'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/exchange-rates'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/general': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/general'
-      path: '/settings/general'
+      path: '/general'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/general'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/inventory-reasons': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/inventory-reasons'
-      path: '/settings/inventory-reasons'
+      path: '/inventory-reasons'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/inventory-reasons'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/languages': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/languages'
-      path: '/settings/languages'
+      path: '/languages'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/languages'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsLanguagesRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/legal': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/legal'
-      path: '/settings/legal'
+      path: '/legal'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/legal'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsLegalRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/messaging': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/messaging'
-      path: '/settings/messaging'
+      path: '/messaging'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/messaging'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsMessagingRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/notifications': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/notifications'
-      path: '/settings/notifications'
+      path: '/notifications'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/notifications'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsNotificationsRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/numbering': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
-      path: '/settings/numbering'
+      path: '/numbering'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/numbering'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/seo': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/seo'
-      path: '/settings/seo'
+      path: '/seo'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/seo'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsSeoRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/taxes': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
-      path: '/settings/taxes'
+      path: '/taxes'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/taxes'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/tags/': {
       id: '/$orgSlug/$storeSlug/$envSlug/tags/'
@@ -2904,87 +2922,87 @@ declare module '@tanstack/react-router' {
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/channels/': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/channels/'
-      path: '/settings/channels'
+      path: '/channels'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/channels/'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
-      path: '/settings/channels/$channelId'
+      path: '/channels/$channelId'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/channels/$channelId'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/channels/new': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
-      path: '/settings/channels/new'
+      path: '/channels/new'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/channels/new'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted'
-      path: '/settings/checkout/hosted'
+      path: '/checkout/hosted'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/media/': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/media/'
-      path: '/settings/media'
+      path: '/media'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/media/'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsMediaIndexRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/media/presets': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/media/presets'
-      path: '/settings/media/presets'
+      path: '/media/presets'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/media/presets'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/orders/': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/orders/'
-      path: '/settings/orders'
+      path: '/orders'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/orders/'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/orders/reasons': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/orders/reasons'
-      path: '/settings/orders/reasons'
+      path: '/orders/reasons'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/orders/reasons'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsOrdersReasonsRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/shipping/': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/'
-      path: '/settings/shipping'
+      path: '/shipping'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingIndexRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/'
-      path: '/settings/warehouses'
+      path: '/warehouses'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId'
-      path: '/settings/warehouses/$warehouseId'
+      path: '/warehouses/$warehouseId'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/$warehouseId'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new'
-      path: '/settings/warehouses/new'
+      path: '/warehouses/new'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/warehouses/new'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/': {
       id: '/$orgSlug/$storeSlug/$envSlug/translations/$entityType/'
@@ -3037,59 +3055,59 @@ declare module '@tanstack/react-router' {
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted_/links': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted_/links'
-      path: '/settings/checkout/hosted/links'
+      path: '/checkout/hosted/links'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/checkout/hosted/links'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/'
-      path: '/settings/shipping/carriers'
+      path: '/shipping/carriers'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId'
-      path: '/settings/shipping/carriers/$carrierAccountId'
+      path: '/shipping/carriers/$carrierAccountId'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/carriers/$carrierAccountId'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/shipping/packages/': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/packages/'
-      path: '/settings/shipping/packages'
+      path: '/shipping/packages'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/packages/'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new'
-      path: '/settings/shipping/zones/new'
+      path: '/shipping/zones/new'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/new'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/'
-      path: '/settings/shipping/zones/$zoneId'
+      path: '/shipping/zones/$zoneId'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/$methodId': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/$methodId'
-      path: '/settings/shipping/zones/$zoneId/methods/$methodId'
+      path: '/shipping/zones/$zoneId/methods/$methodId'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/$methodId'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/new': {
       id: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/new'
-      path: '/settings/shipping/zones/$zoneId/methods/new'
+      path: '/shipping/zones/$zoneId/methods/new'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings/shipping/zones/$zoneId/methods/new'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsNewRouteImport
-      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRoute
     }
   }
 }
@@ -3165,12 +3183,130 @@ const OOrgSlugRouteWithChildren = OOrgSlugRoute._addFileChildren(
   OOrgSlugRouteChildren,
 )
 
+interface OrgSlugStoreSlugEnvSlugSettingsRouteChildren {
+  OrgSlugStoreSlugEnvSlugSettingsBrandingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
+  OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute
+  OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
+  OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute
+  OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute
+  OrgSlugStoreSlugEnvSlugSettingsGeneralRoute: typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
+  OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRoute
+  OrgSlugStoreSlugEnvSlugSettingsLanguagesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsLanguagesRoute
+  OrgSlugStoreSlugEnvSlugSettingsLegalRoute: typeof OrgSlugStoreSlugEnvSlugSettingsLegalRoute
+  OrgSlugStoreSlugEnvSlugSettingsMessagingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsMessagingRoute
+  OrgSlugStoreSlugEnvSlugSettingsNotificationsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsNotificationsRoute
+  OrgSlugStoreSlugEnvSlugSettingsNumberingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
+  OrgSlugStoreSlugEnvSlugSettingsSeoRoute: typeof OrgSlugStoreSlugEnvSlugSettingsSeoRoute
+  OrgSlugStoreSlugEnvSlugSettingsTaxesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
+  OrgSlugStoreSlugEnvSlugSettingsIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsIndexRoute
+  OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
+  OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
+  OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute
+  OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute
+  OrgSlugStoreSlugEnvSlugSettingsOrdersReasonsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsOrdersReasonsRoute
+  OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute
+  OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute
+  OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
+  OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute
+  OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRoute
+  OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute
+  OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute
+  OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute
+  OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute
+  OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute
+  OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute
+  OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute
+  OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRoute
+  OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRoute
+  OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsNewRoute
+}
+
+const OrgSlugStoreSlugEnvSlugSettingsRouteChildren: OrgSlugStoreSlugEnvSlugSettingsRouteChildren =
+  {
+    OrgSlugStoreSlugEnvSlugSettingsBrandingRoute:
+      OrgSlugStoreSlugEnvSlugSettingsBrandingRoute,
+    OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute:
+      OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute,
+    OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute:
+      OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute,
+    OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute:
+      OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute,
+    OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute:
+      OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute,
+    OrgSlugStoreSlugEnvSlugSettingsGeneralRoute:
+      OrgSlugStoreSlugEnvSlugSettingsGeneralRoute,
+    OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRoute:
+      OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRoute,
+    OrgSlugStoreSlugEnvSlugSettingsLanguagesRoute:
+      OrgSlugStoreSlugEnvSlugSettingsLanguagesRoute,
+    OrgSlugStoreSlugEnvSlugSettingsLegalRoute:
+      OrgSlugStoreSlugEnvSlugSettingsLegalRoute,
+    OrgSlugStoreSlugEnvSlugSettingsMessagingRoute:
+      OrgSlugStoreSlugEnvSlugSettingsMessagingRoute,
+    OrgSlugStoreSlugEnvSlugSettingsNotificationsRoute:
+      OrgSlugStoreSlugEnvSlugSettingsNotificationsRoute,
+    OrgSlugStoreSlugEnvSlugSettingsNumberingRoute:
+      OrgSlugStoreSlugEnvSlugSettingsNumberingRoute,
+    OrgSlugStoreSlugEnvSlugSettingsSeoRoute:
+      OrgSlugStoreSlugEnvSlugSettingsSeoRoute,
+    OrgSlugStoreSlugEnvSlugSettingsTaxesRoute:
+      OrgSlugStoreSlugEnvSlugSettingsTaxesRoute,
+    OrgSlugStoreSlugEnvSlugSettingsIndexRoute:
+      OrgSlugStoreSlugEnvSlugSettingsIndexRoute,
+    OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute:
+      OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute,
+    OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute:
+      OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute,
+    OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute:
+      OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute,
+    OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute:
+      OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute,
+    OrgSlugStoreSlugEnvSlugSettingsOrdersReasonsRoute:
+      OrgSlugStoreSlugEnvSlugSettingsOrdersReasonsRoute,
+    OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute:
+      OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute,
+    OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute:
+      OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute,
+    OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute:
+      OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute,
+    OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute:
+      OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute,
+    OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRoute:
+      OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRoute,
+    OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute:
+      OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute,
+    OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute:
+      OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute,
+    OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute:
+      OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute,
+    OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute:
+      OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute,
+    OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute:
+      OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute,
+    OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute:
+      OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute,
+    OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute:
+      OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute,
+    OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRoute:
+      OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRoute,
+    OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRoute:
+      OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRoute,
+    OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsNewRoute:
+      OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsNewRoute,
+  }
+
+const OrgSlugStoreSlugEnvSlugSettingsRouteWithChildren =
+  OrgSlugStoreSlugEnvSlugSettingsRoute._addFileChildren(
+    OrgSlugStoreSlugEnvSlugSettingsRouteChildren,
+  )
+
 interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugSplatRoute: typeof OrgSlugStoreSlugEnvSlugSplatRoute
   OrgSlugStoreSlugEnvSlugDeliverabilityRoute: typeof OrgSlugStoreSlugEnvSlugDeliverabilityRoute
   OrgSlugStoreSlugEnvSlugLoyaltyRoute: typeof OrgSlugStoreSlugEnvSlugLoyaltyRoute
   OrgSlugStoreSlugEnvSlugMessagesRoute: typeof OrgSlugStoreSlugEnvSlugMessagesRoute
   OrgSlugStoreSlugEnvSlugSegmentsRoute: typeof OrgSlugStoreSlugEnvSlugSegmentsRoute
+  OrgSlugStoreSlugEnvSlugSettingsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRouteWithChildren
   OrgSlugStoreSlugEnvSlugIndexRoute: typeof OrgSlugStoreSlugEnvSlugIndexRoute
   OrgSlugStoreSlugEnvSlugAccountNotificationsRoute: typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
   OrgSlugStoreSlugEnvSlugAttributesAttributeIdRoute: typeof OrgSlugStoreSlugEnvSlugAttributesAttributeIdRoute
@@ -3204,20 +3340,6 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute
   OrgSlugStoreSlugEnvSlugPromotionsNewRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
   OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute: typeof OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute
-  OrgSlugStoreSlugEnvSlugSettingsBrandingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
-  OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute
-  OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute
-  OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute
-  OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute
-  OrgSlugStoreSlugEnvSlugSettingsGeneralRoute: typeof OrgSlugStoreSlugEnvSlugSettingsGeneralRoute
-  OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRoute
-  OrgSlugStoreSlugEnvSlugSettingsLanguagesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsLanguagesRoute
-  OrgSlugStoreSlugEnvSlugSettingsLegalRoute: typeof OrgSlugStoreSlugEnvSlugSettingsLegalRoute
-  OrgSlugStoreSlugEnvSlugSettingsMessagingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsMessagingRoute
-  OrgSlugStoreSlugEnvSlugSettingsNotificationsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsNotificationsRoute
-  OrgSlugStoreSlugEnvSlugSettingsNumberingRoute: typeof OrgSlugStoreSlugEnvSlugSettingsNumberingRoute
-  OrgSlugStoreSlugEnvSlugSettingsSeoRoute: typeof OrgSlugStoreSlugEnvSlugSettingsSeoRoute
-  OrgSlugStoreSlugEnvSlugSettingsTaxesRoute: typeof OrgSlugStoreSlugEnvSlugSettingsTaxesRoute
   OrgSlugStoreSlugEnvSlugTemplatesTemplateIdRoute: typeof OrgSlugStoreSlugEnvSlugTemplatesTemplateIdRoute
   OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute: typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
   OrgSlugStoreSlugEnvSlugVouchersVoucherIdRoute: typeof OrgSlugStoreSlugEnvSlugVouchersVoucherIdRoute
@@ -3243,7 +3365,6 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugProductsIndexRoute: typeof OrgSlugStoreSlugEnvSlugProductsIndexRoute
   OrgSlugStoreSlugEnvSlugPromotionsIndexRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsIndexRoute
   OrgSlugStoreSlugEnvSlugReturnsIndexRoute: typeof OrgSlugStoreSlugEnvSlugReturnsIndexRoute
-  OrgSlugStoreSlugEnvSlugSettingsIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsIndexRoute
   OrgSlugStoreSlugEnvSlugTagsIndexRoute: typeof OrgSlugStoreSlugEnvSlugTagsIndexRoute
   OrgSlugStoreSlugEnvSlugTemplatesIndexRoute: typeof OrgSlugStoreSlugEnvSlugTemplatesIndexRoute
   OrgSlugStoreSlugEnvSlugTranslationsIndexRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsIndexRoute
@@ -3252,37 +3373,17 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugMarketingSeoAuditRoute: typeof OrgSlugStoreSlugEnvSlugMarketingSeoAuditRoute
   OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute
   OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute
-  OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute
-  OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute
-  OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute
-  OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute
-  OrgSlugStoreSlugEnvSlugSettingsOrdersReasonsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsOrdersReasonsRoute
-  OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute
-  OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute
   OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute
   OrgSlugStoreSlugEnvSlugExtensionsIntegrationsIndexRoute: typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsIndexRoute
   OrgSlugStoreSlugEnvSlugMarketingSeoIndexRoute: typeof OrgSlugStoreSlugEnvSlugMarketingSeoIndexRoute
   OrgSlugStoreSlugEnvSlugPriceListsChannelPricingIndexRoute: typeof OrgSlugStoreSlugEnvSlugPriceListsChannelPricingIndexRoute
   OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute: typeof OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute
-  OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute
-  OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute
-  OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRoute
-  OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute
-  OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute
   OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute: typeof OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute
   OrgSlugStoreSlugEnvSlugCampaignsAutomationsJourneyIdResultsRoute: typeof OrgSlugStoreSlugEnvSlugCampaignsAutomationsJourneyIdResultsRoute
   OrgSlugStoreSlugEnvSlugCampaignsAutomationsSetupRecipeRoute: typeof OrgSlugStoreSlugEnvSlugCampaignsAutomationsSetupRecipeRoute
   OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectDefinitionKeyRoute: typeof OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectDefinitionKeyRoute
   OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute: typeof OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute
-  OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute: typeof OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute
-  OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute
-  OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute
   OrgSlugStoreSlugEnvSlugCampaignsAutomationsJourneyIdIndexRoute: typeof OrgSlugStoreSlugEnvSlugCampaignsAutomationsJourneyIdIndexRoute
-  OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute
-  OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute
-  OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRoute
-  OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRoute
-  OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsNewRoute: typeof OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsNewRoute
 }
 
 const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren =
@@ -3293,6 +3394,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
     OrgSlugStoreSlugEnvSlugLoyaltyRoute: OrgSlugStoreSlugEnvSlugLoyaltyRoute,
     OrgSlugStoreSlugEnvSlugMessagesRoute: OrgSlugStoreSlugEnvSlugMessagesRoute,
     OrgSlugStoreSlugEnvSlugSegmentsRoute: OrgSlugStoreSlugEnvSlugSegmentsRoute,
+    OrgSlugStoreSlugEnvSlugSettingsRoute:
+      OrgSlugStoreSlugEnvSlugSettingsRouteWithChildren,
     OrgSlugStoreSlugEnvSlugIndexRoute: OrgSlugStoreSlugEnvSlugIndexRoute,
     OrgSlugStoreSlugEnvSlugAccountNotificationsRoute:
       OrgSlugStoreSlugEnvSlugAccountNotificationsRoute,
@@ -3358,34 +3461,6 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugPromotionsNewRoute,
     OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute:
       OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute,
-    OrgSlugStoreSlugEnvSlugSettingsBrandingRoute:
-      OrgSlugStoreSlugEnvSlugSettingsBrandingRoute,
-    OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute:
-      OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute,
-    OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute:
-      OrgSlugStoreSlugEnvSlugSettingsDataRetentionRoute,
-    OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute:
-      OrgSlugStoreSlugEnvSlugSettingsDiscountsRoute,
-    OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute:
-      OrgSlugStoreSlugEnvSlugSettingsExchangeRatesRoute,
-    OrgSlugStoreSlugEnvSlugSettingsGeneralRoute:
-      OrgSlugStoreSlugEnvSlugSettingsGeneralRoute,
-    OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRoute:
-      OrgSlugStoreSlugEnvSlugSettingsInventoryReasonsRoute,
-    OrgSlugStoreSlugEnvSlugSettingsLanguagesRoute:
-      OrgSlugStoreSlugEnvSlugSettingsLanguagesRoute,
-    OrgSlugStoreSlugEnvSlugSettingsLegalRoute:
-      OrgSlugStoreSlugEnvSlugSettingsLegalRoute,
-    OrgSlugStoreSlugEnvSlugSettingsMessagingRoute:
-      OrgSlugStoreSlugEnvSlugSettingsMessagingRoute,
-    OrgSlugStoreSlugEnvSlugSettingsNotificationsRoute:
-      OrgSlugStoreSlugEnvSlugSettingsNotificationsRoute,
-    OrgSlugStoreSlugEnvSlugSettingsNumberingRoute:
-      OrgSlugStoreSlugEnvSlugSettingsNumberingRoute,
-    OrgSlugStoreSlugEnvSlugSettingsSeoRoute:
-      OrgSlugStoreSlugEnvSlugSettingsSeoRoute,
-    OrgSlugStoreSlugEnvSlugSettingsTaxesRoute:
-      OrgSlugStoreSlugEnvSlugSettingsTaxesRoute,
     OrgSlugStoreSlugEnvSlugTemplatesTemplateIdRoute:
       OrgSlugStoreSlugEnvSlugTemplatesTemplateIdRoute,
     OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute:
@@ -3436,8 +3511,6 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugPromotionsIndexRoute,
     OrgSlugStoreSlugEnvSlugReturnsIndexRoute:
       OrgSlugStoreSlugEnvSlugReturnsIndexRoute,
-    OrgSlugStoreSlugEnvSlugSettingsIndexRoute:
-      OrgSlugStoreSlugEnvSlugSettingsIndexRoute,
     OrgSlugStoreSlugEnvSlugTagsIndexRoute:
       OrgSlugStoreSlugEnvSlugTagsIndexRoute,
     OrgSlugStoreSlugEnvSlugTemplatesIndexRoute:
@@ -3454,20 +3527,6 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugPriceListsChannelPricingRuleIdRoute,
     OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute:
       OrgSlugStoreSlugEnvSlugPriceListsChannelPricingNewRoute,
-    OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute:
-      OrgSlugStoreSlugEnvSlugSettingsChannelsChannelIdRoute,
-    OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute:
-      OrgSlugStoreSlugEnvSlugSettingsChannelsNewRoute,
-    OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute:
-      OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedRoute,
-    OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute:
-      OrgSlugStoreSlugEnvSlugSettingsMediaPresetsRoute,
-    OrgSlugStoreSlugEnvSlugSettingsOrdersReasonsRoute:
-      OrgSlugStoreSlugEnvSlugSettingsOrdersReasonsRoute,
-    OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute:
-      OrgSlugStoreSlugEnvSlugSettingsWarehousesWarehouseIdRoute,
-    OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute:
-      OrgSlugStoreSlugEnvSlugSettingsWarehousesNewRoute,
     OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute:
       OrgSlugStoreSlugEnvSlugTranslationsEntityTypeEntityIdRoute,
     OrgSlugStoreSlugEnvSlugExtensionsIntegrationsIndexRoute:
@@ -3478,16 +3537,6 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugPriceListsChannelPricingIndexRoute,
     OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute:
       OrgSlugStoreSlugEnvSlugProductsProductIdIndexRoute,
-    OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute:
-      OrgSlugStoreSlugEnvSlugSettingsChannelsIndexRoute,
-    OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute:
-      OrgSlugStoreSlugEnvSlugSettingsMediaIndexRoute,
-    OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRoute:
-      OrgSlugStoreSlugEnvSlugSettingsOrdersIndexRoute,
-    OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute:
-      OrgSlugStoreSlugEnvSlugSettingsShippingIndexRoute,
-    OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute:
-      OrgSlugStoreSlugEnvSlugSettingsWarehousesIndexRoute,
     OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute:
       OrgSlugStoreSlugEnvSlugTranslationsEntityTypeIndexRoute,
     OrgSlugStoreSlugEnvSlugCampaignsAutomationsJourneyIdResultsRoute:
@@ -3498,24 +3547,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugExtensionsIntegrationsConnectDefinitionKeyRoute,
     OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute:
       OrgSlugStoreSlugEnvSlugProductsProductIdVariantsVariantIdRoute,
-    OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute:
-      OrgSlugStoreSlugEnvSlugSettingsCheckoutHostedLinksRoute,
-    OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute:
-      OrgSlugStoreSlugEnvSlugSettingsShippingCarriersCarrierAccountIdRoute,
-    OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute:
-      OrgSlugStoreSlugEnvSlugSettingsShippingZonesNewRoute,
     OrgSlugStoreSlugEnvSlugCampaignsAutomationsJourneyIdIndexRoute:
       OrgSlugStoreSlugEnvSlugCampaignsAutomationsJourneyIdIndexRoute,
-    OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute:
-      OrgSlugStoreSlugEnvSlugSettingsShippingCarriersIndexRoute,
-    OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute:
-      OrgSlugStoreSlugEnvSlugSettingsShippingPackagesIndexRoute,
-    OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRoute:
-      OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdIndexRoute,
-    OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRoute:
-      OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsMethodIdRoute,
-    OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsNewRoute:
-      OrgSlugStoreSlugEnvSlugSettingsShippingZonesZoneIdMethodsNewRoute,
   }
 
 const OrgSlugStoreSlugEnvSlugRouteWithChildren =

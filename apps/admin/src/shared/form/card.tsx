@@ -119,7 +119,7 @@ export function Card({
   const state = collapsible || controlled !== undefined ? collapsed : null;
   return (
     <section
-      className="bg-panel border-border flex flex-col gap-3 rounded-lg border p-4"
+      className="bg-panel border-border in-[.surface-canvas]:surface-card flex flex-col gap-3 rounded-lg border p-4"
       aria-label={title}
     >
       {control && fields ? (

@@ -397,7 +397,7 @@ export function MediaSettingsPage() {
         }
       />
       <form
-        className="flex max-w-3xl flex-col gap-6 overflow-y-auto p-6"
+        className="flex max-w-3xl flex-col gap-4 p-6"
         onSubmit={(event) => {
           void submit(event);
         }}
@@ -407,7 +407,7 @@ export function MediaSettingsPage() {
           <section
             key={section.title.key}
             aria-label={t(section.title)}
-            className="border-border flex flex-col gap-3 border-t pt-4"
+            className="surface-card flex flex-col gap-3 p-5"
           >
             <h2 className="text-sm font-semibold">{t(section.title)}</h2>
             {section.fields.map((field, index) => (
