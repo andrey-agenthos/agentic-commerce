@@ -347,6 +347,7 @@ On main. Small leftovers are in the "as built" notes of the feature spec.
 - F30.6 Codes, tenders & summary
 - F30.7 Payment
 - F30.8 Confirmation & order page
+- Step by step design of the checkout and the order page (F30 §8.4.1)
 - F30.9 Links
 - F30.11 Dashboard
 

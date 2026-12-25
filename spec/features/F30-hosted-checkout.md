@@ -49,7 +49,7 @@ Everything the page does goes through the same Storefront API operations a merch
 6. **Optional sign-in** using the login methods the merchant enabled in F14, to prefill addresses and use store credit and loyalty. Guest checkout stays possible if the channel allows it (F15 `allow_guest_checkout`).
 7. Payment with every F16 method, including redirect and asynchronous methods (BLIK, Przelewy24, PayU, bank redirects, 3-D Secure), with the return handled on the host.
 8. **Confirmation**: our hosted order page (default), or a redirect to a merchant URL with the order token.
-9. **Simple branding**: logo, icon, six colors with contrast checks, a font from a closed list, corner style, header alignment and a short translatable notice. Defaults come from F05 store branding.
+9. **Simple branding**: logo, icon, nine colors with contrast checks, a font from a closed list, corner style, header alignment and a short translatable notice. Defaults come from F05 store branding.
 10. Localization of every platform text (F26 namespace `hosted_checkout`), merchant text overrides through F26 storefront messages, and product content in the checkout locale (F05).
 11. Analytics continuity: the Storefront API calls of the page carry the visitor, session and consent context, so F19 auto-capture and F22 sessions see one journey across both domains.
 12. Admin API, MCP tools, and the dashboard settings page with live preview and a link builder.
@@ -168,12 +168,12 @@ All tables are environment-scoped (E), carry the standard columns of 01 §4 unle
 | `logo_asset_id`                     | uuid        | Y    |               | FK → `asset.id` (image, ≥ 120 px high)                                                               | NULL → F05 `store_settings.logo_asset_id` → store name as text                |
 | `logo_height_px`                    | smallint    | N    | 32            | 20–64                                                                                                | Rendered logo height (desktop)                                                |
 | `icon_asset_id`                     | uuid        | Y    |               | FK → `asset.id` (square ≥ 192 px)                                                                    | Favicon. NULL → F05 `icon_asset_id`                                           |
-| `colors`                            | jsonb       | N    | `{}`          | keys ⊆ {background, surface, text, muted_text, accent, accent_text, error}; each `^#[0-9A-Fa-f]{6}$` | Missing keys inherit (§8.8)                                                   |
-| `font`                              | text        | N    | 'system_sans' | enum(system_sans\|system_serif\|inter\|work_sans\|lora\|source_serif)                                | Self-hosted on the host; no third-party font requests                         |
+| `colors`                            | jsonb       | N    | `{}`          | keys ⊆ {background, surface, text, muted_text, accent, accent_text, header, header_text, error}; each `^#[0-9A-Fa-f]{6}$` | Missing keys inherit (§8.8)                                                   |
+| `font`                              | text        | N    | 'system_sans' | enum(system_sans\|system_serif\|inter\|work_sans\|lora\|source_serif\|barlow)                          | Self-hosted on the host; no third-party font requests                         |
 | `corner_style`                      | text        | N    | 'rounded'     | enum(sharp\|rounded\|pill)                                                                           | Inputs and buttons: 0 / 8 / 999 px radius                                     |
 | `header_alignment`                  | text        | N    | 'center'      | enum(left\|center)                                                                                   |                                                                               |
 | `notice` [T]                        | text        | Y    |               | ≤ 280 chars; inline markdown: bold, italic, links (https)                                            | Shown above the order summary (e.g. "Orders before 2 pm ship today")          |
-| `summary_on_mobile`                 | text        | N    | 'collapsed'   | enum(collapsed\|expanded)                                                                            | Order summary on narrow screens                                               |
+| `summary_on_mobile`                 | text        | N    | 'collapsed'   | enum(collapsed\|expanded)                                                                            | Order summary on narrow screens (§8.4.1)                                          |
 | `show_express_checkout`             | boolean     | N    | true          |                                                                                                      | Show wallet buttons when F16 offers them                                      |
 | **Links & pages**                   |             |      |               |                                                                                                      |                                                                               |
 | `cart_permalinks_enabled`           | boolean     | N    | false         |                                                                                                      | §8.7                                                                          |
@@ -266,7 +266,7 @@ erDiagram
 - **BR-F30-30** The page offers what F15 settings allow and nothing more: guest checkout per `allow_guest_checkout`, fields per `require_phone`, `company_field`, `vat_id_field`, billing address per `require_billing_address`, gift message and gift wrap, PO number, terms mode, number of codes and gift cards, store credit. F30 adds no checkout setting of its own.
 - **BR-F30-31** Line editing on the page is limited to quantity changes and removal. Adding products is only possible through permalinks and F11 placements are not shown (§17 Q4).
 - **BR-F30-32** Every F15 problem (§8.6 of F15) has a placement and message on the page (§8.4). Blocking problems disable the pay button and point to the field that fixes them.
-- **BR-F30-33** The pay button label follows the jurisdiction of the channel's default country where the law requires explicit wording: message key `hosted_checkout.pay_button.obligation` ("Order with obligation to pay", DE `Zahlungspflichtig bestellen`) for DE/AT, `hosted_checkout.pay_button.default` ("Pay now") elsewhere. Merchants can override the text per locale (F26) but not remove the obligation wording in DE/AT (`MESSAGE_OVERRIDE_REQUIRED_WORDING`).
+- **BR-F30-33** The pay button label follows the jurisdiction of the channel's default country where the law requires explicit wording: message key `hosted_checkout.pay_button.obligation` ("Order with obligation to pay", DE `Zahlungspflichtig bestellen`) for DE/AT, `hosted_checkout.pay_button.default` ("Place order", true for cash on delivery as well as for a card) elsewhere. Merchants can override the text per locale (F26) but not remove the obligation wording in DE/AT (`MESSAGE_OVERRIDE_REQUIRED_WORDING`).
 - **BR-F30-34** Legal links in the footer come from F05 `legal_links` (terms, privacy, returns, shipping, imprint, withdrawal form) in the checkout locale. Terms acceptance follows F15 `terms_mode`.
 - **BR-F30-35** Express wallets appear only when F16 offers the method for the checkout **and** the checkout host is registered with the gateway for that wallet (C-26 e). Otherwise they are hidden; no error is shown to the shopper.
 
@@ -437,6 +437,24 @@ open_section(c):
 
 Unknown problem codes (added later in F15) render a generic banner using the problem's `message` and disable the pay button if `severity = blocking`.
 
+#### 8.4.1 Step by step
+
+The sections are numbered steps in one column: contact, delivery (left out when nothing is shipped) and payment. One step is open at a time.
+
+- **Which step is open:** `open_section(c)`, unless the shopper pressed _Edit_ on a finished step. A step that has not been reached shows only its number and name.
+- **Finished step:** a check in place of the number, what was entered (email; name, phone, address, delivery method and price) and _Edit_. Its fields stay on the page but cannot be focused.
+- **Contact** has the email and _Continue_.
+- **Delivery** has the address and _Continue to payment_. The delivery methods appear once the address is saved. When the address has exactly one method it is chosen with the address and the step is finished; with several the shopper picks one, and the step stays open until _Continue to payment_. An address that did not change is not saved again.
+- **Payment** has the payment methods, the purchase order number, the gift message and the terms when the channel asks for them, and the list of what still blocks the order.
+- **Errors** of a step are shown in the step, those of the summary under the control that caused them.
+- **Pay button:** one on the page, in the order summary, disabled until the payment step is open and nothing blocks. The amount stands above or beside it.
+- **Order summary, wide screens:** a panel in the header colors beside the steps: lines with picture, quantity and price, _I have a discount code or gift card_ (opens those fields; they are open when a code or card is on the order), loyalty, store credit, sums and the pay button.
+- **Order summary, narrow screens:** `summary_on_mobile = collapsed`: a bar fixed to the bottom with the number of items, the total and the pay button; pressing it opens the summary above it. It starts open when a line has a problem or prices changed. `expanded`: the whole panel stands under the steps and there is no bar.
+- **Movement:** a finished step folds while the next one opens, the number turns into a check, a chosen option and new delivery methods ease in, the bar slides up, and a changed total is marked for a moment. Each lasts at most 0.4 s, nothing waits for it, and it is CSS only. With `prefers-reduced-motion` nothing moves.
+- **Focus** goes to the heading of the step that opened.
+
+Pictures come from `variant.thumbnail_asset_id` of the checkout lines, read in one `media.assets` call.
+
 ### 8.5 Payment
 
 ```
@@ -499,6 +517,8 @@ GET /o/{order_token}:
           "Continue shopping" → context.rt ?? cs.store_url (hidden if none)
 ```
 
+The order page has the theme and header of the checkout: a check that draws itself, the thanks, the order number and the address the confirmation goes to, the lines with pictures and the sums, then delivery, delivery method and payment.
+
 ### 8.7 Cart permalinks
 
 ```
@@ -539,14 +559,21 @@ theme(s, store):
     muted_text  = s.colors.muted_text  ?? mix(text, background, 35 %)
     accent      = s.colors.accent      ?? store.brand_colors.primary    ?? '#111827'
     accent_text = s.colors.accent_text ?? store.brand_colors.button_text ?? best_of('#FFFFFF', '#000000' vs accent)
+    header      = s.colors.header      ?? surface            # header, order summary, bottom bar
+    header_text = s.colors.header_text ?? text
     error       = s.colors.error       ?? '#B91C1C'
 
 contrast rules (WCAG 2.2), checked on save for explicit colors and at render for inherited ones:
   text / background ≥ 4.5      text / surface ≥ 4.5      muted_text / background ≥ 4.5
-  accent_text / accent ≥ 4.5   accent / background ≥ 3.0 (focus rings, selected radio)   error / background ≥ 4.5
+  muted_text / surface ≥ 4.5   accent_text / accent ≥ 4.5   error / background ≥ 4.5   error / surface ≥ 4.5
+  header_text / header ≥ 4.5
 ```
 
-The theme becomes CSS custom properties rendered server-side; focus indicators are always visible (2 px outline in `accent`, offset 2 px).
+The theme becomes CSS custom properties rendered server-side; focus indicators are always visible (2 px outline in `text`, in `header_text` on the header colors, offset 2 px).
+
+`background` is the page, `surface` the steps on it. The accent only fills buttons and the number of the open step, always under `accent_text`; selected options, checks and focus use `text`. So a light brand color (yellow) works on a light page, and the accent has no rule against the background. Secondary text on the header colors is `header_text` mixed with `header`, as far as 4.5 allows. A header color of its own lets a logo with white letters stand on a light page.
+
+Font `barlow` is Barlow for text and Barlow Condensed, in capitals, for headings and the total. Its files are served by the host (BR-F30-61).
 
 ### 8.9 Locale and currency
 
@@ -696,7 +723,7 @@ Two-column layout per F25 detail pattern: form on the left, **live preview** on 
 
 1. **Status card**: big toggle _Hosted checkout_ with state pill. When disabled, the **readiness checklist** (§8.11) with ✓/✕ per check and a _Fix_ link to the right settings page. _Enable_ stays disabled until all blocking checks pass. When enabled: _Open checkout_ (a sample link on the platform host in non-production, a permalink to the first published product in production with a "test order" warning).
 2. **Domain**: per-channel resolved host in a small table. If no `checkout` domain exists: callout "Use your own domain, e.g. checkout.yourstore.com" with _Add domain_ (opens F02 domain modal with kind pre-set to Checkout).
-3. **Branding**: logo upload (F09 picker), logo height slider, icon, colors (seven swatches with hex inputs; _Inherited from store branding_ hint and a _Reset_ link per color; contrast badge per pair: AA ✓ or ratio in red), font select with sample, corner style segmented control, header alignment, notice (rich-text-lite input with translations button opening the F05 translation drawer), mobile summary default, express checkout toggle.
+3. **Branding**: logo upload (F09 picker), logo height slider, icon, colors (nine swatches with hex inputs; _Inherited from store branding_ hint and a _Reset_ link per color; contrast badge per pair: AA ✓ or ratio in red), font select with sample, corner style segmented control, header alignment, notice (rich-text-lite input with translations button opening the F05 translation drawer), mobile summary default, express checkout toggle.
 4. **After the order**: per channel (accordion when > 1 channel): store URL, cart URL, confirmation (radio _Show our confirmation page_ / _Redirect to my page_), success URL template with placeholder chips and a _Test_ button that renders an example, allowed return origins (tag input).
 5. **Links**: cart permalinks toggle, max lines, order page toggle and TTL, recovery links target per channel (_Automatic_, _My storefront_, _Hosted checkout_).
 6. **Developer snippet**: tabs _SDK_ (code from §9.3) and _Plain link_, copy buttons.
@@ -791,6 +818,9 @@ F25 setup guide task 9 _Connect your storefront_ also counts as done when hosted
 - **AC-F30-18** Given hosted checkout disabled for a channel, When a shopper opens a link for it, Then the "Checkout unavailable" page shows the store link, and a payment already pending still produces an order.
 - **AC-F30-19** Given the checkout page in production, Then an automated axe run reports no WCAG 2.2 A/AA violations, the page sends the CSP of §14, and no script outside the inventory is loaded.
 - **AC-F30-20** Given an MCP session with `checkouts:read`, When `hosted_checkout_permalink_build` is called with two variants and a code, Then a URL is returned and no checkout is created.
+- **AC-F30-21** Given a guest checkout without email, Then only the contact step is open; When the email is saved, Then contact shows the email with _Edit_, delivery is open and has focus, and Pay is disabled.
+- **AC-F30-22** Given an address with exactly one delivery method, When the address is saved, Then the method is chosen and payment is open; Given several, Then delivery stays open until one is chosen and _Continue to payment_ is pressed.
+- **AC-F30-23** Given `accent = #FBCC00` on `background = #E9E9E6`, When saving, Then it is accepted; Given `header = #0D0E10` and `header_text = #333333`, Then `CONTRAST_TOO_LOW {pair: header_text/header}`.
 
 ---
 
@@ -873,6 +903,13 @@ Parallelization: after F30.2, slices F30.3 and F30.4 in parallel; F30.9 and F30.
 - **Support link (§9.1):** `hosted_checkout.url_create_admin` (`POST /hosted-checkout/support-url`, `checkouts:recover`) reads the checkout with F15 `checkout.get` and makes the same §8.2 URL as `url_create`, with no customer in the token: a customer-owned checkout opens on the sign-in panel. It is an MCP tool; the button on the F15 checkout detail page belongs to that module's dashboard.
 - **Page (F30.6):** a gift line (`is_gift` with `gift_promotion_rule_id`) shows _Free gift_ and _No thanks_, which calls `checkout.gift_decline`. `MINIMUM_ORDER_AMOUNT_NOT_REACHED` shows a summary banner with the minimum and the missing amount (`details.minimum`, `details.missing`).
 - **Headers (§14, part of F30.12):** `src/proxy.ts` sets a nonce-based CSP on every page (`script-src 'self' 'nonce-…' 'strict-dynamic'`, no third-party scripts; `style-src 'self' 'unsafe-inline'` because the theme is applied as CSS properties; `img-src 'self' https: data: blob:`; `form-action 'self' https:` for the PSP redirect form of §8.5; `frame-ancestors 'none'`; `object-src 'none'`; `base-uri 'none'`); Next.js puts the nonce on its scripts. `next.config.ts` adds HSTS (2 years, subdomains), `Referrer-Policy: strict-origin-when-cross-origin`, `X-Content-Type-Options: nosniff` and a Permissions-Policy. The static 404 page carries no nonce, so its scripts do not run; it needs none. The script inventory, change detection, axe checks and size budget are below (F30.12).
+
+**Step by step design as built (§8.4.1, §8.6, §8.8).**
+
+- **Why:** the page had plain sections one under another. The new design is the one chosen from three proposals on 25. 12. 2026.
+- **Theme:** color keys `header` and `header_text` and the font `barlow` (migration 0131 widens the font check). Without a header color the header and the summary keep the surface color, so existing logos stay readable.
+- **Barlow** comes from `@fontsource/barlow` and `@fontsource/barlow-condensed` (OFL), built into the app; a browser loads the files only when the store uses the font. The other named fonts are still local stacks.
+- **Pictures:** F15 checkout lines have `variant.thumbnail_asset_id`; the F18 storefront order has `thumbnail_asset_id` on its lines and `channel_id` (for the theme and the store link). Both are additions that show data these modules already keep.
 
 **F30.12 as built (accessibility, scripts, budget).**
 
