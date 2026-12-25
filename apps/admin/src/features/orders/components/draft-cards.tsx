@@ -327,7 +327,7 @@ export function DraftAddresses({ editor }: { editor: DraftEditor }) {
 /** §12.6 Delivery card: the options F17 offers for the draft's address and lines. */
 export function DraftDelivery({ editor }: { editor: DraftEditor }) {
   const t = useT();
-  const { client, draft, busy, canWrite, change } = editor;
+  const { client, draft, busy, canWrite, canOverridePrice, change } = editor;
   const ready = draft.lines.length > 0 && draft.shipping_address !== null;
   const options = useQuery({
     ...operationQueryOptions(client, draftOrderDeliveryOptions, { id: draft.id }),
@@ -340,11 +340,33 @@ export function DraftDelivery({ editor }: { editor: DraftEditor }) {
     if (ready) void refetch();
   }, [draft.version, ready, refetch]);
   const list = options.data?.options ?? [];
+  const noShipping = draft.draft.no_shipping;
 
   return (
     <section className={card}>
       <h2 className="mb-2 font-semibold">{t(m.delivery.title)}</h2>
-      {!ready ? (
+      {(canWrite && canOverridePrice) || noShipping ? (
+        <label className="mb-2 flex items-center gap-2">
+          <Checkbox
+            checked={noShipping}
+            disabled={!canWrite || !canOverridePrice || busy}
+            onCheckedChange={(next) => {
+              void change((version) =>
+                callOperation(client, draftOrderSetDelivery, {
+                  id: draft.id,
+                  expected_version: version,
+                  option_id: null,
+                  no_shipping: next,
+                }),
+              );
+            }}
+          />
+          <span>{t(m.delivery.noShipping)}</span>
+        </label>
+      ) : null}
+      {noShipping ? (
+        <p className="text-muted-fg">{t(m.delivery.noShippingHint)}</p>
+      ) : !ready ? (
         <p className="text-muted-fg">{t(m.missing.shipping_address)}</p>
       ) : list.length === 0 && !options.isPending ? (
         <p className="text-muted-fg">{t(m.delivery.none)}</p>

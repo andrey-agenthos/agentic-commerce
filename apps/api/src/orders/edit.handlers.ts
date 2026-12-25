@@ -554,7 +554,12 @@ export function editHandlers(deps: OrderDependencies) {
                 shipping_method_name: delivery.option.name.slice(0, 255),
                 shipping_tax_class_id: delivery.taxClassId,
                 collection_point_warehouse_id: collectionPointId,
-                delivery_snapshot: delivery.snapshot,
+                delivery_snapshot: {
+                  ...delivery.snapshot,
+                  price_amount: amount(delivery.price),
+                  price_overridden: delivery.overridden,
+                  price_override_reason: virtual.delivery?.reason ?? null,
+                },
               }
             : {}),
           total_weight_grams: totals.weightGrams.toFixed(3),

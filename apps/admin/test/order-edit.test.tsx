@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderDashboard } from './dashboard-fixture';
@@ -202,6 +202,23 @@ describe('edit order mode (F18.10, §12.7)', () => {
     });
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(lastStage(calls).operations).toEqual([]);
+  });
+
+  it('stages a staff price for the delivery', async () => {
+    const calls: Call[] = [];
+    renderEdit(['draft_orders:override_price'], calls);
+    await userEvent.click(await screen.findByRole('radio', { name: /Store Banja Luka/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Change delivery price' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const [price, reason] = dialog.getAllByRole('textbox');
+    await userEvent.clear(price as HTMLElement);
+    await userEvent.type(price as HTMLElement, '4');
+    await userEvent.type(reason as HTMLElement, 'Regular');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(lastStage(calls).operations).toEqual([
+      { op: 'set_delivery', option_id: 'wh_1', price_override: '4', reason: 'Regular' },
+    ]);
+    expect(await screen.findByText(/New price .*: Regular/)).toBeTruthy();
   });
 
   it('stages a new email and keeps the changes of a resumed edit', async () => {

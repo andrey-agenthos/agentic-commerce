@@ -10,6 +10,7 @@ const DRAFT_STATE = {
   expires_at: '2027-01-20T10:00:00.000Z',
   prices_frozen_until: null,
   voucher_codes: [],
+  no_shipping: false,
   missing: ['delivery'],
   warnings: [],
   tax_status: 'calculated',
@@ -396,6 +397,20 @@ describe('draft orders (F18.4, §12.6)', () => {
     await userEvent.type(screen.getByLabelText('Add a note for your team'), 'Call first');
     await userEvent.click(screen.getByRole('button', { name: 'Add note' }));
     expect(bodyOf(calls, '/env/api/order/ord_d1/notes')).toMatchObject({ message: 'Call first' });
+  });
+
+  it('takes the delivery off a draft that staff hand over themselves', async () => {
+    const calls: Call[] = [];
+    const page = render(`${BASE}/draft-orders/ord_d1`, DRAFT, WRITE, calls);
+    expect(await screen.findByRole('heading', { name: 'Draft D-17' })).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'No shipping required' })).toBeNull();
+    page.unmount();
+    render(`${BASE}/draft-orders/ord_d1`, DRAFT, [...WRITE, 'draft_orders:override_price'], calls);
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'No shipping required' }));
+    expect(bodyOf(calls, '/env/api/draft-order/ord_d1/delivery')).toMatchObject({
+      option_id: null,
+      no_shipping: true,
+    });
   });
 
   it('sends a proforma of a complete draft', async () => {

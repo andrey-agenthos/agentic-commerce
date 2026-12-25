@@ -78,6 +78,8 @@ export const DraftStateSchema = z.object({
       error_code: z.string().nullable(),
     }),
   ),
+  /** Staff chose "No shipping required". */
+  no_shipping: z.boolean(),
   /** BR-F18-23: empty when the draft can be completed. */
   missing: z.array(z.enum(DRAFT_ORDER_MISSING_VALUES)),
   warnings: z.array(
@@ -312,9 +314,11 @@ export const draftOrderSetDelivery = registry.define({
   kind: 'action',
   title: 'Choose the delivery of a draft order',
   summary:
-    'Chooses a delivery option for the draft (OPTION_NO_LONGER_AVAILABLE when F17 does not offer it for the address and lines). An option with `requires_pickup_point` needs `pickup_point_id` (PICKUP_POINT_REQUIRED, PICKUP_POINT_INCOMPATIBLE), one with `requires_phone` a phone on the draft or its shipping address (PHONE_REQUIRED). A staff price needs `reason` and `draft_orders:override_price`. `option_id: null` removes the delivery.',
+    'Chooses a delivery option for the draft (OPTION_NO_LONGER_AVAILABLE when F17 does not offer it for the address and lines). An option with `requires_pickup_point` needs `pickup_point_id` (PICKUP_POINT_REQUIRED, PICKUP_POINT_INCOMPATIBLE), one with `requires_phone` a phone on the draft or its shipping address (PHONE_REQUIRED). A staff price needs `reason` and `draft_orders:override_price`. `option_id: null` removes the delivery; with `no_shipping: true` nothing is shipped (staff hand the goods over), so the draft needs no delivery and no shipping address (`draft_orders:override_price`).',
   input: DraftReference.extend({
     option_id: Reference.nullable(),
+    /** "No shipping required" (BR-F18-23), only with `option_id: null`. */
+    no_shipping: z.boolean().optional(),
     pickup_point_id: Reference.optional(),
     price_override: Money.optional(),
     reason: Reason.optional(),

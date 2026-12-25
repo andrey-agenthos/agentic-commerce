@@ -27,7 +27,7 @@ export type EditExtras = {
   shipping: EditAddressInput | null;
   billing: EditAddressInput | null;
   email: string | null;
-  delivery: ChosenDelivery | null;
+  delivery: (ChosenDelivery & { price?: { amount: string; reason: string } }) | null;
 };
 
 /** The extras a resumed edit staged before. */
@@ -73,6 +73,9 @@ export function extrasOf(operations: readonly OrderEditOperation[]): EditExtras 
           optionId: operation.option_id,
           pickupPointId: operation.pickup_point_id ?? null,
           pickupPointName: operation.pickup_point_id ?? null,
+          ...(operation.price_override
+            ? { price: { amount: operation.price_override, reason: operation.reason ?? '' } }
+            : {}),
         };
         break;
       case 'add_line':
@@ -113,6 +116,12 @@ export function extraOperations(extras: EditExtras): OrderEditOperation[] {
             option_id: extras.delivery.optionId,
             ...(extras.delivery.pickupPointId
               ? { pickup_point_id: extras.delivery.pickupPointId }
+              : {}),
+            ...(extras.delivery.price
+              ? {
+                  price_override: extras.delivery.price.amount,
+                  reason: extras.delivery.price.reason,
+                }
               : {}),
           } as OrderEditOperation,
         ]
@@ -423,10 +432,13 @@ export function EditDelivery({
   operations,
   extras,
   busy,
+  canOverride,
   onChange,
 }: {
   order: Order;
   client: ApiClientOptions & { environmentId: string };
+  /** `draft_orders:override_price`: a staff price for the delivery. */
+  canOverride: boolean;
   editId: string;
   operations: OrderEditOperation[];
   extras: EditExtras;
@@ -440,6 +452,18 @@ export function EditDelivery({
     retry: false,
   });
   const options = data?.options ?? [];
+  const format = useFormat();
+  const [pricing, setPricing] = useState(false);
+  const chosen = extras.delivery ?? deliveryOf(order.delivery.snapshot);
+  const option = options.find((entry) => entry.id === chosen?.optionId);
+  const price = extras.delivery?.price;
+  const shipping = order.totals.shipping;
+  // What the customer pays now, or the price of a delivery chosen in this edit.
+  const currentPrice = extras.delivery
+    ? (option?.price?.amount ?? '0')
+    : order.display_gross_prices
+      ? shipping.gross
+      : shipping.net;
   return (
     <section className="border-border rounded-lg border p-3 text-sm">
       <div className="mb-2 flex items-center justify-between">
@@ -463,7 +487,7 @@ export function EditDelivery({
       ) : (
         <DeliveryOptions
           options={options}
-          chosen={extras.delivery ?? deliveryOf(order.delivery.snapshot)}
+          chosen={chosen}
           country={(extras.shipping ?? order.shipping_address)?.country ?? 'BA'}
           disabled={busy}
           onChoose={(delivery) => {
@@ -471,6 +495,42 @@ export function EditDelivery({
           }}
         />
       )}
+      {price ? (
+        <p className="text-muted-fg mt-2 text-xs">
+          {t(m.priced, {
+            price: format.money(price.amount, order.currency),
+            reason: price.reason,
+          })}
+        </p>
+      ) : null}
+      {canOverride && chosen && option ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="mt-2"
+          disabled={busy}
+          onClick={() => {
+            setPricing(true);
+          }}
+        >
+          {t(dm.adjust.deliveryPrice)}
+        </Button>
+      ) : null}
+      {pricing && chosen ? (
+        <PriceDialog
+          title={t(dm.adjust.deliveryPriceTitle, { name: option?.name ?? '' })}
+          initial={price?.amount ?? currentPrice}
+          initialReason={price?.reason ?? ''}
+          busy={busy}
+          onSave={(amount, reason) => {
+            onChange({ ...extras, delivery: { ...chosen, price: { amount, reason } } });
+            setPricing(false);
+          }}
+          onClose={() => {
+            setPricing(false);
+          }}
+        />
+      ) : null}
     </section>
   );
 }

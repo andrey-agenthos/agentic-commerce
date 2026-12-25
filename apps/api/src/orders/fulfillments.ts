@@ -457,7 +457,9 @@ export function fulfillmentHandlers(deps: OrderDependencies) {
           : 'none'
         : SHIPPABLE_TYPES.has(order.delivery_type)
           ? (order.delivery_type as schema.FulfillmentDeliveryType)
-          : 'shipping';
+          : order.requires_shipping
+            ? 'shipping'
+            : 'none';
       const number = renderNumber(numbering.formats.fulfillment.format, {
         seq: sequence,
         at: deps.now(),
