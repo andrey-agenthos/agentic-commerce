@@ -697,6 +697,44 @@ export const reviewSettingsUpdate = registry.define({
   supportsExpectedVersion: true,
 });
 
+/** The settings the auto-publish decision reads; the dry-run takes them as proposed values. */
+const MODERATION_FIELDS = {
+  auto_publish_mode: true,
+  auto_publish_rules: true,
+  profanity_filter_enabled: true,
+  profanity_custom_words: true,
+  profanity_allow_words: true,
+  profanity_action: true,
+  spam_filter_enabled: true,
+  spam_hold_threshold: true,
+  spam_reject_threshold: true,
+} as const;
+
+export const reviewSettingsPreviewAutoPublish = registry.define({
+  name: 'review_settings.preview_auto_publish',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Preview auto-publish settings',
+  summary:
+    'Dry-run of the moderation settings over the reviews of the last `days` (default 30, newest 5 000): how many would be published, held or rejected. Settings left out are the current ones. The text is matched again against the proposed word lists; the spam score, the flagged-author signal and the published count of the author are the stored or current ones. Nothing changes.',
+  input: ReviewSettingsSchema.pick(MODERATION_FIELDS)
+    .partial()
+    .extend({ days: z.number().int().min(1).max(90).optional() }),
+  output: z.object({
+    days: z.number().int(),
+    total: z.number().int(),
+    published: z.number().int(),
+    pending: z.number().int(),
+    rejected: z.number().int(),
+    /** Whether more reviews than the 5 000 counted were written in the window. */
+    truncated: z.boolean(),
+    /** Reviews whose decision differs from the one they got on submit. */
+    changed: z.number().int(),
+  }),
+  permissions: ['reviews:read'],
+  http: { method: 'POST', path: '/review-settings/preview-auto-publish' },
+});
+
 // ---------------------------------------------------------------------------------------------
 // Events (§10)
 

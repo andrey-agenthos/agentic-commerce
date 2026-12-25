@@ -96,6 +96,7 @@ import {
   reviewReportResolve,
   reviewReportsList,
   reviewSettingsGet,
+  reviewSettingsPreviewAutoPublish,
   reviewSettingsUpdate,
   reviewSubmit,
   reviewTokenInfo,
@@ -275,6 +276,7 @@ export class CustomersModule
     const rs = reviewSettingsHandlers(this.deps);
     this.handlers.implement(reviewSettingsGet, rs.get);
     this.handlers.implement(reviewSettingsUpdate, rs.update);
+    this.handlers.implement(reviewSettingsPreviewAutoPublish, rs.preview);
     const me = accountHandlers(this.deps);
     this.handlers.implement(customerMe, me.me);
     this.handlers.implement(customerMeUpdate, me.meUpdate);

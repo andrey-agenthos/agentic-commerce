@@ -194,6 +194,17 @@ function render(path: string, permissions: string[] = ALL_PERMISSIONS, calls: Ca
         method,
         body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : null,
       });
+      if (url.startsWith(`${API}/review-settings/preview-auto-publish`)) {
+        return json(200, {
+          days: 30,
+          total: 50,
+          published: 41,
+          pending: 8,
+          rejected: 1,
+          truncated: false,
+          changed: 5,
+        });
+      }
       if (url.startsWith(`${API}/review-settings`)) {
         return method === 'PATCH' ? json(200, { ...SETTINGS, version: 4 }) : json(200, SETTINGS);
       }
@@ -421,6 +432,24 @@ describe('reviews dashboard (F14 §12.6–12.10)', () => {
         )?.body,
       ).toEqual({ profanity_custom_words: ['glupo', 'kreten'], expected_version: 3 });
     });
+  });
+
+  it('previews the unsaved auto-publish mode on recent reviews (§12.10)', async () => {
+    const calls: Call[] = [];
+    render('?tab=settings', ALL_PERMISSIONS, calls);
+    const form = await screen.findByTestId('review-settings');
+    await userEvent.click(
+      within(form).getByRole('radio', { name: 'Publish every review that passes the filters' }),
+    );
+    await userEvent.click(within(form).getByRole('button', { name: 'Preview on recent reviews' }));
+    const status = await within(form).findByRole('status');
+    expect(status.textContent).toContain('41 of 50');
+    expect(status.textContent).toContain('5 reviews would get a different decision');
+    const preview = calls.find((entry) => entry.url.includes('/preview-auto-publish'));
+    expect(preview?.method).toBe('POST');
+    expect(preview?.body).toEqual({ auto_publish_mode: 'always' });
+    // Nothing was saved.
+    expect(calls.some((entry) => entry.method === 'PATCH')).toBe(false);
   });
 
   it('shows the settings read-only without reviews:configure', async () => {
