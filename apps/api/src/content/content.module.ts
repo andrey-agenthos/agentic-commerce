@@ -48,6 +48,7 @@ import {
   urlRedirectTest,
   urlRedirectUpdate,
   storefrontPageList,
+  seoAuditExport,
   seoAuditIgnore,
   seoAuditIssues,
   seoAuditRunOp,
@@ -60,7 +61,18 @@ import {
   storefrontPageTypeGet,
   storefrontSeoMeta,
 } from '@commerce/contracts';
-import { Inject, Module, Optional, type DynamicModule, type OnModuleInit } from '@nestjs/common';
+import { startJobProcessor, type RunningJobs } from '@commerce/events';
+import {
+  Inject,
+  Logger,
+  Module,
+  Optional,
+  type DynamicModule,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
+import type { Redis } from 'ioredis';
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { SERVER_MESSAGES } from '../i18n/i18n.module.js';
@@ -80,6 +92,7 @@ import { storefrontMenuHandlers } from './storefront-menus.js';
 import { redirectHandlers } from './redirect.handlers.js';
 import { seoMetaHandlers } from './seo-meta.js';
 import { seoAuditHandlers } from './seo-audit.js';
+import { SEO_AUDIT_JOB, seoAuditTick } from './seo-audit-job.js';
 import { seoFixHandlers } from './seo-fix.js';
 import { seoSettingsHandlers } from './seo-settings.js';
 import { sitemapHandlers } from './sitemaps.js';
@@ -89,28 +102,63 @@ import { storefrontPageHandlers } from './storefront.js';
 import { storefrontRedirectHandlers } from './storefront-redirects.js';
 
 const CONTENT_DEPENDENCIES = Symbol('CONTENT_DEPENDENCIES');
+const CONTENT_JOBS = Symbol('CONTENT_JOBS');
+
+/** `jobsConnection`: Redis for the nightly SEO audit; without it the job does not run. */
+export type ContentModuleConfig = ContentModuleOptions & { jobsConnection?: Redis | undefined };
 
 /**
  * Binds the F21 page type, page, menu and redirect operations and their Storefront reads (F21.3,
  * F21.5, F21.7), sitemaps and robots.txt (F21.9), SEO settings and meta (F21.4, F21.8).
  */
 @Module({})
-export class ContentModule implements OnModuleInit {
+export class ContentModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
+  readonly #log = new Logger(ContentModule.name);
+  #audits: RunningJobs | undefined;
+
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(CONTENT_DEPENDENCIES) private readonly deps: ContentDependencies,
+    @Inject(CONTENT_JOBS) private readonly jobs: Redis | null,
     @Optional() @Inject(SERVER_MESSAGES) private readonly messages?: ServerMessages,
   ) {}
 
-  static forRoot(options: ContentModuleOptions = {}): DynamicModule {
+  static forRoot({ jobsConnection, ...options }: ContentModuleConfig = {}): DynamicModule {
     const deps = resolveContentDependencies(options);
     return {
       module: ContentModule,
       providers: [
         { provide: CONTENT_DEPENDENCIES, useValue: deps },
+        { provide: CONTENT_JOBS, useValue: jobsConnection ?? null },
         { provide: AUDIT_WRITER, useValue: deps.audit },
       ],
     };
+  }
+
+  onApplicationBootstrap(): void {
+    if (!this.jobs) return;
+    this.#audits = startJobProcessor(SEO_AUDIT_JOB, () => this.auditDue(), {
+      connection: this.jobs,
+      onError: (error) => {
+        this.#logError(error);
+      },
+    });
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.#audits?.stop();
+  }
+
+  readonly #logError = (error: unknown) => {
+    this.#log.error(error instanceof Error ? error.stack : String(error));
+  };
+
+  /** F21.10: one tick of the nightly SEO audit (also called by tests). */
+  auditDue(now?: () => Date): Promise<number> {
+    return seoAuditTick(seoAuditHandlers(this.deps, this.handlers).scheduled, {
+      onError: this.#logError,
+      ...(now === undefined ? {} : { now }),
+    });
   }
 
   onModuleInit(): void {
@@ -208,6 +256,7 @@ export class ContentModule implements OnModuleInit {
     this.handlers.implement(seoAuditRunOp, audit.run);
     this.handlers.implement(seoAuditRuns, audit.runs);
     this.handlers.implement(seoAuditIssues, audit.issues);
+    this.handlers.implement(seoAuditExport, audit.export);
     this.handlers.implement(seoAuditIgnore, audit.ignore);
     this.handlers.implement(seoAuditUnignore, audit.unignore);
     const fixes = seoFixHandlers(this.handlers, storefrontRedirects.debugRoute);

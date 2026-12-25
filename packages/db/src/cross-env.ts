@@ -88,6 +88,8 @@ export const CROSS_ENV_REASONS = {
     'F14.6 §8.4: the nightly RFM job lists the environments that have customers with orders, then scores each in its own scope.',
   review_request_scan:
     'F14.14 §8.15: the review request job lists the environments with scheduled review requests, then sends the due ones inside each scope.',
+  seo_audit_scan:
+    'F21.10 §8.9: the nightly SEO audit job lists the environments whose scheduled run is due, then audits each inside its own scope.',
   customer_group_scan:
     'F14.7 §7.6: the group job lists rule-based groups due for a recompute and environments with expired static memberships, then works on each inside its own scope.',
   reconciliation_scan:

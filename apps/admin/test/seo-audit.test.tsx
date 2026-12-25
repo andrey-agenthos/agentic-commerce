@@ -1,7 +1,8 @@
-import { screen, waitFor } from '@testing-library/react';
+import { SAMPLE_SEO_SETTINGS } from '@commerce/contracts';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
-import { renderDashboard } from './dashboard-fixture';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { contextFor, renderDashboard } from './dashboard-fixture';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
@@ -40,15 +41,41 @@ const ISSUE = {
   resolved_at: null,
 };
 
+const SETTINGS = {
+  ...SAMPLE_SEO_SETTINGS,
+  audit_config: { thresholds: { title_max: 65 }, disabled_checks: ['THIN_CONTENT'] },
+  version: 3,
+};
+
 const LIST = {
-  items: [ISSUE],
+  items: [
+    ISSUE,
+    {
+      ...ISSUE,
+      id: 'sai_2',
+      code: 'MISSING_TRANSLATION',
+      severity: 'info',
+      entity: { type: 'product', id: 'prd_1', label: 'Whey' },
+      locale: 'de',
+      details: { fields: ['name'] },
+    },
+    {
+      ...ISSUE,
+      id: 'sai_3',
+      code: 'MENU_ITEM_UNPUBLISHED_TARGET',
+      severity: 'warning',
+      entity: { type: 'menu_item', id: 'mni_1', label: 'Sale' },
+      channel_id: contextFor('env_prod', []).channels[0]?.id,
+      details: { menu: 'mnu_1', target: 'entity:page/pag_9' },
+    },
+  ],
   page_info: {
     has_next_page: false,
     has_previous_page: false,
     start_cursor: null,
     end_cursor: null,
   },
-  total_count: 1,
+  total_count: 3,
   total_count_is_estimate: false,
 };
 
@@ -57,8 +84,22 @@ function render(permissions: string[]) {
   const view = renderDashboard('/demo/webshop/production/marketing/seo/audit', {
     permissions,
     handle: (url, init) => {
-      if (!url.startsWith('/env/api/seo-audit')) return undefined;
       const method = init?.method ?? 'GET';
+      if (url.startsWith('/env/api/seo-settings')) {
+        const body = init?.body ? (JSON.parse(init.body as string) as object) : {};
+        if (method === 'PATCH') sent.push({ url, method, body });
+        return json(200, { ...SETTINGS, ...body });
+      }
+      if (!url.startsWith('/env/api/seo-audit')) return undefined;
+      if (url.includes('/export')) {
+        sent.push({ url, method, body: null });
+        return json(200, {
+          filename: 'seo-audit.csv',
+          content_type: 'text/csv',
+          rows: 1,
+          content: 'code\n',
+        });
+      }
       if (method !== 'GET') {
         sent.push({
           url,
@@ -93,4 +134,47 @@ describe('SEO audit (F21.10)', () => {
     expect(await screen.findByText('Broken internal link')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Run audit' })).toBeNull();
   });
+
+  it('names the language or channel of an issue', async () => {
+    render(['seo:read']);
+    const translation = (await screen.findByText('Translation missing')).closest('tr');
+    expect(within(translation as HTMLElement).getByText('German')).toBeTruthy();
+    const menu = screen.getByText('Menu item leads to an unpublished item').closest('tr');
+    expect(within(menu as HTMLElement).getByText('Poland')).toBeTruthy();
+  });
+
+  it('exports the issues with exports:run', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:audit');
+    vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+    const { sent } = render(['seo:read', 'exports:run']);
+    await user.click(await screen.findByRole('button', { name: 'Export' }));
+    await screen.findByText('1 issue exported');
+    expect(sent[0]?.url).toContain('/seo-audit/export');
+  });
+
+  it('changes the nightly run and the checks, and keeps the limits (§8.9.1)', async () => {
+    const user = userEvent.setup();
+    const { sent } = render(['seo:read', 'seo:write']);
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('combobox', { name: 'Time' }));
+    await user.click(await screen.findByRole('option', { name: '05:00' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Thin content' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Unused redirect' }));
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Audit settings saved.');
+    expect(sent[0]?.body).toEqual({
+      expected_version: 3,
+      audit_config: {
+        thresholds: { title_max: 65 },
+        schedule: { enabled: true, time: '05:00' },
+        disabled_checks: ['REDIRECT_UNUSED'],
+      },
+    });
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });

@@ -77,6 +77,8 @@ export const jobs: ScheduledJob[] = [
   { name: 'merchandising.rules', everyMs: 15 * 1000 },
   // F11.6 §8.13: queued co-purchase mining runs, and the daily (or weekly) scheduled run when due; processed by the API (`MerchandisingModule`).
   { name: 'merchandising.copurchase', everyMs: 5 * MINUTE_MS },
+  // F21.10 §8.9: the nightly SEO audit of every environment whose time of day has come; processed by the API (`ContentModule`).
+  { name: 'content.seo_audit', everyMs: 15 * MINUTE_MS },
   // F18.14 §8.14: unpaid order reminders, expiry and overdue alerts, draft expiry, expired-order cleanup; processed by the API (`OrdersModule`).
   { name: 'orders.unpaid', everyMs: MINUTE_MS },
   // F18.15 §8.15, BR-F18-18: risk assessment of new orders (≤ 30 s after placement); processed by the API (`OrdersModule`).

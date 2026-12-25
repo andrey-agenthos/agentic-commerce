@@ -1,3 +1,4 @@
+import { db, schema } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startCatalogApp, uniqueName, type CatalogApp, type Json } from './support/catalog-app.js';
 
@@ -43,6 +44,12 @@ const of = (list: Issue[], code: string, entityId: string) =>
 
 beforeAll(async () => {
   app = await startCatalogApp({ slug: 'content-seo-audit' });
+  // F05 store settings exist in every provisioned environment (channel.list reads them).
+  await app.inEnvironment(() =>
+    db
+      .insert(schema.storeSettings)
+      .values({ environment_id: app.env.id, store_name: 'Shop', default_country: 'BA' }),
+  );
   seo = await app.seedKey(['seo:read', 'seo:write']);
   reader = await app.seedKey(['seo:read']);
   pages = await app.seedKey([

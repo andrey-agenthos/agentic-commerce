@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { SITEMAP_CHANGEFREQ_VALUES } from './page.js';
 import { registry } from './registry.js';
+import { SeoAuditConfigSchema } from './seo-audit.js';
 
 export const SEO_TEMPLATE_ENTITY_VALUES = [
   'product',
@@ -168,6 +169,8 @@ const SeoSettingsFields = {
   ),
   sitemap_config: SitemapConfigSchema,
   auto_redirect_on_slug_change: z.boolean(),
+  /** §8.9.1: the nightly audit, its thresholds and the checks switched off; replaced as a whole. */
+  audit_config: SeoAuditConfigSchema,
   /** What the URL of a deleted entity does (BR-F21-45). */
   deleted_entity_behavior: z.partialRecord(
     z.enum(SEO_DELETED_ENTITY_KINDS),
@@ -201,6 +204,7 @@ export const SAMPLE_SEO_SETTINGS: SeoSettings = {
   robots_txt: {},
   sitemap_config: {},
   auto_redirect_on_slug_change: true,
+  audit_config: {},
   deleted_entity_behavior: { product: 'redirect_parent', page: 'gone' },
   updated_at: null,
   version: 1,
@@ -225,7 +229,7 @@ export const seoSettingsUpdate = registry.define({
   kind: 'action',
   title: 'Update SEO settings',
   summary:
-    'Changes SEO settings; jsonb fields are replaced per top-level key (`robots_txt` and `sitemap_config` as a whole). Changing a product, category, collection or brand URL pattern needs `confirm_url_change`; the old URLs then redirect to the new ones (BR-F21-53, in the background).',
+    'Changes SEO settings; jsonb fields are replaced per top-level key (`robots_txt`, `sitemap_config` and `audit_config` as a whole). Changing a product, category, collection or brand URL pattern needs `confirm_url_change`; the old URLs then redirect to the new ones (BR-F21-53, in the background).',
   input: z.object(SeoSettingsFields).partial().extend({
     confirm_url_change: z.boolean().optional(),
     expected_version: z.number().int().optional(),

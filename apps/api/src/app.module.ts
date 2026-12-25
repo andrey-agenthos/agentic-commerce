@@ -13,7 +13,7 @@ import { BrandsModule } from './brands/brands.module.js';
 import { F11BundleComponents } from './merchandising/inventory-links.js';
 import { MerchandisingModule } from './merchandising/merchandising.module.js';
 import { LoyaltyModule } from './loyalty/loyalty.module.js';
-import { ContentModule } from './content/content.module.js';
+import { ContentModule, type ContentModuleConfig } from './content/content.module.js';
 import { ContentCategoryRedirects } from './content/category-redirects.js';
 import { resolveContentDependencies } from './content/ports.js';
 import { CustomersModule } from './customers/customers.module.js';
@@ -181,6 +181,8 @@ export class AppModule implements OnApplicationShutdown {
       merchandising?: MerchandisingModuleOptions;
       /** F20: the loyalty ports (customers, channels); tests inject fakes. */
       loyalty?: LoyaltyModuleOptions;
+      /** F21: the content ports and the connection of the nightly SEO audit. */
+      content?: ContentModuleConfig;
       customers?: CustomersModuleOptions;
       /** F19: the ports of the automation module (customer directory) and its job connection. */
       automations?: AutomationsModuleOptions;
@@ -238,6 +240,7 @@ export class AppModule implements OnApplicationShutdown {
       brands,
       merchandising,
       loyalty,
+      content,
       customers,
       automations,
       journeys,
@@ -389,6 +392,7 @@ export class AppModule implements OnApplicationShutdown {
                 ...(options.layouts?.previewKeys === undefined
                   ? {}
                   : { previewKeys: options.layouts.previewKeys }),
+                ...content,
               }),
               // F20.1: loyalty program and members.
               LoyaltyModule.forRoot({
