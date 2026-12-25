@@ -5,9 +5,11 @@ import {
   isEditable,
   loyaltyView,
   pointsToUse,
+  shownRewards,
   tendersOf,
   totalsView,
   type LoyaltyQuote,
+  type LoyaltyRewardOffer,
 } from '../src/lib/summary';
 
 // F30.6: the order summary's line steps and tender rows follow F15's own checkout.
@@ -95,11 +97,42 @@ describe('loyalty points in the summary (F30.6, F20.9)', () => {
     spendable_points: 1450,
     applied_points: 0,
     discount_amount: '0.00',
+    rewards: [],
   };
 
   it('shows the form to an eligible member and the used points once applied', () => {
     expect(loyaltyView(quote)).toBe('form');
     expect(loyaltyView({ ...quote, applied_points: 500, discount_amount: '5.00' })).toBe('applied');
+  });
+
+  it('lists the rewards in use, the usable ones and those points or the order keep away', () => {
+    const reward = (id: string, over: Partial<LoyaltyRewardOffer>): LoyaltyRewardOffer => ({
+      id,
+      name: id,
+      points_cost: 100,
+      free_products: [],
+      applied: false,
+      selected_variant_id: null,
+      eligible: false,
+      ineligible_reason: null,
+      points_missing: 0,
+      ...over,
+    });
+    const rewards = [
+      reward('used', { applied: true }),
+      reward('usable', { eligible: true }),
+      reward('dear', { ineligible_reason: 'not_enough_points', points_missing: 40 }),
+      reward('small-order', { ineligible_reason: 'below_minimum_order' }),
+      reward('other-tier', { ineligible_reason: 'tier' }),
+      reward('same-type', { ineligible_reason: 'one_per_type' }),
+    ];
+    expect(shownRewards({ ...quote, rewards }).map((entry) => entry.id)).toEqual([
+      'used',
+      'usable',
+      'dear',
+      'small-order',
+    ]);
+    expect(shownRewards(null)).toEqual([]);
   });
 
   it('tells a member why points cannot be used and hides the part from everyone else', () => {
