@@ -5,8 +5,26 @@ API and dashboard, by build slice (§16 of each feature spec). **Every pull requ
 1. [Built](#1-built)
 2. [Partly built: what is still missing](#2-partly-built-what-is-still-missing)
 3. [Not started](#3-not-started)
+4. [Hosting and operation](#4-hosting-and-operation)
 
-Compared with the code and the specs on 2026-12-25, main up to #333.
+Compared with the code and the specs on 2026-12-25, main up to #369. The two shops are in their own repository, `agentic-web-shop`, with their own `tracking/`.
+
+## Taking over an item
+
+1. Pick a row in part 2, 3 or 4. **Waits for** names what has to exist first; **—** means it can start now.
+2. The spec link above each table leads to the slice's row: scope, dependencies and acceptance criteria. The `CLAUDE.md` of the repository lists what else to read and when a slice counts as done.
+3. Most partly built slices have an "as built" note in their feature spec, with what works today and what was left out.
+4. The pull request moves the row: out of part 3 into part 2 or 1, or it shortens what is still missing.
+
+These open the way for the most other rows:
+
+| Slice | Opens |
+|---|---|
+| F19.2 Tracking ingestion | Recommendation and search statistics, visitor reports, traits and segments by behaviour, tracked referral links |
+| F22.13 Order facts, then F22.14 and F22.17 | All sales reports, promotion statistics, sales widgets on the dashboard home |
+| F23.1 Import core and F23.2 Bulk operations | Import and export everywhere, bulk changes |
+| F02.14 Environment lifecycle | Snapshots, copies, own domains |
+| F04.20 Apps core | Apps, their screens and connectors |
 
 ## 1. Built
 
@@ -356,402 +374,555 @@ On main and usable, without the parts listed here.
 
 ### F01 Staff sign-in and accounts: partly built
 
-| Slice | Still missing |
-|---|---|
-| F01.7 Profile & personal account UI | Avatar upload |
+Spec: [F01 §16](../spec/features/F01-identity-auth.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F01.7 Profile & personal account UI | Avatar upload | — |
 
 ### F02 Organizations, stores, environments, roles: partly built
 
-| Slice | Still missing |
-|---|---|
-| F02.2 Organization CRUD & switcher | Organization settings form in the dashboard |
-| F02.13 Store & environment provisioning | Create store and the store detail tabs in the dashboard |
+Spec: [F02 §16](../spec/features/F02-organizations-rbac.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F02.2 Organization CRUD & switcher | Organization settings form in the dashboard | — |
+| F02.13 Store & environment provisioning | Create store and the store detail tabs in the dashboard | — |
 
 ### F04 Developer platform: partly built
 
-| Slice | Still missing |
-|---|---|
-| F04.14 API versioning & changelog | Version transforms, deprecation headers |
-| F04.19 MCP composite tools | Composites of the modules that have none yet |
+Spec: [F04 §16](../spec/features/F04-developer-platform.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F04.14 API versioning & changelog | Version transforms, deprecation headers | — |
+| F04.19 MCP composite tools | Composites of the modules that have none yet | The modules concerned |
 
 ### F05 Store settings, channels, translations: partly built
 
-| Slice | Still missing |
-|---|---|
-| F05.5 Channel copy listings & currency change | Price conversion on a currency change |
+Spec: [F05 §16](../spec/features/F05-store-settings-channels.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F05.5 Channel copy listings & currency change | Price conversion on a currency change | — |
 
 ### F06 Attributes and product types: partly built
 
-| Slice | Still missing |
-|---|---|
-| F06.3 Reference types | New name of a renamed product, category, collection or brand in saved references (pages work), names in the shopper's language |
+Spec: [F06 §16](../spec/features/F06-attributes-product-types.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F06.3 Reference types | New name of a renamed product, category, collection or brand in saved references (pages work), names in the shopper's language | — |
 
 ### F07 Products and variants: partly built
 
-| Slice | Still missing |
-|---|---|
-| F07.10 SEO & JSON-LD | `product.seo_preview`, `product.structured_data` |
+Spec: [F07 §16](../spec/features/F07-products-variants.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F07.10 SEO & JSON-LD | `product.seo_preview`, `product.structured_data` | — |
 
 ### F08 Categories, collections, brands, tags: partly built
 
-| Slice | Still missing |
-|---|---|
-| F08.11 Dashboard — categories | Drag and drop in the tree, detail tabs (products, facets, SEO) |
+Spec: [F08 §16](../spec/features/F08-categories-collections.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F08.11 Dashboard — categories | Drag and drop in the tree, detail tabs (products, facets, SEO) | — |
 
 ### F10 Inventory and warehouses: partly built
 
-| Slice | Still missing |
-|---|---|
-| F10.9 Transfers | Dashboard screens |
-| F10.10 Stocktakes | Dashboard screens |
-| F10.11 Availability events | Dashboard home widgets |
+Spec: [F10 §16](../spec/features/F10-inventory-warehouses.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F10.9 Transfers | Dashboard screens | — |
+| F10.10 Stocktakes | Dashboard screens | — |
+| F10.11 Availability events | Dashboard home widgets | — |
 
 ### F11 Recommendations, bundles, upsell: partly built
 
-| Slice | Still missing |
-|---|---|
-| F11.2 Manual relations API | Import and export (F23) |
-| F11.6 Co-purchase & co-view mining | Co-view, co-cart and view-then-buy (needs F19.2 events), statistics per channel |
-| F11.7 Recommendation read path | Boost for viewed products, trending and recently viewed sources (need F19.2 events) |
-| F11.8 Placements admin & A/B | Click and revenue columns, experiment results (needs F11.9) |
-| F11.12 Suggestions inbox & feedback loop | Underperforming tab (needs F11.9), AI thresholds and budget (need F11.11) |
-| F11.18 Email helper & overview page | Email helper (needs F19), AI budget (needs F11.11) |
+Spec: [F11 §16](../spec/features/F11-crosssell-upsell-bundles.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F11.2 Manual relations API | Import and export (F23) | F23.1, F23.7 |
+| F11.6 Co-purchase & co-view mining | Co-view, co-cart and view-then-buy (needs F19.2 events), statistics per channel | F19.2 |
+| F11.7 Recommendation read path | Boost for viewed products, trending and recently viewed sources (need F19.2 events) | F19.2 |
+| F11.8 Placements admin & A/B | Click and revenue columns, experiment results (needs F11.9) | F11.9 |
+| F11.12 Suggestions inbox & feedback loop | Underperforming tab (needs F11.9), AI thresholds and budget (need F11.11) | F11.9, F11.11 |
+| F11.18 Email helper & overview page | Email helper (needs F19), AI budget (needs F11.11) | F19 templates, F11.11 |
 
 ### F12 Taxes and price lists: partly built
 
-| Slice | Still missing |
-|---|---|
-| F12.4 VAT validation & reverse charge | Dashboard tab |
-| F12.5 Exemptions | Dashboard tab, card on the customer page |
+Spec: [F12 §16](../spec/features/F12-taxes-price-lists.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F12.4 VAT validation & reverse charge | Dashboard tab | — |
+| F12.5 Exemptions | Dashboard tab, card on the customer page | — |
 
 ### F13 Discounts, gift cards, store credit: partly built
 
-| Slice | Still missing |
-|---|---|
-| F13.13 Gift card purchase, delivery, expiry, bulk, liability | Editor for the default expiry of gift cards and store credit in Settings |
-| F13.18 UI: simulator & performance | Performance columns on the promotions list (need F13.15); the simulator page and the promotion Test button are built |
+Spec: [F13 §16](../spec/features/F13-discounts-giftcards.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F13.13 Gift card purchase, delivery, expiry, bulk, liability | Editor for the default expiry of gift cards and store credit in Settings | — |
+| F13.18 UI: simulator & performance | Performance columns on the promotions list (need F13.15); the simulator page and the promotion Test button are built | F13.15 |
 
 ### F14 Customers, wishlists, reviews: partly built
 
-| Slice | Still missing |
-|---|---|
-| F14.4 Passwordless & social & passkeys | Sign-in without a password, social sign-in and passkeys for shoppers |
-| F14.8 Impersonation | The operation and the dialog |
-| F14.13 Moderation & filters | Moderation of single review photos: reviews have none until shoppers can upload (F09) |
+Spec: [F14 §16](../spec/features/F14-customers-reviews.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F14.4 Passwordless & social & passkeys | Sign-in without a password, social sign-in and passkeys for shoppers | — |
+| F14.8 Impersonation | The operation and the dialog | — |
+| F14.13 Moderation & filters | Moderation of single review photos: reviews have none until shoppers can upload (F09) | Upload for shoppers (F09) |
 
 ### F15 Cart and checkout: partly built
 
-| Slice | Still missing |
-|---|---|
-| F15.9 Payments coupling & auto-complete | Reservation kept for the payment session, alert "paid but not completed" |
-| F15.12 Extras & abuse | Gift wrap, captcha, rate limits, price override hook |
-| F15.13 Admin API & MCP | Convert to draft order, send recovery, MCP composites |
+Spec: [F15 §16](../spec/features/F15-cart-checkout.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F15.9 Payments coupling & auto-complete | Reservation kept for the payment session, alert "paid but not completed" | — |
+| F15.12 Extras & abuse | Gift wrap, captcha, rate limits, price override hook | — |
+| F15.13 Admin API & MCP | Convert to draft order, send recovery, MCP composites | — |
 
 ### F16 Payments: partly built
 
-| Slice | Still missing |
-|---|---|
-| F16.10 Risk & fraud | Own risk rules (only the provider's risk is read) |
-| F16.11 Dashboard | Gateway wizard, payments per channel, transactions list |
+Spec: [F16 §16](../spec/features/F16-payments.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F16.10 Risk & fraud | Own risk rules (only the provider's risk is read) | — |
+| F16.11 Dashboard | Gateway wizard, payments per channel, transactions list | — |
 
 ### F17 Shipping and delivery: partly built
 
-| Slice | Still missing |
-|---|---|
-| F17.11 Tracking | Shipments list and timeline in the dashboard, carrier webhooks |
+Spec: [F17 §16](../spec/features/F17-shipping-delivery.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F17.11 Tracking | Shipments list and timeline in the dashboard, carrier webhooks | Carrier API documentation for the webhooks; the dashboard can start |
 
 ### F18 Orders, fulfillment, returns: partly built
 
-| Slice | Still missing |
-|---|---|
-| F18.4 Draft orders | Payment link (F16) |
-| F18.10 Order editing | Payment link or saved card for the difference (F16) |
-| F18.11 Returns | Return labels (F17), carrier arrival, photos added at receipt |
-| F18.13 Invoices & credit notes | Invoicing connectors (F24) |
+Spec: [F18 §16](../spec/features/F18-orders-fulfillment-returns.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F18.4 Draft orders | Payment link (F16) | Card payments (F16) |
+| F18.10 Order editing | Payment link or saved card for the difference (F16) | F16.8 |
+| F18.11 Returns | Return labels (F17), carrier arrival, photos added at receipt | F17 labels, F09 upload |
+| F18.13 Invoices & credit notes | Invoicing connectors (F24) | F24 connectors |
 
 ### F19 Campaigns and automations: partly built
 
-| Slice | Still missing |
-|---|---|
-| F19.5 Segment grammar & evaluator | Static audiences, CSV, export |
-| F19.10 Visual email builder | MJML, sections, themes, the remaining blocks |
-| F19.11 Send pipeline & tracking | SMS short links, failover to a second provider |
-| F19.13 Journey model & validation | Node types of the later slices (holdout, A/B, split, wait for event) |
-| F19.14 Journey executor core | Migrating running enrollments to a new version |
-| F19.15 Journey action nodes | Email, discount code and check steps are built; the other actions |
-| F19.18 Journey canvas UI | Version history, statistics on the canvas |
-| F19.19 Broadcasts | Time-zone sending, throttling, A/B test, test send, choice of sender |
-| F19.20 Attribution & analytics | Goals, holdout lift, analytics operations and dashboards |
-| F19.21 Recipes framework + R1–R8 | Four ready-made automations are built; the other recipes, email texts in the setup form |
+Spec: [F19 §16](../spec/features/F19-campaigns-automation.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F19.5 Segment grammar & evaluator | Static audiences, CSV, export | — |
+| F19.10 Visual email builder | MJML, sections, themes, the remaining blocks | — |
+| F19.11 Send pipeline & tracking | SMS short links, failover to a second provider | — |
+| F19.13 Journey model & validation | Node types of the later slices (holdout, A/B, split, wait for event) | — |
+| F19.14 Journey executor core | Migrating running enrollments to a new version | — |
+| F19.15 Journey action nodes | Email, discount code and check steps are built; the other actions | — |
+| F19.18 Journey canvas UI | Version history, statistics on the canvas | — |
+| F19.19 Broadcasts | Time-zone sending, throttling, A/B test, test send, choice of sender | — |
+| F19.20 Attribution & analytics | Goals, holdout lift, analytics operations and dashboards | F19.2, F22 |
+| F19.21 Recipes framework + R1–R8 | Four ready-made automations are built; the other recipes, email texts in the setup form | F19.16 |
 
 ### F20 Loyalty and referrals: partly built
 
-| Slice | Still missing |
-|---|---|
-| F20.4 Earn rules engine | Custom event points and customer segments on rules (both need F19) |
-| F20.11 Referral core | The tracked click on a referral link (needs F19 tracking) |
-| F20.12 Referral fraud & review | Scoring (e-mail, velocity, delivery address, gift cards), review queue, approve and reject are built; F19 identity signals (device, IP), payment fingerprints (F16) |
-| F20.14 Import/export & MCP composites | Import and export jobs (need F23) |
-| F20.15 Setup wizard & member UI | Saved views of the members list, link to the person profile (F19) |
+Spec: [F20 §16](../spec/features/F20-loyalty-referrals.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F20.4 Earn rules engine | Custom event points and customer segments on rules (both need F19) | F19.2, F19.6 |
+| F20.11 Referral core | The tracked click on a referral link (needs F19 tracking) | F19.2 |
+| F20.12 Referral fraud & review | Scoring (e-mail, velocity, delivery address, gift cards), review queue, approve and reject are built; F19 identity signals (device, IP), payment fingerprints (F16) | F19.2, F16 |
+| F20.14 Import/export & MCP composites | Import and export jobs (need F23) | F23.1, F23.7 |
+| F20.15 Setup wizard & member UI | Saved views of the members list, link to the person profile (F19) | F19.3 |
 
 ### F21 Content, navigation, SEO: partly built
 
-| Slice | Still missing |
-|---|---|
-| F21.12 Dashboard: content models & pages | Machine translation (needs the translation jobs of F05) |
+Spec: [F21 §16](../spec/features/F21-content-navigation-seo.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F21.12 Dashboard: content models & pages | Machine translation (needs the translation jobs of F05) | F05.11 |
 
 ### F22 Search and analytics: partly built
 
-| Slice | Still missing |
-|---|---|
-| F22.10 Query log & search analytics | Click, add-to-cart and order attribution (needs the storefront event tracking of F19) |
-| F22.13 Analytics foundation: ledger & order facts | Order facts, exchange rates, refunds |
-| F22.14 Daily rollups & jobs | Daily sales and customer totals |
+Spec: [F22 §16](../spec/features/F22-search-analytics.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F22.10 Query log & search analytics | Click, add-to-cart and order attribution (needs the storefront event tracking of F19) | F19.2 |
+| F22.13 Analytics foundation: ledger & order facts | Order facts, exchange rates, refunds | — |
+| F22.14 Daily rollups & jobs | Daily sales and customer totals | F22.13 |
 
 ### F24 Integrations: partly built
 
-| Slice | Still missing |
-|---|---|
-| F24.10 Storefront address ops & address adapters | Address autocomplete, Google Address Validation |
-| F24.12 P0 shipping connectors (BiH) | Tested against a fake API only; the carriers' API documentation is awaited |
+Spec: [F24 §16](../spec/features/F24-integrations.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F24.10 Storefront address ops & address adapters | Address autocomplete, Google Address Validation | — |
+| F24.12 P0 shipping connectors (BiH) | Tested against a fake API only; the carriers' API documentation is awaited | Carrier API documentation |
 
 ### F26 Dashboard languages: partly built
 
-| Slice | Still missing |
-|---|---|
-| F26.5 User & org language settings | Organization language in the dashboard, staff emails in the recipient's language |
-| F26.8 Storefront messages | Overrides per environment with their screen, cloning |
-| F26.11 Launch translations | Bs, hr and sr are done; the other launch languages |
+Spec: [F26 §16](../spec/features/F26-ui-localization.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F26.5 User & org language settings | Organization language in the dashboard, staff emails in the recipient's language | — |
+| F26.8 Storefront messages | Overrides per environment with their screen, cloning | — |
+| F26.11 Launch translations | Bs, hr and sr are done; the other launch languages | Translators |
 
 ### F30 Hosted checkout: partly built
 
-| Slice | Still missing |
-|---|---|
-| F30.2 Hosts, keys & readiness | Custom and platform subdomains (needs F02.19) |
-| F30.12 Hardening & compliance | Required pay-button wording protected from overrides (DE, AT), analytics `surface` (needs F19), end-to-end tests across PSPs (needs F16), alert on blocked scripts (at deployment) |
+Spec: [F30 §16](../spec/features/F30-hosted-checkout.md#16-build-slices)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F30.2 Hosts, keys & readiness | Custom and platform subdomains (needs F02.19) | F02.19 |
+| F30.12 Hardening & compliance | Required pay-button wording protected from overrides (DE, AT), analytics `surface` (needs F19), end-to-end tests across PSPs (needs F16), alert on blocked scripts (at deployment) | F19.2, F16 (each for its part) |
 
 ## 3. Not started
 
 ### F01 Staff sign-in and accounts: not started
 
-- F01.4 Social OAuth
-- F01.9 SSO connections & domains
-- F01.10 SSO enforcement, break-glass & JIT
-- F01.11 SCIM 2.0
-- F01.12 Support access & impersonation
-- F01.13 Account deletion & lifecycle sweepers
-- F01.14 Entitlement downgrade handling
+Spec: [F01 §16](../spec/features/F01-identity-auth.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F01.4 Social OAuth | Staff sign in with Google, GitHub or Microsoft and connect those accounts | — |
+| F01.9 SSO connections & domains | Company single sign-on (SAML, OIDC) with verified domains | — |
+| F01.10 SSO enforcement, break-glass & JIT | Making SSO required, emergency access for owners, accounts created on first sign-in | F01.9 |
+| F01.11 SCIM 2.0 | Staff accounts and roles kept in sync by the company's directory (SCIM) | F01.10 |
+| F01.12 Support access & impersonation | Time-limited access for platform support, approved by the customer, with a banner and audit | — |
+| F01.13 Account deletion & lifecycle sweepers | Staff delete their own account; cleanup of old sessions, tokens and unverified accounts | — |
+| F01.14 Entitlement downgrade handling | What happens to SSO, SCIM and support access when the plan is lowered | F01.9–F01.12, F03.1 |
 
 ### F02 Organizations, stores, environments, roles: not started
 
-- F02.12 Audit streaming
-- F02.14 Environment lifecycle
-- F02.15 Snapshots & restore
-- F02.16 Reset
-- F02.17 Clone
-- F02.18 Configuration promotion
-- F02.19 Custom domains
-- F02.20 Versions & upgrades
-- F02.21 MCP & polish
-- F02.22 Store role templates (v1.1)
+Spec: [F02 §16](../spec/features/F02-organizations-rbac.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F02.12 Audit streaming | Sending the audit log to an outside system (S3, Datadog, Splunk…) | — |
+| F02.14 Environment lifecycle | Maintenance mode, change of environment type, deletion with a grace period for environments, stores and organizations | — |
+| F02.15 Snapshots & restore | Automatic and manual snapshots of an environment and restoring them | F02.14 |
+| F02.16 Reset | Emptying an environment or filling it with sample data | F02.15 |
+| F02.17 Clone | Copying an environment, with secrets removed and personal data anonymized | `export`/`import` of each module |
+| F02.18 Configuration promotion | Moving configuration from staging to production with a preview of the differences and rollback | F02.15, F02.17 |
+| F02.19 Custom domains | A merchant's own domain added in the dashboard: DNS check, certificate, routing | F02.14, hosting |
+| F02.20 Versions & upgrades | Platform versions per environment, planned upgrades and maintenance windows | F02.14, F02.15 |
+| F02.21 MCP & polish | MCP tools for long operations, command palette actions, security checklist | F02.12–F02.20 |
+| F02.22 Store role templates | Ready-made store roles to start from (v1.1) | F02.21 |
 
 ### F03 Platform billing: not started
 
-- F03.1 Catalog & entitlement engine
-- F03.2 Billing account & VAT
-- F03.3 Provider adapter & payment methods
-- F03.4 Subscriptions core
-- F03.5 Usage ingestion & aggregation
-- F03.6 Meter producers wiring
-- F03.7 Invoicing engine
-- F03.8 Collection & dunning
-- F03.9 Quota enforcement & alerts
-- F03.10 Credits, credit notes & contracts
-- F03.11 Cancellation, High Tide & lifecycle
-- F03.12 UI: Overview, Plans, Change-plan modal, Cancel flow, banners
-- F03.13 UI: Usage, Quotas, Alerts
-- F03.14 UI: Invoices, Payment methods, Billing details
-- F03.15 Reconciliation & platform admin console
+Spec: [F03 §16](../spec/features/F03-billing-usage.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F03.1 Catalog & entitlement engine | Plans, prices and limits, and the check other modules call before a paid feature | — |
+| F03.2 Billing account & VAT | Billing details of an organization and VAT number check | F03.1 |
+| F03.3 Provider adapter & payment methods | Payment provider (Stripe) and saved payment methods for the platform's own invoices | F03.2 |
+| F03.4 Subscriptions core | Trial, start, change and proration of a subscription | F03.3 |
+| F03.5 Usage ingestion & aggregation | Counting usage (orders, API calls, messages, storage) | F03.1 |
+| F03.6 Meter producers wiring | Each module reports its usage | F03.5 |
+| F03.7 Invoicing engine | Monthly invoices with tax, numbering and PDF | F03.4, F03.5 |
+| F03.8 Collection & dunning | Charging invoices, retries and reminders for unpaid ones | F03.7 |
+| F03.9 Quota enforcement & alerts | Limits, spending caps and usage alerts | F03.5 |
+| F03.10 Credits, credit notes & contracts | Credits, credit notes and enterprise contracts | F03.7 |
+| F03.11 Cancellation, High Tide & lifecycle | Cancelling, reactivating and price changes | F03.8 |
+| F03.12 UI: Overview, Plans, Change-plan modal, Cancel flow, banners | Dashboard: billing overview, plans, change and cancel | F03.4 |
+| F03.13 UI: Usage, Quotas, Alerts | Dashboard: usage, limits, alerts | F03.9 |
+| F03.14 UI: Invoices, Payment methods, Billing details | Dashboard: invoices, payment methods, billing details | F03.7 |
+| F03.15 Reconciliation & platform admin console | Reconciliation and the console for platform staff | F03.8, F03.10 |
 
 ### F04 Developer platform: not started
 
-- F04.12 OAuth 2.1 AS core
-- F04.13 DCR & CIMD
-- F04.18 MCP resources, prompts, org endpoint
-- F04.20 Apps core
-- F04.21 App extensions & bridge
-- F04.22 App health & problems
-- F04.24 Store dashboard developer UI
-- F04.25 Org dashboard developer UI
+Spec: [F04 §16](../spec/features/F04-developer-platform.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F04.12 OAuth 2.1 AS core | Outside apps and AI clients connect through OAuth with a consent screen | — |
+| F04.13 DCR & CIMD | OAuth clients that register themselves | F04.12 |
+| F04.18 MCP resources, prompts, org endpoint | MCP resources, prompts and an endpoint for the whole organization | — |
+| F04.20 Apps core | Installing apps, their permissions, tokens and webhooks | — |
+| F04.21 App extensions & bridge | App screens inside the dashboard | F04.20 |
+| F04.22 App health & problems | App health checks, problems and the app catalog | F04.20 |
+| F04.24 Store dashboard developer UI | Dashboard: API keys, webhooks, logs and apps of a store. | F04.12, F04.20 for their parts; the rest can start |
+| F04.25 Org dashboard developer UI | Dashboard: developer pages of the organization | F04.12, F04.13 |
 
 ### F05 Store settings, channels, translations: not started
 
-- F05.11 Translation jobs & glossary
-- F05.12 XLIFF/CSV exchange
+Spec: [F05 §16](../spec/features/F05-store-settings-channels.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F05.11 Translation jobs & glossary | Machine translation of content with a glossary and review | An AI or translation provider (F24) |
+| F05.12 XLIFF/CSV exchange | Sending content to a translation agency and back (XLIFF, CSV) | F05.11, F23.1, F23.7 |
 
 ### F06 Attributes and product types: not started
 
-- F06.13 MCP & AI tools
-- F06.14 Storefront preview & product-type filter (v1.1)
+Spec: [F06 §16](../spec/features/F06-attributes-product-types.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F06.13 MCP & AI tools | AI help with product types and attribute values, safer MCP confirmations | — |
+| F06.14 Storefront preview & product-type filter | Preview of a product type as the shopper sees it, filter by product type (v1.1) | — |
 
 ### F07 Products and variants: not started
 
-- F07.16 AI content & MCP composites
-- F07.18 Search document & integrations
+Spec: [F07 §16](../spec/features/F07-products-variants.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F07.16 AI content & MCP composites | AI product texts and MCP tools for product work | — |
+| F07.18 Search document & integrations | Product data document for search and the other modules, purge of deleted products | — |
 
 ### F09 Media: not started
 
-- F09.9 Video & audio pipeline
-- F09.10 3D, spin & document pipelines
-- F09.11 Metering, quotas & licensing
-- F09.12 AI & app extension points
+Spec: [F09 §16](../spec/features/F09-media-assets.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F09.9 Video & audio pipeline | Video and audio: conversion, poster, captions | — |
+| F09.10 3D, spin & document pipelines | 3D models, 360° views and PDF preview | — |
+| F09.11 Metering, quotas & licensing | Storage and traffic measurement, limits, image license expiry | F03.5 for billing; storage totals can start |
+| F09.12 AI & app extension points | AI alt texts and image actions by apps | F04.20 |
 
 ### F11 Recommendations, bundles, upsell: not started
 
-- F11.9 Tracking & attribution
-- F11.10 AI: embeddings & similarity
-- F11.11 AI: LLM complements & category map
-- F11.17 Post-purchase one-click upsell
+Spec: [F11 §16](../spec/features/F11-crosssell-upsell-bundles.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F11.9 Tracking & attribution | Clicks and revenue of recommendations | F19.2 |
+| F11.10 AI: embeddings & similarity | Similar products found by AI | An AI provider (F24) |
+| F11.11 AI: LLM complements & category map | AI suggestions of complementary products | F11.10 |
+| F11.17 Post-purchase one-click upsell | One-click offer after payment | F16.8 |
 
 ### F12 Taxes and price lists: not started
 
-- F12.6 Tax app extension point
-- F12.12 Tax reports contract
+Spec: [F12 §16](../spec/features/F12-taxes-price-lists.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F12.6 Tax app extension point | Tax calculated by an outside app | — |
+| F12.12 Tax reports contract | Tax reports, OSS threshold | F22.17 |
 
 ### F13 Discounts, gift cards, store credit: not started
 
-- F13.15 Stats
-- F13.20 Sync extension points & MCP composites
+Spec: [F13 §16](../spec/features/F13-discounts-giftcards.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F13.15 Stats | Statistics of promotions and codes | F22.13 |
+| F13.20 Sync extension points & MCP composites | Outside discount, code and gift card checks; MCP tools | — |
 
 ### F14 Customers, wishlists, reviews: not started
 
-- F14.9 Duplicates & merge
-- F14.10 GDPR
-- F14.16 Customer types
-- F14.15 MCP composite tools & dashboard widgets
+Spec: [F14 §16](../spec/features/F14-customers-reviews.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F14.9 Duplicates & merge | Finding and merging duplicate customers | — |
+| F14.10 GDPR | One request to export or erase all data of a customer, across modules | — |
+| F14.16 Customer types | Customer types with their own fields (for example company, club, school) | — |
+| F14.15 MCP composite tools & dashboard widgets | MCP tools for customers and reviews, more cards on the customer page | — |
 
 ### F15 Cart and checkout: not started
 
-- F15.11 Express checkout
-- F15.14 Dashboard
+Spec: [F15 §16](../spec/features/F15-cart-checkout.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F15.11 Express checkout | Apple Pay, Google Pay and PayPal buttons before the checkout | Wallet support in F16 |
+| F15.14 Dashboard | Dashboard: list and detail of checkouts, checkout settings per channel | — |
 
 ### F16 Payments: not started
 
-- F16.8 Saved methods & off-session
-- F16.9 Disputes
-- F16.12 Additional connectors
-- F16.13 Reconciliation v1 & MCP composite
+Spec: [F16 §16](../spec/features/F16-payments.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F16.8 Saved methods & off-session | Saved cards and charging them later | A card provider in production use |
+| F16.9 Disputes | Card disputes: alerts, evidence, dashboard | A card provider in production use |
+| F16.12 Additional connectors | More payment providers (Stripe, PayPal…), one slice each | — |
+| F16.13 Reconciliation v1 & MCP composite | Comparing payments with the provider's report, list of payments needing attention | — |
 
 ### F17 Shipping and delivery: not started
 
-- F17.12 Local delivery
-- F17.13 Reference adapters
+Spec: [F17 §16](../spec/features/F17-shipping-delivery.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F17.12 Local delivery | Local delivery by postal code or distance | A geocoder (F24) for distance; postal codes can start |
+| F17.13 Reference adapters | InPost, DHL, DPD and Orlen (Poland) | Carrier accounts |
 
 ### F19 Campaigns and automations: not started
 
-- F19.2 Tracking ingestion
-- F19.3 Domain projection & person timeline
-- F19.4 Computed traits
-- F19.6 Segment membership engine
-- F19.16 Advanced timing & triggers
-- F19.17 Test & simulate
-- F19.22 Recipes R9–R23
-- F19.23 In-app, push, WhatsApp & Viber channels
-- F19.24 MCP composite tools & merge
-- F19.26 Auto-capture & enrichment
-- F19.27 Tracking health
-- F19.28 Storefront analytics SDK
-- F19.25 Channel languages & template variables (v1.1)
-- F19.29 Campaign core & links
-- F19.30 Campaigns area & UTM inheritance
-- F19.31 Calendar & launch check
-- F19.32 Campaign results
-- F19.33 Campaign MCP composites
+Spec: [F19 §16](../spec/features/F19-campaigns-automation.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F19.2 Tracking ingestion | Collecting what visitors do in the shop (views, cart, search), with consent. Many reports and recommendations wait for it | — |
+| F19.3 Domain projection & person timeline | One timeline per person: orders, visits, messages | F19.2 |
+| F19.4 Computed traits | Calculated traits: value, frequency, favourites, best sending time | F19.3 |
+| F19.6 Segment membership engine | Segments that update themselves, with enter and leave events | F19.5 is partly built; F23.1 for CSV |
+| F19.16 Advanced timing & triggers | More triggers and timing: dates, schedules, waiting, A/B winner | F19.4 |
+| F19.17 Test & simulate | Test send and simulation of an automation | F19.16 for its nodes |
+| F19.22 Recipes R9–R23 | Recipes R9 to R23 | F19.21 is partly built |
+| F19.23 In-app, push, WhatsApp & Viber channels | Push, in-app, WhatsApp and Viber messages | Accounts with the channel providers |
+| F19.24 MCP composite tools & merge | MCP tools for marketing, merging people | F19.6 |
+| F19.26 Auto-capture & enrichment | Events recorded by the API itself, without a script in the shop | F19.2 |
+| F19.27 Tracking health | Checks that tracking works | F19.26 |
+| F19.28 Storefront analytics SDK | Analytics package for the shops | F19.26 |
+| F19.25 Channel languages & template variables | Language per channel, shared template variables (v1.1) | — |
+| F19.29 Campaign core & links | A campaign that holds its broadcasts, automations and promotions together | — |
+| F19.30 Campaigns area & UTM inheritance | Campaigns area in the dashboard, links with UTM tags | F19.29 |
+| F19.31 Calendar & launch check | Campaign calendar and check before the start | F19.29 |
+| F19.32 Campaign results | Campaign results | F19.29, F22.15, F22.27 |
+| F19.33 Campaign MCP composites | MCP tools for campaigns | F19.29 |
 
 ### F22 Search and analytics: not started
 
-- F22.9 Popularity & personalization
-- F22.11 Admin index & command palette
-- F22.12 External engine adapters
-- F22.15 Sessions & funnel
-- F22.16 Inventory analytics
-- F22.17 Analytics query engine & MCP
-- F22.18 Standard reports & viewer
-- F22.19 Report builder & saved reports
-- F22.20 Scheduled reports
-- F22.21 Overview, live view & widgets
-- F22.22 Finance reports
-- F22.23 Attribution reports
-- F22.24 External analytics forwarding
-- F22.26 Event analytics store & sessions
-- F22.27 Traffic sources & behaviour reports
-- F22.28 Multi-touch attribution (v1.1)
-- F22.29 Paths & customer habits (v1.1)
-- F22.30 Warehouse export (v1.1)
-- F22.31 Insights (v1.1)
-- F22.32 Session replay link-out (v1.1)
+Spec: [F22 §16](../spec/features/F22-search-analytics.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F22.9 Popularity & personalization | Ranking by popularity and by the shopper's interests | F22.14, F19.2 |
+| F22.11 Admin index & command palette | Search across orders, customers and products in the dashboard | — |
+| F22.12 External engine adapters | Algolia, Typesense or Meilisearch instead of the built-in search | — |
+| F22.15 Sessions & funnel | Visits and the path from view to order | F22.26 |
+| F22.16 Inventory analytics | Stock reports: aging, days of cover, lost sales | F22.14 |
+| F22.17 Analytics query engine & MCP | One query engine for all reports | F22.14 |
+| F22.18 Standard reports & viewer | Standard reports and their screen (sales, products, customers) | F22.17; F23.7 for export |
+| F22.19 Report builder & saved reports | Building and saving own reports | F22.18 |
+| F22.20 Scheduled reports | Reports sent by email on a schedule | F22.19 |
+| F22.21 Overview, live view & widgets | Analytics overview and live view | F22.17 |
+| F22.22 Finance reports | Taxes, payments, liabilities and shipping margin | F22.17 |
+| F22.23 Attribution reports | Revenue by automation, recommendation and search | F22.17, F19.2 |
+| F22.24 External analytics forwarding | Events sent from the server to GA4, Meta and TikTok | F22.15 |
+| F22.26 Event analytics store & sessions | Store for visit events, sessions | F22.14, F19.2 |
+| F22.27 Traffic sources & behaviour reports | Where visitors come from and what they view | F22.17, F22.26 |
+| F22.28 Multi-touch attribution | Revenue shared across several visits (v1.1) | F22.17, F22.26 |
+| F22.29 Paths & customer habits | Paths and buying habits (v1.1) | F22.17, F22.26, F19.4 |
+| F22.30 Warehouse export | Export to BigQuery, Snowflake or S3 (v1.1) | F22.26, F24.6 |
+| F22.31 Insights | Automatic explanation of changes in the numbers (v1.1) | F22.17, F22.27 |
+| F22.32 Session replay link-out | Links to session recordings (v1.1) | F22.26, F19.28 |
 
 ### F23 Import, export, bulk operations: not started
 
-- F23.1 Import framework core
-- F23.2 Bulk operation framework
-- F23.3 Import commit via bulk ops
-- F23.4 Products importer & exporter
-- F23.5 Catalog structure importers
-- F23.6 Commerce importers
-- F23.7 Export engine
-- F23.8 Scheduled exports
-- F23.9 Bulk operation catalog — catalog ops
-- F23.10 Bulk operation catalog — other ops
-- F23.11 Migration adapters
-- F23.12 Dashboard: job center, import wizard, export dialog
-- F23.13 Dashboard: bulk dialogs, schedules, migration wizard
-- F23.14 MCP composites
+Spec: [F23 §16](../spec/features/F23-import-export-bulk.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F23.1 Import framework core | Reading CSV, Excel and JSON files, column mapping, checks | — |
+| F23.2 Bulk operation framework | Changing many records at once with preview, progress and undo | — |
+| F23.3 Import commit via bulk ops | Saving an import, with resume and undo | F23.1, F23.2 |
+| F23.4 Products importer & exporter | Import and export of products | F23.3 |
+| F23.5 Catalog structure importers | Import and export of categories, brands, translations, pages, menus | F23.3 |
+| F23.6 Commerce importers | Import and export of customers, stock, prices, codes, points, redirects | F23.3 |
+| F23.7 Export engine | Export engine: file formats, column choice, download links | F23.1 |
+| F23.8 Scheduled exports | Exports on a schedule to email, SFTP or cloud storage | F23.7 |
+| F23.9 Bulk operation catalog — catalog ops | Bulk changes in the catalog: prices, status, categories | F23.2 |
+| F23.10 Bulk operation catalog — other ops | Bulk changes elsewhere: stock, customers, codes, media | F23.2 |
+| F23.11 Migration adapters | Moving from Shopify, WooCommerce, Magento or Saleor | F23.4–F23.6 |
+| F23.12 Dashboard: job center, import wizard, export dialog | Dashboard: jobs, import wizard, export dialog | F23.3, F23.7 |
+| F23.13 Dashboard: bulk dialogs, schedules, migration wizard | Dashboard: bulk dialogs, schedules, migration wizard | F23.8–F23.11 |
+| F23.14 MCP composites | MCP tools for import, export and bulk changes | F23.2, F23.4, F23.7 |
 
 ### F24 Integrations: not started
 
-- F24.3 OAuth connector auth
-- F24.5 Inbound webhooks
-- F24.6 Sync engine
-- F24.7 Mappings
-- F24.8 App-based connectors
-- F24.9 Feed engine
-- F24.14 P0 fiscalization (BiH)
-- F24.15 P0 feed connector
-- F24.16 Environment clone & lifecycle hooks
-- F24.17 P1 connectors
-- F24.18 Contract test kit
+Spec: [F24 §16](../spec/features/F24-integrations.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F24.3 OAuth connector auth | Connecting services that sign in with OAuth | — |
+| F24.5 Inbound webhooks | Receiving webhooks from connected services | — |
+| F24.6 Sync engine | Regular two-way sync with an outside system | — |
+| F24.7 Mappings | Mapping of values and categories between systems | F24.6 |
+| F24.8 App-based connectors | Connectors delivered by apps | F04.20 |
+| F24.9 Feed engine | Product feeds (Google, Meta, price comparison) | F24.7 |
+| F24.14 P0 fiscalization (BiH) | Fiscal receipts for Republika Srpska | Rules confirmed by the accountant or tax authority |
+| F24.15 P0 feed connector | Google Merchant Center | F24.9 |
+| F24.16 Environment clone & lifecycle hooks | What happens to connections when an environment is copied or deleted | F02.14, F02.17 |
+| F24.17 P1 connectors | Further connectors, one slice each | Accounts with each service |
+| F24.18 Contract test kit | Test kit for people who write connectors | — |
 
 ### F25 Dashboard shell: not started
 
-- F25.9 Notification inbox & router
-- F25.10 Home & layouts
-- F25.11 Setup guide
-- F25.13 Job tracker & toasts
-- F25.14 Activity feed
-- F25.15 App extension mounts
-- F25.16 AI assistant panel
-- F25.17 Responsive & mobile flows
-- F25.18 Accessibility & i18n hardening
+Spec: [F25 §16](../spec/features/F25-dashboard-shells.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F25.9 Notification inbox & router | Notifications in the dashboard, by email and Slack | — |
+| F25.10 Home & layouts | Dashboard home with widgets a user can arrange | F22 for the sales widgets; the rest can start |
+| F25.11 Setup guide | Setup guide with steps that tick themselves off | F25.10 |
+| F25.13 Job tracker & toasts | One place for running jobs and their progress | F23 for import and bulk jobs; the rest can start |
+| F25.14 Activity feed | Feed of recent changes made by staff | — |
+| F25.15 App extension mounts | Places in the dashboard where apps show their screens | F04.21, F25.10 |
+| F25.16 AI assistant panel | AI assistant in the dashboard | An AI provider (F24) |
+| F25.17 Responsive & mobile flows | Dashboard on phones, packing orders on a phone | — |
+| F25.18 Accessibility & i18n hardening | Accessibility and language checks across the dashboard | Screens of the other slices |
 
 ### F26 Dashboard languages: not started
 
-- F26.6 Translation management console
-- F26.7 Organization terminology overrides
-- F26.9 Apps & connectors localization
-- F26.10 RTL & expansion hardening
+Spec: [F26 §16](../spec/features/F26-ui-localization.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F26.6 Translation management console | Console for translating the dashboard texts | — |
+| F26.7 Organization terminology overrides | An organization's own words for dashboard terms | F26.6 helps, not required |
+| F26.9 Apps & connectors localization | Texts of apps and connectors in the user's language | F04.20 |
+| F26.10 RTL & expansion hardening | Right-to-left languages and long texts | — |
 
 ### F27 Storefront layouts: not started
 
-- F27.8 Dashboard: storefronts
-- F27.9 Dashboard: layout form editor
-- F27.10 Reference index & "used in"
-- F27.11 Visual editor
-- F27.12 Scheduling & section visibility
-- F27.13 Shared sections & saved presets
-- F27.14 Promotion & import/export
-- F27.15 Definition migrations
+Spec: [F27 §16](../spec/features/F27-storefront-layouts.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F27.8 Dashboard: storefronts | Dashboard: list and settings of storefronts | — |
+| F27.9 Dashboard: layout form editor | Dashboard: editing the shop's layout with forms | — |
+| F27.10 Reference index & "used in" | Which layouts use a product, category or image; warning before deletion | — |
+| F27.11 Visual editor | Visual editing on a live preview | F27.9 |
+| F27.12 Scheduling & section visibility | Sections and layouts that appear on a date or for a customer group | — |
+| F27.13 Shared sections & saved presets | One section used in several layouts | — |
+| F27.14 Promotion & import/export | Moving layouts between environments, import and export | F02.18, F23.1 |
+| F27.15 Definition migrations | Automatic update of saved layouts when a section's fields are renamed | — |
 
 ### F30 Hosted checkout: not started
 
-- F30.10 Express wallets
+Spec: [F30 §16](../spec/features/F30-hosted-checkout.md#16-build-slices)
+
+| Slice | What it brings | Waits for |
+|---|---|---|
+| F30.10 Express wallets | Apple Pay, Google Pay and PayPal on the hosted checkout | F15.11 |
+
+## 4. Hosting and operation
+
+Needed before the platform runs outside a developer's machine. These are not build slices; the decisions are in [04 §7](../spec/04-tech-stack.md#7-infrastructure).
+
+| Item | State today | Waits for |
+|---|---|---|
+| Hosting of the API, worker, dashboard and hosted checkout | Runs locally only. The spec plans Railway in the EU | Choice of the host and an account |
+| Docker images for the API, worker, migrations, dashboard and hosted checkout | None in the repository | — |
+| Media in object storage (Cloudflare R2) | `MEDIA_STORAGE` knows `memory` and `fs` only; the storage port is `apps/api/src/media/ports.ts`. With `fs` a browser cannot upload directly. The S3 client is recorded in 04 §9 first | — (an R2 account to run it) |
+| Domains and certificates for the dashboard, API, checkout and shops | None. F02.19 is only for domains that merchants add themselves | Hosting |
+| Sending email from the store's own address | Connectors are built (F24.13) | An account with a provider and DNS records |
+| Database backups | None. F02.15 is a snapshot of one environment, not a backup of the database | Hosting |
+| Error reports and log alerts (Sentry, 04 §7.3) | Not connected. The hosted checkout already logs `csp_violation` for an alert (F30.12) | Hosting |
+| Packages the shops build with (`contracts`, `sdk-storefront`, `rich-text`) | Linked from a checkout of this repository, not published | Decision: publish them or keep both checkouts |

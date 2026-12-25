@@ -15,7 +15,7 @@ Multi-tenant commerce platform (org → store → environment), built slice by s
 
 Migrations, operations (Admin + Storefront where specified), MCP exposure through the operation registry, events through the outbox, audit entries, permission checks, the slice's acceptance criteria as automated tests, and the slice's dashboard UI when it has one. `pnpm check` is green.
 
-**Every PR that builds or changes a slice updates `tracking/STATUS.md` in the same PR**: a finished slice moves to "Built", a partly built one says what is still missing.
+**Every PR that builds or changes a slice updates `tracking/STATUS.md` in the same PR**: a finished slice moves to "Built", a partly built one says what is still missing and what it waits for.
 
 ## Hard rules
 
