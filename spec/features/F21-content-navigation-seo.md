@@ -1112,7 +1112,7 @@ Starter templates (created attributes, all `attribute_type=page_type`):
 | Template | Page type settings | Attributes (slug: input type) |
 |---|---|---|
 | `author` | routable `authors`, structured `person`, has_content true | `avatar: file`, `job-title: plain_text`, `social-links: plain_text` |
-| `blog_post` | routable `blog`, `blog_posting`, role map | `author: reference(page, reference_types=[author])`, `cover-image: file`, `blog-tags: multiselect`, `blog-category: dropdown`, `reading-time: numeric(unit min)` |
+| `blog_post` | routable `blog`, `blog_posting`, role map | `author: reference(page, reference_types=[author])`, `cover-image: file`, `blog-tags: multiselect`, `blog-category: dropdown`, `reading-time: numeric(unit min, no decimals)` |
 | `size_guide` | not routable, `web_page`, has_content (table blocks) | `size-system: dropdown (EU, UK, US, INT)`, `applies-to-categories: multi_reference(category)` |
 | `store_location` | routable `stores`, `store` | `street: plain_text`, `city: plain_text`, `postal-code: plain_text`, `country: dropdown`, `latitude: numeric`, `longitude: numeric`, `phone: plain_text`, `opening-hours: plain_text`, `photo: file`, `services: multiselect (click & collect, tailoring, returns)` |
 | `faq` | routable `faq`, `faq_page`, allowed_blocks include `faq` | `faq-topic: dropdown` |
@@ -1658,7 +1658,7 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
 - else `not_found` (404).
 With a `preview_token` (F21.3 part 2) the page it was made for answers at its own path, after the live entities and before the redirect rules. The in-memory route cache with event invalidation and `redirect.export_edge` are not built.
 
-**F21.11 as built, part 1 (HTML and assets).** `storefront_page.get` takes `content_format: json | html` and `expand_assets`. `html` adds `content_html`: the stored document rendered by the F21.1 renderer, entity links resolved to their storefront paths in the channel and locale (an entity not visible there is a `data-broken` link, BR-F21-22). `expand_assets` adds `assets`: the public assets the content uses, as F09 `PublicAsset` (private, trashed and blocked ones are left out). Both fields are absent without the flags. Not built: `resolve_links` as a separate flag (the HTML always resolves them; JSON keeps `entity:` hrefs), `content_format` on `page.list`, see part 2 for filters and `page_type.get`.
+**F21.11 as built, part 1 (HTML and assets).** `storefront_page.get` takes `content_format: json | html` and `expand_assets`. `html` adds `content_html`: the stored document rendered by the F21.1 renderer, entity links resolved to their storefront paths in the channel and locale (an entity not visible there is a `data-broken` link, BR-F21-22). `expand_assets` adds `assets`: the public assets the content uses, as F09 `PublicAsset` (private, trashed and blocked ones are left out). Both fields are absent without the flags; a page without content has no `content_html`. Not built: `resolve_links` as a separate flag (the HTML always resolves them; JSON keeps `entity:` hrefs), `content_format` on `page.list`, see part 2 for filters and `page_type.get`.
 
 **F21.11 as built, part 2 (attribute values).**
 

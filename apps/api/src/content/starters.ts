@@ -322,6 +322,7 @@ type AttributeSpec = {
   reference_starters?: Starter[];
   unit_system?: AttributeCreateInput['unit_system'];
   unit?: string;
+  input_config?: AttributeCreateInput['input_config'];
   /** Value names: messages, or codes that are the same in every language. */
   values?: (MessageDescriptor | string)[];
   role?: string;
@@ -385,6 +386,7 @@ const STARTERS: Record<Starter, StarterSpec> = {
         input_type: 'numeric',
         unit_system: 'time',
         unit: 'min',
+        input_config: { decimal_places: 0 },
         role: 'reading_time',
       },
     ],
@@ -614,6 +616,7 @@ async function createAttribute(
     ...(referenceTypes.length > 0 ? { reference_type_ids: referenceTypes } : {}),
     ...(spec.unit_system ? { unit_system: spec.unit_system } : {}),
     ...(spec.unit ? { unit: spec.unit } : {}),
+    ...(spec.input_config ? { input_config: spec.input_config } : {}),
     ...(values ? { values } : {}),
   };
   const created = (await handler(attributeCreate.input.parse(input), {
