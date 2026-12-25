@@ -394,3 +394,35 @@ describe('translation mode of the page editor (F21 §12.4)', () => {
     expect(within(target).getByLabelText<HTMLInputElement>('Title').disabled).toBe(true);
   });
 });
+
+describe('visibility of a page (F21 §12.4)', () => {
+  it('sends the settings that changed, and publishes on the saved date', async () => {
+    const user = userEvent.setup();
+    const { sent } = render(`${BASE}/pages/pag_1`, EDIT, undefined, {
+      ...PAGE,
+      published_at: '2099-01-31T09:00:00.000Z',
+    });
+    await user.type(await screen.findByLabelText('Canonical URL'), 'https://example.com/a');
+    await user.click(screen.getByRole('checkbox', { name: 'Visible in all channels' }));
+    const channels = screen.getByRole('group', { name: 'Channels' });
+    const [first] = within(channels).getAllByRole('checkbox');
+    await user.click(first as HTMLElement);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(sent[0]?.body).toMatchObject({
+        canonical_url: 'https://example.com/a',
+        channel_visibility: 'selected',
+        channel_ids: [contextFor('env_prod', []).channels[0]?.id],
+      });
+    });
+    expect(sent[0]?.body).not.toHaveProperty('published_at');
+    expect(sent[0]?.body).not.toHaveProperty('parent_page_id');
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    await waitFor(() => {
+      expect(sent[1]).toMatchObject({
+        url: '/env/api/page/pag_1/publish',
+        body: { published_at: '2099-01-31T09:00:00.000Z' },
+      });
+    });
+  });
+});

@@ -15,21 +15,14 @@ import {
   AttributeRenderer,
   attributeGroupsQuery,
   blocksFromDoc,
-  docFromBlocks,
   validateAttributes,
   type EditorContext,
 } from '../../attributes';
 import { can, dashboardContextQuery } from '../../dashboard';
-import {
-  attributeEntries,
-  draftsOf,
-  sendAttributes,
-  withDraft,
-  type AttributeDrafts,
-} from '../../products';
+import { attributeEntries, sendAttributes, withDraft } from '../../products';
 import { CheckboxField, Field } from '../../../shared/form';
 import { useT } from '../../../shared/i18n';
-import { RichTextEditor } from '../../../shared/inputs';
+import { ImageField, RichTextEditor } from '../../../shared/inputs';
 import {
   Button,
   ConfirmDialog,
@@ -42,28 +35,20 @@ import {
 } from '../../../shared/ui';
 import { pageAttributesQuery, pageQuery, pageTypesQuery } from '../api/queries';
 import { PagePreviewDialog } from '../components/page-preview';
+import { PageSettings } from '../components/page-settings';
 import { PageTranslationForm, translationState } from '../components/page-translation';
 import { PageTypeAttributesDialog } from '../components/page-type-attributes';
 import { contentMessages as m } from '../lib/messages';
 import { assignmentsOf } from '../lib/page-attributes';
+import {
+  changedSettings,
+  optionalText as optional,
+  pageFormValues,
+  type PageFormValues,
+} from '../lib/page-form';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/pages/$pageId');
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
-
-type Doc = Parameters<typeof RichTextEditor>[0]['value'];
-
-type Values = {
-  page_type_id: string;
-  title: string;
-  slug: string;
-  excerpt: string;
-  content: Doc;
-  /** Drafts by attribute id. */
-  attributes: AttributeDrafts;
-  seo_title: string;
-  seo_description: string;
-  noindex: boolean;
-};
 
 const TONES = {
   draft: 'neutral',
@@ -85,11 +70,22 @@ export function PageEditorPage() {
     ...pageQuery(api, environmentId, creating ? '' : pageId),
     enabled: !creating,
   });
-  if (!creating && !page) return null;
-  return <PageEditor key={page?.version ?? 'new'} page={creating ? null : (page ?? null)} />;
+  const parentId = page?.parent_page_id ?? null;
+  const parent = useQuery({
+    ...pageQuery(api, environmentId, parentId ?? ''),
+    enabled: parentId !== null,
+  });
+  if (!creating && (!page || (parentId !== null && parent.isPending))) return null;
+  return (
+    <PageEditor
+      key={page?.version ?? 'new'}
+      page={creating ? null : (page ?? null)}
+      parentTitle={parent.data?.title ?? null}
+    />
+  );
 }
 
-function PageEditor({ page }: { page: Page | null }) {
+function PageEditor({ page, parentTitle }: { page: Page | null; parentTitle: string | null }) {
   const t = useT();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -112,6 +108,8 @@ function PageEditor({ page }: { page: Page | null }) {
     new Intl.DisplayNames([context.i18n.language], { type: 'language' }).of(code) ?? code;
   const canWrite = can(context.permissions, 'pages:write');
   const canPublish = can(context.permissions, 'pages:publish');
+  const canTranslate = canWrite && can(context.permissions, 'translations:write');
+  const canSchedule = canWrite && canPublish;
   const canDelete = can(context.permissions, 'pages:delete');
   const [problem, setProblem] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -120,21 +118,13 @@ function PageEditor({ page }: { page: Page | null }) {
   /** Messages of the API by attribute id, and whether the client problems show (a save was tried). */
   const [refused, setRefused] = useState<Record<string, string>>({});
   const [showErrors, setShowErrors] = useState(false);
-  const held = draftsOf(page?.attributes ?? []);
-  const { register, handleSubmit, control, setValue, formState } = useForm<Values>({
-    defaultValues: {
-      page_type_id: page?.page_type.id ?? types.items[0]?.id ?? '',
-      title: page?.title ?? '',
-      slug: page?.slug ?? '',
-      excerpt: page?.excerpt ?? '',
-      content: docFromBlocks(page?.content ?? null),
-      attributes: held,
-      seo_title: page?.seo.title ?? '',
-      seo_description: page?.seo.description ?? '',
-      noindex: page?.seo.noindex ?? false,
-    },
+  const base = pageFormValues(page, { page_type_id: types.items[0]?.id ?? '', parentTitle });
+  const held = base.attributes;
+  const { register, handleSubmit, control, setValue, formState } = useForm<PageFormValues>({
+    defaultValues: base,
   });
   const typeId = useWatch({ control, name: 'page_type_id' });
+  const allChannels = useWatch({ control, name: 'all_channels' });
 
   const type = types.items.find((item) => item.id === typeId);
   const mayRead = can(context.permissions, 'attributes:read');
@@ -179,7 +169,6 @@ function PageEditor({ page }: { page: Page | null }) {
   const refresh = async () => {
     await queryClient.invalidateQueries();
   };
-  const optional = (text: string) => (text.trim() === '' ? null : text.trim());
 
   const save = handleSubmit(async (values) => {
     setProblem(null);
@@ -200,6 +189,7 @@ function PageEditor({ page }: { page: Page | null }) {
       seo_title: optional(values.seo_title),
       seo_description: optional(values.seo_description),
       noindex: values.noindex,
+      ...changedSettings(values, base),
       ...(entries.length > 0 ? { attributes: entries } : {}),
     };
     try {
@@ -258,7 +248,14 @@ function PageEditor({ page }: { page: Page | null }) {
           <Button
             onClick={() => {
               void act(() =>
-                callOperation(client, pagePublish, { id: page.id, expected_version: page.version }),
+                callOperation(client, pagePublish, {
+                  id: page.id,
+                  expected_version: page.version,
+                  // A saved date ahead schedules the page; without one it is public now.
+                  ...(page.published_at !== null && new Date(page.published_at) > new Date()
+                    ? { published_at: page.published_at }
+                    : {}),
+                }),
               );
             }}
           >
@@ -344,7 +341,7 @@ function PageEditor({ page }: { page: Page | null }) {
           locale={translating}
           language={languageOf(translating)}
           client={client}
-          canWrite={canWrite ? can(context.permissions, 'translations:write') : null}
+          canWrite={canTranslate}
         />
       ) : null}
       {/* Stays mounted in translation mode, so unsaved input of the page is kept. */}
@@ -454,6 +451,18 @@ function PageEditor({ page }: { page: Page | null }) {
         <Field id="page-excerpt" label={t(m.editor.excerpt)}>
           <Textarea id="page-excerpt" rows={2} disabled={!canWrite} {...register('excerpt')} />
         </Field>
+        <PageSettings
+          control={control}
+          allChannels={allChannels}
+          channels={context.channels}
+          timeZone={context.store_settings.timezone}
+          client={client}
+          pageId={page?.id ?? null}
+          typeId={typeId}
+          hierarchical={type?.is_hierarchical === true}
+          canWrite={canWrite}
+          canPublish={canSchedule}
+        />
         <h2 className="text-sm font-semibold">{t(m.editor.seo)}</h2>
         <Field id="page-seo-title" label={t(m.editor.seoTitle)}>
           <Input id="page-seo-title" disabled={!canWrite} {...register('seo_title')} />
@@ -466,6 +475,30 @@ function PageEditor({ page }: { page: Page | null }) {
             {...register('seo_description')}
           />
         </Field>
+        <Controller
+          control={control}
+          name="og_image"
+          render={({ field }) => (
+            <ImageField
+              label={t(m.editor.ogImage)}
+              help={t(m.editor.ogImageHint)}
+              client={client}
+              value={field.value}
+              onChange={field.onChange}
+              disabled={!canWrite}
+              minWidth={600}
+              minHeight={315}
+            />
+          )}
+        />
+        <Field id="page-canonical" label={t(m.editor.canonical)} hint={t(m.editor.canonicalHint)}>
+          <Input
+            id="page-canonical"
+            className="num"
+            disabled={!canWrite}
+            {...register('canonical_url')}
+          />
+        </Field>
         <CheckboxField
           control={control}
           name="noindex"
@@ -473,7 +506,7 @@ function PageEditor({ page }: { page: Page | null }) {
           disabled={!canWrite}
         />
       </form>
-      {type && editingType ? (
+      {type !== undefined && editingType ? (
         <PageTypeAttributesDialog
           typeId={type.id}
           client={client}

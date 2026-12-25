@@ -43,6 +43,28 @@ export const contentMessages = {
     seoTitle: m('editor.seo_title', 'SEO title'),
     seoDescription: m('editor.seo_description', 'SEO description'),
     noindex: m('editor.noindex', 'Hide from search engines'),
+    ogImage: m('editor.og_image', 'Sharing image'),
+    ogImageHint: m(
+      'editor.og_image_hint',
+      'Shown when the page is shared. Best at 1200 × 630 pixels. Empty: the cover image of the page or the image of the shop.',
+    ),
+    canonical: m('editor.canonical', 'Canonical URL'),
+    canonicalHint: m(
+      'editor.canonical_hint',
+      'Only when the same content has its main address elsewhere.',
+    ),
+    settings: {
+      title: m('editor.settings.title', 'Visibility'),
+      published_at: m('editor.settings.published_at', 'Publish on'),
+      unpublish_at: m('editor.settings.unpublish_at', 'Take down on'),
+      datesHint: m(
+        'editor.settings.dates_hint',
+        'With a later date, Publish schedules the page. Save the date first.',
+      ),
+      allChannels: m('editor.settings.all_channels', 'Visible in all channels'),
+      channels: m('editor.settings.channels', 'Channels'),
+      parent: m('editor.settings.parent', 'Parent page'),
+    },
     path: m('editor.path', 'URL: {path}'),
     save: m('editor.save', 'Save'),
     create: m('editor.create', 'Create'),
