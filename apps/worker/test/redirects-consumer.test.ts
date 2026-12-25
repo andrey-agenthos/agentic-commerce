@@ -221,3 +221,96 @@ describe('auto redirects on slug change (F21.6)', () => {
     expect(summer[0]).toMatchObject({ origin: 'manual', target_path: '/sale' });
   });
 });
+
+describe('redirects of a deleted product (AC-F21-17, BR-F21-45)', () => {
+  const deleted = (id: string, slug: string, data: Record<string, unknown>) =>
+    envelope(
+      'product.deleted',
+      { type: 'product', id: encodePublicId('prd', id) },
+      {
+        slug,
+        status: 'active',
+        first_published_at: new Date().toISOString(),
+        ...data,
+      },
+      null,
+    );
+  const setBehavior = (product: string) =>
+    inEnv(() =>
+      db.execute(
+        sql`update seo_settings set deleted_entity_behavior = deleted_entity_behavior || ${JSON.stringify({ product })}::jsonb`,
+      ),
+    );
+
+  it('301s the old URL to the primary category and re-targets redirects to the product', async () => {
+    const id = newId();
+    const category = newId();
+    // An earlier slug change pointed at the product.
+    await handle(
+      productChange(id, 'creatine-old', 'creatine-300g', {
+        status: 'active',
+        first_published_at: new Date().toISOString(),
+      }),
+    );
+    await handle(
+      deleted(id, 'creatine-300g', { primary_category: encodePublicId('cat', category) }),
+    );
+    const rows = await redirects();
+    expect(
+      rows.find((row) => row.source_path_normalized === '/products/creatine-300g'),
+    ).toMatchObject({
+      target_type: 'entity',
+      target_entity_type: 'category',
+      target_entity_id: category,
+      status_code: 301,
+      origin: 'auto_delete',
+      origin_entity_id: id,
+      is_enabled: true,
+    });
+    expect(
+      rows.find((row) => row.source_path_normalized === '/products/creatine-old'),
+    ).toMatchObject({
+      target_entity_type: 'category',
+      target_entity_id: category,
+      origin: 'auto_slug_change',
+    });
+
+    // Restored: the product answers its URL again.
+    await handle(
+      envelope('product.restored', { type: 'product', id: encodePublicId('prd', id) }, {}, null),
+    );
+    const after = await redirects();
+    expect(
+      after.find((row) => row.source_path_normalized === '/products/creatine-300g'),
+    ).toMatchObject({
+      is_enabled: false,
+      disabled_reason: 'reclaimed',
+    });
+  });
+
+  it('follows deleted_entity_behavior: home without a category, gone, none', async () => {
+    const home = newId();
+    await handle(deleted(home, 'no-category', { primary_category: null }));
+    const gone = newId();
+    await setBehavior('gone');
+    await handle(deleted(gone, 'gone-product', {}));
+    const none = newId();
+    await setBehavior('none');
+    await handle(deleted(none, 'quiet-product', {}));
+    await setBehavior('redirect_parent');
+    const draft = newId();
+    await handle(deleted(draft, 'never-public', { status: 'draft', first_published_at: null }));
+
+    const rows = await redirects();
+    const of = (path: string) => rows.find((row) => row.source_path_normalized === path);
+    expect(of('/products/no-category')).toMatchObject({
+      target_type: 'entity',
+      target_entity_type: 'home',
+      target_entity_id: null,
+      status_code: 301,
+    });
+    expect(of('/products/gone-product')).toMatchObject({ target_type: 'none', status_code: 410 });
+    expect(of('/products/quiet-product')).toBeUndefined();
+    expect(of('/products/never-public')).toBeUndefined();
+  });
+});
