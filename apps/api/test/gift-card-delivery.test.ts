@@ -362,7 +362,10 @@ describe('purchased cards (§8.11.5)', () => {
           })),
         },
       );
-      await db.execute(sql`update sales_order set paid_at = now() where id = ${placed.id}`);
+      await db.execute(
+        sql`update sales_order set paid_at = now(), charge_status = 'full', amount_due = 0
+          where id = ${placed.id}`,
+      );
       return placed.id;
     });
   }
@@ -439,6 +442,128 @@ describe('purchased cards (§8.11.5)', () => {
         cards.some((card) => (row.data as { id?: string }).id === encodePublicId('gc', card.id)),
       ),
     ).toHaveLength(2);
+  });
+
+  it('issues nothing when an unpaid order is edited or cancelled', async () => {
+    const orderId = await paidOrder([
+      { gross: '50.0000', quantity: 1, shipped: true },
+      { gross: '20.0000', quantity: 1, shipped: false },
+    ]);
+    await app.inEnvironment(() =>
+      db.execute(sql`update sales_order set paid_at = null where id = ${orderId}::uuid`),
+    );
+    // order.edited / order.cancelled queue `paid` work for the re-check.
+    await queue(orderId, 'paid');
+    expect(await module().giftCardPurchases().tick()).toBe(0);
+    expect(await cardsOf(orderId)).toEqual([]);
+  });
+
+  it('deactivates the pending cards of cancelled units, never an active one (§7.4)', async () => {
+    const orderId = await paidOrder([{ gross: '50.0000', quantity: 3, shipped: true }]);
+    await queue(orderId, 'paid');
+    const job = module().giftCardPurchases();
+    expect(await job.tick()).toBe(3);
+    const requeue = (change: ReturnType<typeof sql>) =>
+      app.inEnvironment(async () => {
+        await db.execute(change);
+        await db.execute(
+          sql`update gift_card_order_work set processed_at = null where order_id = ${orderId}::uuid`,
+        );
+      });
+    await requeue(
+      sql`update order_line set quantity_fulfilled = 1 where order_id = ${orderId}::uuid`,
+    );
+    await queue(orderId, 'fulfilled');
+    expect(await job.tick()).toBe(1);
+
+    // An edit cancels one unit: the newest pending card goes.
+    await requeue(
+      sql`update order_line set quantity_cancelled = 1 where order_id = ${orderId}::uuid`,
+    );
+    expect(await job.tick()).toBe(1);
+    let cards = await cardsOf(orderId);
+    expect(cards.map((card) => [card.status, card.deactivation_reason])).toEqual([
+      ['active', null],
+      ['pending', null],
+      ['deactivated', 'order_line_cancelled'],
+    ]);
+
+    // The order is cancelled: the last pending card goes, the shipped (active) one stays.
+    await requeue(sql`update sales_order set status = 'cancelled' where id = ${orderId}::uuid`);
+    await app.inEnvironment(() =>
+      db.execute(
+        sql`update order_line set quantity_cancelled = 2 where order_id = ${orderId}::uuid`,
+      ),
+    );
+    expect(await job.tick()).toBe(1);
+    cards = await cardsOf(orderId);
+    expect(cards.map((card) => [card.status, card.deactivation_reason])).toEqual([
+      ['active', null],
+      ['deactivated', 'order_cancelled'],
+      ['deactivated', 'order_line_cancelled'],
+    ]);
+    const deactivated = await app.eventsOf('gift_card.deactivated');
+    expect(
+      deactivated.filter((row) =>
+        cards.some((card) => (row.data as { id?: string }).id === encodePublicId('gc', card.id)),
+      ),
+    ).toHaveLength(2);
+    // Nothing more on a rerun.
+    await requeue(sql`select 1`);
+    expect(await job.tick()).toBe(0);
+  });
+
+  const rerun = (orderId: string, change: ReturnType<typeof sql>) =>
+    app.inEnvironment(async () => {
+      await db.execute(change);
+      await db.execute(
+        sql`update gift_card_order_work set processed_at = null where order_id = ${orderId}::uuid`,
+      );
+    });
+
+  it('issues a card an edit added only once the difference is paid', async () => {
+    const orderId = await paidOrder([{ gross: '50.0000', quantity: 1, shipped: true }]);
+    await queue(orderId, 'paid');
+    const job = module().giftCardPurchases();
+    expect(await job.tick()).toBe(1);
+    // The edit adds a unit: 50 BAM due, the order is partly charged (order.edited re-queues).
+    await rerun(orderId, sql`update order_line set quantity = 2 where order_id = ${orderId}::uuid`);
+    await rerun(
+      orderId,
+      sql`update sales_order set charge_status = 'partial', amount_due = 50 where id = ${orderId}::uuid`,
+    );
+    expect(await job.tick()).toBe(0);
+    expect(await cardsOf(orderId)).toHaveLength(1);
+    // The difference is paid (order.updated with charge_status full re-queues).
+    await rerun(
+      orderId,
+      sql`update sales_order set charge_status = 'full', amount_due = 0 where id = ${orderId}::uuid`,
+    );
+    expect(await job.tick()).toBe(1);
+    expect((await cardsOf(orderId)).map((card) => card.status)).toEqual(['pending', 'pending']);
+  });
+
+  it('gives a unit added back after a cancellation a new card', async () => {
+    const orderId = await paidOrder([{ gross: '50.0000', quantity: 2, shipped: true }]);
+    await queue(orderId, 'paid');
+    const job = module().giftCardPurchases();
+    expect(await job.tick()).toBe(2);
+    await rerun(
+      orderId,
+      sql`update order_line set quantity_cancelled = 1 where order_id = ${orderId}::uuid`,
+    );
+    expect(await job.tick()).toBe(1);
+    await rerun(
+      orderId,
+      sql`update order_line set quantity_cancelled = 0 where order_id = ${orderId}::uuid`,
+    );
+    expect(await job.tick()).toBe(1);
+    const cards = await cardsOf(orderId);
+    expect(cards.filter((card) => card.status === 'pending')).toHaveLength(2);
+    expect(cards.filter((card) => card.status === 'deactivated')).toHaveLength(1);
+    // Nothing more on a rerun.
+    await rerun(orderId, sql`select 1`);
+    expect(await job.tick()).toBe(0);
   });
 });
 

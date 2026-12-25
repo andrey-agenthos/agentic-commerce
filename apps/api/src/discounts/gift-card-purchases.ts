@@ -14,7 +14,8 @@ import { loadSettings } from './settings.js';
 // `metadata.gift_card.amount` the shopper entered (checked at checkout); recipient, sender,
 // message and `send_at` from the line's `metadata.gift_card` (§8.11.5 checkout line metadata).
 // Physical cards (a gift-card line that requires shipping) are issued `pending` at payment, whatever
-// `gift_card_issue_on` says, and activated as their units are fulfilled (§7.4, §8.11.5).
+// `gift_card_issue_on` says, and activated as their units are fulfilled (§7.4, §8.11.5). Pending
+// cards of units cancelled since (the order cancelled, or units removed by an edit) are deactivated.
 
 export const GIFT_CARDS_ISSUE_JOB = 'gift_cards.issue';
 const MAX_ATTEMPTS = 5;
@@ -22,7 +23,10 @@ const BATCH = 100;
 
 type Environment = { id: string; organization_id: string; store_id: string; type: string };
 type WorkRow = schema.GiftCardOrderWorkRow;
-type Cards = Pick<ReturnType<typeof giftCardHandlers>, 'issuePurchased' | 'activate'>;
+type Cards = Pick<
+  ReturnType<typeof giftCardHandlers>,
+  'issuePurchased' | 'activate' | 'deactivate'
+>;
 type Kind = 'paid' | 'fulfilled';
 
 type Line = Order['lines'][number];
@@ -43,6 +47,12 @@ export const isGiftCardLine = (line: Line) =>
 
 /** A physical gift card is shipped: its line requires shipping (F07 `is_gift_card_physical`). */
 export const isPhysicalCardLine = (line: Line) => line.is_shipping_required;
+
+/** The order is paid in full now (a later edit can add an amount still due). */
+export const isFullyPaid = (order: Order) =>
+  order.paid_at !== null &&
+  (order.payment.charge_status === 'full' || order.payment.charge_status === 'overcharged') &&
+  Number(order.payment.amount_due) <= 0;
 
 /** Units of a line that should hold a card at this point (`payment` or `fulfillment`). */
 export function unitsDue(line: Line, issueOn: 'payment' | 'fulfillment'): number {
@@ -94,6 +104,11 @@ export async function issueOrderCards(
   const channelId = decodePublicId('chn', order.channel.id);
   if (!orderId || !channelId) return 0;
   const wanted: Kind = issueOn === 'payment' ? 'paid' : 'fulfilled';
+  // `paid` work also comes from a cancellation, an edit or a payment change (re-read); it issues
+  // only while the order is fully paid, so a card added by an edit waits for the difference to be
+  // paid (`order.updated` with `charge_status` full queues the order again). A fulfillment issues
+  // as before.
+  const mayIssue = kind === 'fulfilled' || isFullyPaid(order);
   let done = 0;
   for (const line of order.lines.filter(isGiftCardLine)) {
     const lineId = decodePublicId('orl', line.id);
@@ -101,16 +116,23 @@ export async function issueOrderCards(
     const physical = isPhysicalCardLine(line);
     // E-cards at the store's moment; physical cards are all issued (pending) once the order is paid.
     let due = 0;
-    if (physical) due = unitsDue(line, 'payment');
+    if (!mayIssue) due = 0;
+    else if (physical) due = unitsDue(line, 'payment');
     else if (kind === wanted) due = unitsDue(line, issueOn);
     // One issuer per line at a time; the count of its cards is the unit index (key line:unit).
     await db.execute(sql`select pg_advisory_xact_lock(hashtext(${`gift_card_line:${lineId}`}))`);
+    // Cards deactivated for cancelled units no longer hold a unit: a unit added back gets a new one.
     const [have] = await db
-      .select({ n: sql<number>`count(*)::int` })
+      .select({
+        all: sql<number>`count(*)::int`,
+        released: sql<number>`(count(*) filter (where ${schema.giftCard.status} = 'deactivated'
+          and ${schema.giftCard.deactivation_reason} in ('order_cancelled', 'order_line_cancelled')))::int`,
+      })
       .from(schema.giftCard)
       .where(eq(schema.giftCard.source_order_line_id, lineId));
+    const live = (have?.all ?? 0) - (have?.released ?? 0);
     const variantId = line.variant_id ? (decodePublicId('var', line.variant_id) ?? null) : null;
-    for (let unit = have?.n ?? 0; unit < due; unit += 1) {
+    for (let unit = live; unit < due; unit += 1) {
       await cards.issuePurchased(cardInput(order, line), context, {
         orderId,
         orderLineId: lineId,
@@ -122,8 +144,38 @@ export async function issueOrderCards(
     }
     if (physical && kind === 'fulfilled')
       done += await activateFulfilled(line, lineId, cards, context);
+    if (physical) done += await deactivateCancelled(order, line, lineId, cards, context);
   }
   return done;
+}
+
+/**
+ * §7.4 pending → deactivated: a line keeps at most as many live cards as units not cancelled; the
+ * newest pending cards beyond that are deactivated (reason `order_cancelled`, or
+ * `order_line_cancelled` when the order lives on). Active cards are never touched here.
+ */
+async function deactivateCancelled(
+  order: Order,
+  line: Line,
+  lineId: string,
+  cards: Cards,
+  context: OperationContext,
+): Promise<number> {
+  const rows = await db
+    .select({ id: schema.giftCard.id, status: schema.giftCard.status })
+    .from(schema.giftCard)
+    .where(eq(schema.giftCard.source_order_line_id, lineId))
+    .orderBy(asc(schema.giftCard.created_at), asc(schema.giftCard.id));
+  const active = rows.filter((row) => row.status === 'active').length;
+  const pending = rows.filter((row) => row.status === 'pending');
+  const keep = Math.max(0, unitsDue(line, 'payment') - active);
+  const reason = order.status === 'cancelled' ? 'order_cancelled' : 'order_line_cancelled';
+  let deactivated = 0;
+  for (const row of pending.slice(keep).reverse()) {
+    await cards.deactivate({ id: encodePublicId('gc', row.id), reason }, context);
+    deactivated += 1;
+  }
+  return deactivated;
 }
 
 /** §7.4 pending → active: as many physical cards of the line as it has fulfilled units. */
@@ -166,6 +218,14 @@ export function giftCardPurchaseJob(handlers: OperationHandlers, cards: Cards) {
     for (const row of rows) {
       try {
         await db.transaction(async () => {
+          // Holds the work row: a re-queue (cancellation, edit) that lands while the order is
+          // read waits and resets `processed_at` after this run, so it is not lost.
+          const [held] = await db
+            .select({ processed_at: schema.giftCardOrderWork.processed_at })
+            .from(schema.giftCardOrderWork)
+            .where(eq(schema.giftCardOrderWork.id, row.id))
+            .for('update');
+          if (!held || held.processed_at !== null) return;
           const order = await invoke(
             handlers,
             orderGet,
