@@ -57,7 +57,10 @@ async function paidOrder(lines: { gross: string; quantity: number; gift?: object
                metadata = ${JSON.stringify(line.gift ? { gift_card: line.gift } : {})}::jsonb
          where order_id = ${placed.id} and sort = ${index}`);
     }
-    await db.execute(sql`update sales_order set paid_at = now() where id = ${placed.id}`);
+    await db.execute(
+      sql`update sales_order set paid_at = now(), charge_status = 'full', amount_due = 0
+        where id = ${placed.id}`,
+    );
     return placed.id;
   });
 }

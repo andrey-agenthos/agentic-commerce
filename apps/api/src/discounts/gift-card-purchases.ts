@@ -48,6 +48,12 @@ export const isGiftCardLine = (line: Line) =>
 /** A physical gift card is shipped: its line requires shipping (F07 `is_gift_card_physical`). */
 export const isPhysicalCardLine = (line: Line) => line.is_shipping_required;
 
+/** The order is paid in full now (a later edit can add an amount still due). */
+export const isFullyPaid = (order: Order) =>
+  order.paid_at !== null &&
+  (order.payment.charge_status === 'full' || order.payment.charge_status === 'overcharged') &&
+  Number(order.payment.amount_due) <= 0;
+
 /** Units of a line that should hold a card at this point (`payment` or `fulfillment`). */
 export function unitsDue(line: Line, issueOn: 'payment' | 'fulfillment'): number {
   const bought = line.quantity - line.quantity_cancelled;
@@ -98,9 +104,11 @@ export async function issueOrderCards(
   const channelId = decodePublicId('chn', order.channel.id);
   if (!orderId || !channelId) return 0;
   const wanted: Kind = issueOn === 'payment' ? 'paid' : 'fulfilled';
-  // `paid` work also comes from a cancellation or an edit (re-read to deactivate cards); only an
-  // order that was paid issues from it. A fulfillment issues as before.
-  const mayIssue = kind === 'fulfilled' || order.paid_at !== null;
+  // `paid` work also comes from a cancellation, an edit or a payment change (re-read); it issues
+  // only while the order is fully paid, so a card added by an edit waits for the difference to be
+  // paid (`order.updated` with `charge_status` full queues the order again). A fulfillment issues
+  // as before.
+  const mayIssue = kind === 'fulfilled' || isFullyPaid(order);
   let done = 0;
   for (const line of order.lines.filter(isGiftCardLine)) {
     const lineId = decodePublicId('orl', line.id);
@@ -113,12 +121,18 @@ export async function issueOrderCards(
     else if (kind === wanted) due = unitsDue(line, issueOn);
     // One issuer per line at a time; the count of its cards is the unit index (key line:unit).
     await db.execute(sql`select pg_advisory_xact_lock(hashtext(${`gift_card_line:${lineId}`}))`);
+    // Cards deactivated for cancelled units no longer hold a unit: a unit added back gets a new one.
     const [have] = await db
-      .select({ n: sql<number>`count(*)::int` })
+      .select({
+        all: sql<number>`count(*)::int`,
+        released: sql<number>`(count(*) filter (where ${schema.giftCard.status} = 'deactivated'
+          and ${schema.giftCard.deactivation_reason} in ('order_cancelled', 'order_line_cancelled')))::int`,
+      })
       .from(schema.giftCard)
       .where(eq(schema.giftCard.source_order_line_id, lineId));
+    const live = (have?.all ?? 0) - (have?.released ?? 0);
     const variantId = line.variant_id ? (decodePublicId('var', line.variant_id) ?? null) : null;
-    for (let unit = have?.n ?? 0; unit < due; unit += 1) {
+    for (let unit = live; unit < due; unit += 1) {
       await cards.issuePurchased(cardInput(order, line), context, {
         orderId,
         orderLineId: lineId,

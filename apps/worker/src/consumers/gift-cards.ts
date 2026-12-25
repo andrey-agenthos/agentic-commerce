@@ -6,14 +6,23 @@ import type { ConsumerDefinition } from '@commerce/events';
  * F13.13 §8.11.5: a paid order or a new fulfillment becomes a row of `gift_card_order_work`; the
  * `gift_cards.issue` job (API) reads the order and issues the cards its gift-card lines bought.
  * A cancelled or edited order is read again (as `paid` work) so the physical cards still pending
- * for cancelled units are deactivated (§7.4 `pending → deactivated`).
+ * for cancelled units are deactivated (§7.4 `pending → deactivated`), and again when a payment makes
+ * it fully charged (a card an edit added is issued once the difference is paid).
  */
 const ORDER_WORK: Record<string, 'paid' | 'fulfilled'> = {
   'order.paid': 'paid',
   'order.fulfillment.created': 'fulfilled',
   'order.cancelled': 'paid',
   'order.edited': 'paid',
+  // A payment that makes the order fully paid again (after an edit added an amount).
+  'order.updated': 'paid',
 };
+
+/** `order.updated` only queues when the order became fully charged. */
+function becameFullyCharged(envelope: EventEnvelope): boolean {
+  const change = (envelope.changes ?? {})['charge_status'];
+  return Array.isArray(change) && (change[1] === 'full' || change[1] === 'overcharged');
+}
 
 type OrderEventData = { id?: string; order_id?: string; order?: { id?: string } };
 
@@ -23,6 +32,7 @@ export function giftCardWorkOf(
 ): { orderId: string; kind: 'paid' | 'fulfilled' } | null {
   const kind = ORDER_WORK[envelope.type];
   if (!kind) return null;
+  if (envelope.type === 'order.updated' && !becameFullyCharged(envelope)) return null;
   const data = (envelope.data ?? {}) as OrderEventData;
   const reference = data.order?.id ?? data.order_id ?? (kind === 'paid' ? data.id : undefined);
   const orderId = reference ? decodePublicId('ord', reference) : undefined;
