@@ -1,4 +1,9 @@
-import { ApiError, type BundleSelection, type StorefrontLoyaltyReward } from '@commerce/contracts';
+import {
+  ApiError,
+  type BundleSelection,
+  type Checkout,
+  type StorefrontLoyaltyReward,
+} from '@commerce/contracts';
 import type { Redis } from 'ioredis';
 import type { CheckoutRow } from './store.js';
 import { DEVELOPMENT_RECOVERY_KEY } from './recovery.js';
@@ -414,6 +419,15 @@ export type CheckoutLoyaltyQuote = {
  * plus the hold's life (apply, remove, commit with the order, release).
  */
 export interface CheckoutLoyalty extends LoyaltyStep {
+  /**
+   * The points the checkout would bring if it were paid now (`kinds`: product kind per variant
+   * id); null when the program does not earn there.
+   */
+  earnPoints(
+    ctx: PricingContext,
+    checkout: Checkout,
+    kinds: ReadonlyMap<string, CheckoutVariant['productKind']>,
+  ): Promise<number | null>;
   quote(ctx: PricingContext, discountable: bigint): Promise<CheckoutLoyaltyQuote>;
   /** Holds `points` for the checkout (replaces its hold); the pipeline caps it next. */
   hold(
@@ -449,6 +463,9 @@ export const CHECKOUT_LOYALTY = Symbol.for('commerce.checkout.loyalty');
 
 /** F20 not bound: no points at checkout. */
 export class NoCheckoutLoyalty implements CheckoutLoyalty {
+  earnPoints() {
+    return Promise.resolve(null);
+  }
   version() {
     return Promise.resolve('');
   }
@@ -499,6 +516,13 @@ export class LateBoundCheckoutLoyalty implements CheckoutLoyalty {
   }
   version(ctx: PricingContext) {
     return this.#target.version(ctx);
+  }
+  earnPoints(
+    ctx: PricingContext,
+    checkout: Checkout,
+    kinds: ReadonlyMap<string, CheckoutVariant['productKind']>,
+  ) {
+    return this.#target.earnPoints(ctx, checkout, kinds);
   }
   requote(ctx: PricingContext, discountable: bigint) {
     return this.#target.requote(ctx, discountable);

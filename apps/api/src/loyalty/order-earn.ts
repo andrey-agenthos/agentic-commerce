@@ -18,6 +18,7 @@ import { creditPoints, debitPoints, lle } from './points.js';
 import type { LoyaltyDependencies } from './ports.js';
 import { capRoom } from './engagement.js';
 import {
+  moneyLines,
   MULT,
   needsLineFacts,
   purchaseRules,
@@ -57,6 +58,24 @@ const ord = (id: string) => encodePublicId('ord', id);
 export const toMinor = (value: string): number => Math.round(Number(value) * 100);
 const fromMinor = (minor: number) => (minor / 100).toFixed(2);
 
+/** What earning reads of an order; a checkout can be shown as one (`previewCheckoutEarn`). */
+export type EarnOrder = Pick<Order, 'id' | 'channel' | 'currency' | 'placed_at' | 'paid_at'> & {
+  lines: (Pick<
+    Order['lines'][number],
+    | 'id'
+    | 'product_id'
+    | 'variant_id'
+    | 'product_type_kind'
+    | 'is_gift'
+    | 'is_gift_card'
+    | 'bundle_parent_line_id'
+    | 'quantity'
+    | 'quantity_cancelled'
+  > & { total_price: { net: string; gross: string } })[];
+  totals: { shipping: { net: string; gross: string } };
+  payment: Pick<Order['payment'], 'gift_card_tender' | 'store_credit_tender'>;
+};
+
 export type EarnLine = {
   line_id: string;
   basis: string;
@@ -83,10 +102,16 @@ export type EarnBreakdown = {
 };
 
 /** §8.1 earn basis: the lines that earn (net or gross after discounts) and shipping if included. */
-export function earnBasis(program: Program, order: Order) {
+export function earnBasis(program: Program, order: EarnOrder) {
   const excluded = new Set(program.earn_excluded_product_kinds);
-  const lines: EarnLine[] = order.lines
-    .filter((line) => !line.is_gift && !line.is_gift_card && !excluded.has(line.product_type_kind))
+  const lines: EarnLine[] = moneyLines(order.lines)
+    .filter(
+      (line) =>
+        !line.is_gift &&
+        !line.is_gift_card &&
+        !excluded.has(line.product_type_kind) &&
+        !(line.bundle_parent_line_id !== null && excluded.has('bundle')),
+    )
     .map((line) => {
       const amount =
         program.earn_basis_tax_mode === 'net' ? line.total_price.net : line.total_price.gross;
@@ -205,7 +230,7 @@ async function planPurchase({
   programChannel: schema.LoyaltyProgramChannelRow;
   member: schema.LoyaltyMemberRow | undefined;
   tier: Awaited<ReturnType<typeof tierOfMember>>;
-  order: Order;
+  order: EarnOrder;
   now: Date;
   facts: EarnFacts;
   system: RuleRow | null;
@@ -379,6 +404,47 @@ export async function previewPurchase(
     firstRules: others(first),
   });
   return { tier, withRule, without };
+}
+
+/**
+ * §9.6 `earn_points` of `checkout.loyalty_quote`: the points this checkout would bring if it were
+ * paid now. Without a membership the points of a member without a tier; null when the program does
+ * not earn in the channel or for this member.
+ */
+export async function previewCheckoutEarn(
+  program: Program,
+  order: EarnOrder,
+  customerId: string | null,
+  facts: EarnFacts,
+  now: Date,
+): Promise<number | null> {
+  const channelId = decodePublicId('chn', order.channel.id);
+  if (program.status !== 'active' || !channelId) return null;
+  const [programChannel] = await db
+    .select()
+    .from(schema.loyaltyProgramChannel)
+    .where(
+      and(
+        eq(schema.loyaltyProgramChannel.channel_id, channelId),
+        eq(schema.loyaltyProgramChannel.is_enabled, true),
+      ),
+    )
+    .limit(1);
+  if (programChannel?.currency.trim() !== order.currency) return null;
+  const member = customerId ? await memberOfCustomer(customerId) : undefined;
+  if (member && member.status !== 'active') return null;
+  const { entries } = await planPurchase({
+    program,
+    programChannel,
+    member,
+    tier: member ? await tierOfMember(member) : undefined,
+    order,
+    now,
+    facts,
+    ...(await purchaseRules(program.id)),
+    firstRules: await firstOrderRules(program.id),
+  });
+  return entries.reduce((sum, entry) => sum + Math.max(0, entry.points), 0);
 }
 
 /** §8.2 (purchase rules, campaign and tier multipliers) and §8.3: the `earn` entries of an order. */
@@ -609,7 +675,8 @@ export async function anchorOrderLots(
 }
 
 /** The units of a line that are still part of the order (cancelled and edited out units are not). */
-const openUnits = (line: Order['lines'][number]) => line.quantity - line.quantity_cancelled;
+const openUnits = (line: Pick<Order['lines'][number], 'quantity' | 'quantity_cancelled'>) =>
+  line.quantity - line.quantity_cancelled;
 
 /**
  * The share (0–1) of a line given back in money: refunded units of those still ordered, plus
@@ -974,14 +1041,26 @@ export async function earnFacts(
       earlier.items.filter((item) => item.id !== order.id && item.status !== 'cancelled').length +
       1;
   }
+  const lines = deps && (await lineFacts(program, order, deps, extra));
+  if (lines) facts.lines = lines;
+  return facts;
+}
+
+/** The F13 catalogue facts of the lines, when a live purchase rule (or `extra`) selects by them. */
+export async function lineFacts(
+  program: Program,
+  order: Pick<EarnOrder, 'lines'>,
+  deps: Pick<LoyaltyDependencies, 'catalogue'>,
+  extra: RuleRow[] = [],
+): Promise<Map<string, Line> | undefined> {
   const { rules } = await purchaseRules(program.id);
-  if (deps && [...rules, ...extra].some(needsLineFacts)) {
+  if ([...rules, ...extra].some(needsLineFacts)) {
     const variants = order.lines.flatMap((line) => {
       const id = line.variant_id ? decodePublicId('var', line.variant_id) : undefined;
       return id ? [id] : [];
     });
     const byVariant = await deps.catalogue.forVariants(variants);
-    facts.lines = new Map(
+    return new Map(
       order.lines.map((line) => {
         const raw = line.variant_id ? decodePublicId('var', line.variant_id) : undefined;
         const known = raw ? byVariant.get(raw) : undefined;
@@ -999,7 +1078,7 @@ export async function earnFacts(
       }),
     );
   }
-  return facts;
+  return undefined;
 }
 
 /**

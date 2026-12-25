@@ -10,7 +10,6 @@ export { methodMessages } from './lib/method-messages';
 export { methodQuery, zoneQuery } from './api/queries';
 export { shippingMessages } from './lib/messages';
 export { ZONE_TEMPLATES, type ZoneTemplate } from './lib/zone-form';
-export { toCsv } from './lib/coverage-csv';
 export { TILES } from './lib/tile-map';
 export {
   countriesPayload,

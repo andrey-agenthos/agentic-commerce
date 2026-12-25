@@ -1,6 +1,7 @@
-import { encodePublicId } from '@commerce/contracts';
+import { decodePublicId, encodePublicId } from '@commerce/contracts';
 import { db, newId, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { placedOrder } from './support/placed-order.js';
 import { startCatalogApp, type CatalogApp, type Json } from './support/catalog-app.js';
 
 /**
@@ -324,5 +325,157 @@ describe('F20.13 loyalty reports', () => {
     expect(overview.referral_funnel).toBeNull();
     const limited = ok<Overview>(await call('GET', '/loyalty/reports/overview', undefined, reader));
     expect(limited.liability).toBeNull();
+  });
+
+  it('counts revenue and repeat purchases of members, and the return of earn rules', async () => {
+    const DAY = 86_400_000;
+    const ago = (days: number) => new Date(Date.now() - days * DAY);
+    const channel = decodePublicId('chn', channelId) ?? channelId;
+    const [customer, member] = [
+      decodePublicId('cus', members.a.customer) ?? '',
+      decodePublicId('lmb', members.a.member) ?? '',
+    ];
+    await app.inEnvironment(async () => {
+      await db.execute(
+        sql`update loyalty_member set enrolled_at = ${ago(20)} where id = ${member}`,
+      );
+      await db.execute(sql`insert into exchange_rate
+        (id, base_currency, quote_currency, rate, source, effective_from, effective_on)
+        values (${newId()}, 'EUR', 'PLN', '4', 'manual', ${ago(40)}, ${ago(40)}::date)`);
+    });
+    const order = { channelId: channel, currency: 'PLN' };
+    const mine = { ...order, customerId: customer, email: 'a@reports.test' };
+    // Before joining, 45 days ago: no member order, but it makes the next one a repeat purchase.
+    await placedOrder(app, { ...mine, total: '10.00', placedAt: ago(45) });
+    const bought = await placedOrder(app, {
+      ...mine,
+      total: '250.00',
+      refunded: '50.00',
+      placedAt: ago(10),
+    });
+    await placedOrder(app, { ...mine, total: '25.00', currency: 'EUR', placedAt: ago(5) });
+    await placedOrder(app, { ...mine, total: '99.00', status: 'cancelled', placedAt: ago(4) });
+    await placedOrder(app, { ...order, email: 'G@guest.test', total: '80.00', placedAt: ago(3) });
+    await placedOrder(app, { ...order, email: 'h@guest.test', total: '20.00', placedAt: ago(2) });
+    await placedOrder(app, { ...order, email: 'g@guest.test', total: '5.00', placedAt: ago(1) });
+    await placedOrder(app, {
+      ...order,
+      currency: 'CHF',
+      email: 'i@guest.test',
+      total: '7.00',
+      placedAt: ago(1),
+    });
+
+    const overview = ok<{ current: Json; previous: Json }>(
+      await call('GET', '/loyalty/reports/overview?period=30d'),
+    );
+    expect(overview.current).toMatchObject({
+      member_orders: 2,
+      member_revenue: { amount: '300.00', currency: 'PLN' },
+      total_revenue: { amount: '405.00', currency: 'PLN' },
+      member_revenue_share: '74.07',
+      repeat_rate_members: '100.00',
+      repeat_rate_others: '33.33',
+      currencies_without_rate: ['CHF'],
+    });
+    expect(overview.previous).toMatchObject({
+      member_orders: 0,
+      total_revenue: { amount: '10.00', currency: 'PLN' },
+      repeat_rate_members: null,
+      repeat_rate_others: '0.00',
+    });
+
+    // The purchase entry holds 200 plain points and 200 of the campaign; the sign-up gave 100.
+    const rule = (body: Json) => call('POST', '/loyalty/earn-rules', body);
+    const campaign = ok<{ id: string }>(
+      await rule({
+        rule_type: 'purchase',
+        name: 'Double',
+        award_mode: 'multiplier',
+        multiplier: '2',
+      }),
+      201,
+    ).id;
+    const signup = ok<{ id: string }>(
+      await rule({ rule_type: 'signup', name: 'Welcome', award_mode: 'fixed', points_fixed: 100 }),
+      201,
+    ).id;
+    const program = ok<{ id: string }>(await call('GET', '/loyalty/program')).id;
+    const earn = (input: {
+      rule: string | null;
+      type: string;
+      points: number;
+      order: string | null;
+      breakdown: Json;
+      at: Date;
+    }) =>
+      app.inEnvironment(() =>
+        db.execute(sql`insert into loyalty_points_ledger
+          (id, program_id, member_id, customer_id, entry_type, points, credit_status, source_type,
+           source_id, order_id, rule_type, earn_rule_id, breakdown, idempotency_key,
+           balance_after_available, balance_after_pending, actor_type, occurred_at)
+          values (${newId()}, ${decodePublicId('lpg', program)}, ${member}, ${customer}, 'earn',
+           ${input.points}, 'available', ${input.order ? 'order' : 'customer'},
+           ${input.order ?? customer}, ${input.order}, ${input.type}, ${input.rule},
+           ${JSON.stringify(input.breakdown)}::jsonb, ${newId()}, 0, 0, 'system', ${input.at})`),
+      );
+    await earn({
+      rule: null,
+      type: 'purchase',
+      points: 400,
+      order: bought,
+      breakdown: {
+        currency: 'PLN',
+        basis_total_minor: 20_000,
+        earn_points_per_unit: '1.0000',
+        campaign_mult: '2.000',
+        tier: null,
+        applied_rule_ids: [campaign],
+      },
+      at: ago(9),
+    });
+    await earn({
+      rule: decodePublicId('ler', signup) ?? '',
+      type: 'signup',
+      points: 100,
+      order: null,
+      breakdown: {},
+      at: ago(20),
+    });
+    const day = (date: Date) => date.toISOString().slice(0, 10);
+    const report = ok<{ rules: Json[] }>(
+      await call(
+        'GET',
+        `/loyalty/reports/rules?from=${day(ago(29))}&to=${today()}`,
+        undefined,
+        reader,
+      ),
+    );
+    expect(report.rules).toHaveLength(3);
+    expect(report.rules).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          rule_id: null,
+          rule_type: 'purchase',
+          points: 200,
+          cost: { amount: '10.00', currency: 'PLN' },
+          attribution: 'order',
+          orders: 1,
+          revenue: { amount: '200.00', currency: 'PLN' },
+          revenue_per_cost: '20.00',
+        }),
+        expect.objectContaining({ rule_id: campaign, name: 'Double', points: 200, orders: 1 }),
+        // Both later orders of the member are within 30 days of the sign-up.
+        expect.objectContaining({
+          rule_id: signup,
+          points: 100,
+          attribution: 'after_award',
+          orders: 2,
+          revenue: { amount: '300.00', currency: 'PLN' },
+        }),
+      ]),
+    );
+    const wrong = await call('GET', `/loyalty/reports/rules?from=${today()}&to=${yesterday()}`);
+    expect(wrong.status).toBe(422);
   });
 });

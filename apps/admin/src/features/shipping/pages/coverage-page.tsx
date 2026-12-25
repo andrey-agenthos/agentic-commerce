@@ -7,7 +7,7 @@ import { coverageQuery } from '../api/queries';
 import { useChannels } from '../hooks/use-channels';
 import { useCountries } from '../hooks/use-countries';
 import { useEnvironment } from '../hooks/use-environment';
-import { downloadCsv, toCsv } from '../lib/coverage-csv';
+import { downloadCsv, toCsv } from '../../../shared/csv';
 import { flagOf } from '../lib/flags';
 import { shippingMessages as m } from '../lib/messages';
 

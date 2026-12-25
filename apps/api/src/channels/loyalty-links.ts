@@ -1,8 +1,9 @@
 import { decodePublicId } from '@commerce/contracts';
-import { and, db, eq, inArray, schema } from '@commerce/db';
+import { and, db, desc, eq, inArray, schema, sql } from '@commerce/db';
 import type { LoyaltyChannels } from '../loyalty/ports.js';
 
-// F05 side of the F20 `LoyaltyChannels` port: channel existence, currency and storefront URL.
+// F05 side of the F20 `LoyaltyChannels` port: channel existence, currency, storefront URL
+// and exchange rates.
 
 export class DatabaseLoyaltyChannels implements LoyaltyChannels {
   async currencies(environmentId: string, ids: readonly string[]): Promise<Map<string, string>> {
@@ -43,6 +44,23 @@ export class DatabaseLoyaltyChannels implements LoyaltyChannels {
       .from(schema.storeSettings)
       .limit(1);
     return store?.url ?? null;
+  }
+
+  async exchangeRate(from: string, to: string, at: Date): Promise<string | null> {
+    if (from === to) return '1';
+    const [row] = await db
+      .select({ rate: schema.exchangeRate.rate })
+      .from(schema.exchangeRate)
+      .where(
+        and(
+          eq(schema.exchangeRate.base_currency, from),
+          eq(schema.exchangeRate.quote_currency, to),
+          sql`${schema.exchangeRate.effective_from} <= ${at}`,
+        ),
+      )
+      .orderBy(desc(schema.exchangeRate.effective_from))
+      .limit(1);
+    return row?.rate ?? null;
   }
 
   async timezone(environmentId: string): Promise<string> {

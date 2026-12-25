@@ -149,8 +149,11 @@ export const LoyaltySimulationSchema = z.object({
   from: Timestamp,
   to: Timestamp,
   days: z.number().int(),
-  /** Where the orders come from: the purchase earn entries of the ledger in the period. */
-  source: z.literal('earn_history'),
+  /**
+   * Where the orders come from: the purchase earn entries of the ledger in the period, or without
+   * any (a program not live yet) the store's orders of the period.
+   */
+  source: z.enum(['earn_history', 'order_history']),
   orders_evaluated: z.number().int(),
   /** More than 50 000 orders: only the newest 50 000 were evaluated. */
   truncated: z.boolean(),
@@ -175,7 +178,7 @@ export const loyaltyProgramSimulate = registry.define({
   kind: 'read_action',
   title: 'Simulate loyalty program changes',
   summary:
-    'Estimates points issued, their cost and the tier distribution if the proposed `changes` had applied to the purchase earnings of the last `last_n_days` (≤ 365), against what was actually issued. Changes: program rounding, `max_points_per_order` and liability point value; per channel the earn rate and point value; per tier the earn multiplier and threshold. Never writes. Assumptions (codes in `assumptions`): bonus rules award what they did (`bonus_rules_unchanged`), a channel’s new rate applies to the orders in its currency (`channel_by_currency`), line rate overrides scale with the channel rate (`line_overrides_scaled`), reversals are not subtracted (`gross_of_reversals`), and with `points` as the tier metric each member’s qualifying points scale with the change of points issued (`tier_points_scaled`).',
+    'Estimates points issued, their cost and the tier distribution if the proposed `changes` had applied to the purchase earnings of the last `last_n_days` (≤ 365), against what was actually issued. Changes: program rounding, `max_points_per_order` and liability point value; per channel the earn rate and point value; per tier the earn multiplier and threshold; per earn rule on or off, fixed points, multiplier and per-unit rate (new rules and changed conditions are not simulated). A program without purchase earnings in the period is estimated from the orders of the store (`source: order_history`). Never writes. Assumptions (codes in `assumptions`): bonus rules award what they did (`bonus_rules_unchanged`), a channel’s new rate applies to the orders in its currency (`channel_by_currency`), line rate overrides scale with the channel rate (`line_overrides_scaled`), reversals are not subtracted (`gross_of_reversals`), and with `points` as the tier metric each member’s qualifying points scale with the change of points issued (`tier_points_scaled`); from the order history every order earns (`all_orders_earn`) on its gross total (`order_total_as_basis`) without bonus rules (`bonus_rules_not_counted`).',
   input: z.object({
     changes: z
       .object({
@@ -210,6 +213,20 @@ export const loyaltyProgramSimulate = registry.define({
               .strict(),
           )
           .max(20)
+          .optional(),
+        rules: z
+          .array(
+            z
+              .object({
+                rule_id: Ref,
+                is_active: z.boolean().optional(),
+                points_fixed: z.number().int().positive().optional(),
+                multiplier: Decimal.optional(),
+                points_per_unit_override: Decimal.optional(),
+              })
+              .strict(),
+          )
+          .max(50)
           .optional(),
       })
       .strict()

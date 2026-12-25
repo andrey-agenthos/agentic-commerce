@@ -740,6 +740,12 @@ export const CheckoutLoyaltyQuoteSchema = z
     spendable_points: z.number().int(),
     applied_points: z.number().int(),
     discount_amount: z.string(),
+    /**
+     * The points this checkout would bring if it were paid now, also for a shopper who is not
+     * signed in or not a member (then those of a member without a tier); null when the program
+     * does not earn here.
+     */
+    earn_points: z.number().int().nullable(),
     /** BR-F20-32: the rewards that can be used on a checkout, with the ones on it now. */
     rewards: z.array(
       StorefrontLoyaltyRewardSchema.extend({

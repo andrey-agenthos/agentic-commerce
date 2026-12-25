@@ -24,7 +24,7 @@ import {
   Switch,
   useToast,
 } from '../../../shared/ui';
-import { loyaltyProgramQuery, loyaltyTiersQuery } from '../api/queries';
+import { loyaltyCostEstimateQuery, loyaltyProgramQuery, loyaltyTiersQuery } from '../api/queries';
 import { HistoryDaysField } from '../components/history-days-field';
 import {
   AvailabilityFields,
@@ -454,6 +454,7 @@ function Wizard({
                     ? t(m.wizard.summary.noTiers)
                     : format.list(existingTiers.map((tier) => tier.name))}
                 </dd>
+                <CostEstimate />
               </dl>
               {draft.enrollment_mode === 'automatic' ? (
                 <label className="flex items-center gap-2 text-sm">
@@ -529,6 +530,30 @@ function Wizard({
           </div>
         </div>
       </div>
+    </>
+  );
+}
+
+/** §12.1 the estimated monthly cost of the points, from the orders of the last 90 days. */
+function CostEstimate() {
+  const t = useT();
+  const format = useFormat();
+  const router = useRouter();
+  const { environmentId } = route.useRouteContext();
+  const estimate = useQuery(loyaltyCostEstimateQuery(router.options.context.api, environmentId));
+  if (estimate.data === undefined) return null;
+  const { orders_evaluated: count, est_monthly_cost_current: cost } = estimate.data;
+  return (
+    <>
+      <dt className="text-muted-fg">{t(m.wizard.estimate)}</dt>
+      <dd>
+        {count === 0
+          ? t(m.wizard.estimateNone)
+          : t(m.wizard.estimateOrders, {
+              amount: format.money(cost.amount, cost.currency),
+              count,
+            })}
+      </dd>
     </>
   );
 }

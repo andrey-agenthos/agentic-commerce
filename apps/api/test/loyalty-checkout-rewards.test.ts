@@ -485,6 +485,9 @@ describe('BR-F20-47 early access by tier (AC-F20-30)', () => {
       expect.objectContaining({ code: 'EARLY_ACCESS_REQUIRED' }),
     );
     ok(await add(await inTier(top), drop1));
+    // The first product of a new cart: the tier counts before the cart belongs to the shopper.
+    const first = { lines: [{ variant_id: variantOf(drop1), quantity: 1 }] };
+    expect((await t.create(first, goldShopper.token)).lines).toHaveLength(1);
     const refused = await add(silverShopper, drop1);
     expect(errorCode(refused)).toBe('EARLY_ACCESS_REQUIRED');
     expect(JSON.stringify(refused.body)).toContain('Gold');

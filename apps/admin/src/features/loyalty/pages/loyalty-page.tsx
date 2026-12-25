@@ -132,6 +132,7 @@ export function LoyaltyPage() {
             }}
             canWrite={canWrite}
             canAdjust={can(dashboard.permissions, 'loyalty:adjust_points')}
+            canExport={can(dashboard.permissions, 'loyalty:export')}
             canSeePeople={can(dashboard.permissions, 'customers:read')}
           />
         ) : null}

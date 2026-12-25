@@ -10,11 +10,18 @@
   --sandbox-bg: #f5f3ff;
   --sandbox-fg: #6d28d9;
   --sandbox-dot: #8b5cf6;
+  /* Chart series, in this order; checked for colour blindness against --bg. */
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
 }
 .t-dark {
   --sandbox-bg: rgba(139, 92, 246, 0.14);
   --sandbox-fg: #a78bfa;
   --sandbox-dot: #8b5cf6;
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
 }
 
 /* The variable font families are registered as 'Geist Variable' / 'Geist Mono Variable'. */
@@ -66,6 +73,9 @@
   --color-sandbox-bg: var(--sandbox-bg);
   --color-sandbox-fg: var(--sandbox-fg);
   --color-sandbox-dot: var(--sandbox-dot);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
 }
 
 html {

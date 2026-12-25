@@ -427,6 +427,15 @@ export const StorefrontReferralMeSchema = z.object({
       reward_code: z.string().nullable(),
     }),
   ),
+  /** What the shopper got for using a friend's code themselves; null when they used none. */
+  welcome: z
+    .object({
+      status: z.enum(REFERRAL_STATUS_VALUES),
+      reward: RewardSummarySchema,
+      /** Their personal discount code, once issued. */
+      voucher_code: z.string().nullable(),
+    })
+    .nullable(),
 });
 
 export const storefrontReferralMe = registry.define({

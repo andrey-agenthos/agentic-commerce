@@ -135,4 +135,54 @@ describe('F20.2 points ledger', () => {
     const refused = await adjust({ points: 5 });
     expect(refused.status).toBe(409);
   });
+
+  it('keeps the balance on opt-out when asked to, back on re-enrollment', async () => {
+    const enroll = () => call('POST', '/loyalty/members/enroll', { customer_id: customerId });
+    ok(await enroll());
+    ok(await adjust({ points: 70 }));
+    ok(
+      await call('POST', `/loyalty/members/${memberId}/opt-out`, {
+        id: memberId,
+        expire_balance: false,
+      }),
+    );
+    expect((await adjust({ points: 5 })).status).toBe(409);
+    expect(ok<{ balance_available: number }>(await enroll()).balance_available).toBe(70);
+    expect(await app.eventsOf('loyalty.points_expired')).toHaveLength(1);
+  });
+
+  it('adjusts several members at once and answers each result', async () => {
+    const before = ok<{ balance_available: number }>(
+      await call('GET', `/loyalty/member?id=${memberId}`),
+    ).balance_available;
+    const item = { customer_id: customerId, reason_code: 'goodwill' };
+    const answer = ok<{
+      succeeded: number;
+      failed: number;
+      results: { ok: boolean; error: { code: string; reason: string | null } | null }[];
+    }>(
+      await call('POST', '/loyalty/points/adjust-bulk', {
+        items: [
+          { ...item, points: 10 },
+          { ...item, points: -1_000_000 },
+          { ...item, points: 5, reason_code: 'other', note: 'short' },
+          { ...item, points: 20 },
+        ],
+      }),
+    );
+    expect([answer.succeeded, answer.failed]).toEqual([2, 2]);
+    expect(answer.results.map((result) => result.error?.code ?? null)).toEqual([
+      null,
+      'LOYALTY_INSUFFICIENT_POINTS',
+      'INVALID',
+      null,
+    ]);
+    expect(answer.results[2]?.error?.reason).toBe('required_for_other');
+    const after = ok<{ balance_available: number }>(
+      await call('GET', `/loyalty/member?id=${memberId}`),
+    );
+    expect(after.balance_available).toBe(before + 30);
+    const none = await call('POST', '/loyalty/points/adjust-bulk', { items: [] });
+    expect(none.status).toBe(422);
+  });
 });

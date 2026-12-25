@@ -352,7 +352,9 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       .returning();
     let row = inserted as CheckoutRow;
     if (input.lines && input.lines.length > 0) {
-      await addLines(lineContext(context, row, settings), [], input.lines, noLineChanges());
+      // The signed-in shopper counts already here: their tier may open a product early (BR-F20-47).
+      const buyer = { ...row, customer_id: context.customer?.customerId ?? null };
+      await addLines(lineContext(context, buyer, settings), [], input.lines, noLineChanges());
     }
     // §9.2: with a customer token the checkout is attached at once (and the §8.10 merge runs).
     let attached: { merge: MergeResult; emailCaptured: boolean } | null = null;
@@ -1041,6 +1043,22 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     const decimals = await currencyDecimals(row.currency);
     const money = (units: bigint) => formatDecimal(roundCurrency(units, 1n, decimals), decimals);
     const applied = await appliedLoyalty(row.id);
+    const now = deps.now();
+    const ctx = await pricingContextOf(row, decimals, now);
+    const lines = await linesOf(row.id);
+    const variants = await deps.catalog.variants(
+      row.channel_id,
+      [...new Set(lines.flatMap((line) => line.variant_id ?? []))],
+      now,
+      row.customer_id,
+    );
+    const earnPoints = await deps.loyalty.earnPoints(
+      ctx,
+      await presentCheckout(row, lines),
+      new Map(
+        [...variants].map(([id, variant]) => [encodePublicId('var', id), variant.productKind]),
+      ),
+    );
     const shopper = context.customer;
     if (!shopper || row.customer_id !== shopper.customerId) {
       return {
@@ -1054,11 +1072,10 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         spendable_points: 0,
         applied_points: 0,
         discount_amount: money(0n),
+        earn_points: earnPoints,
         rewards: [],
       };
     }
-    const now = deps.now();
-    const ctx = await pricingContextOf(row, decimals, now);
     const quote = await deps.loyalty.quote(ctx, await loyaltyDiscountable(deps, row, now));
     const offers = await deps.loyalty.rewardOffers(
       ctx,
@@ -1076,6 +1093,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       spendable_points: quote.spendable,
       applied_points: applied.points,
       discount_amount: money(applied.amount),
+      earn_points: earnPoints,
       rewards: offers.map((offer) => ({
         ...offer.reward,
         applied: offer.applied,

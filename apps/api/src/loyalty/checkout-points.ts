@@ -1,10 +1,11 @@
-import { encodePublicId, loyaltyError } from '@commerce/contracts';
+import { encodePublicId, loyaltyError, type Checkout } from '@commerce/contracts';
 import { and, db, eq, inArray, newId, schema, sql } from '@commerce/db';
 import { emit } from '../attributes/support.js';
 import type {
   CheckoutLoyalty,
   CheckoutLoyaltyQuote,
   CheckoutLoyaltyRewardOffer,
+  CheckoutVariant,
 } from '../checkout/ports.js';
 import {
   unitsOf,
@@ -22,7 +23,10 @@ import {
   rewardsOf,
   type RewardSetup,
 } from './checkout-rewards.js';
+import { placedOrderCount } from '../orders/loyalty-links.js';
+import { lineFacts, previewCheckoutEarn, type EarnOrder } from './order-earn.js';
 import { creditPoints, debitPoints, lle } from './points.js';
+import type { LoyaltyDependencies } from './ports.js';
 import { lrw } from './rewards.js';
 
 // F20 §8.9 points at checkout (slice F20.9): the quote, the hold of a checkout (a `held`
@@ -179,6 +183,60 @@ function memberSetup(setup: Setup | Reason, field: string): RewardSetup & { memb
 }
 
 export class LoyaltyCheckoutService implements CheckoutLoyalty {
+  constructor(private readonly deps: Pick<LoyaltyDependencies, 'catalogue'>) {}
+
+  /** §9.6 `earn_points`: the checkout read as the order it would become. */
+  async earnPoints(
+    ctx: PricingContext,
+    checkout: Checkout,
+    kinds: ReadonlyMap<string, CheckoutVariant['productKind']>,
+  ): Promise<number | null> {
+    const [program] = await db
+      .select()
+      .from(schema.loyaltyProgram)
+      .where(eq(schema.loyaltyProgram.environment_id, ctx.environmentId))
+      .limit(1);
+    if (program?.status !== 'active') return null;
+    const order: EarnOrder = {
+      id: checkout.id,
+      channel: { id: encodePublicId('chn', ctx.channelId) } as EarnOrder['channel'],
+      currency: checkout.currency,
+      placed_at: null,
+      paid_at: null,
+      lines: checkout.lines.map((line) => {
+        const kind = (line.variant && kinds.get(line.variant.id)) ?? 'standard';
+        return {
+          id: line.id,
+          product_id: line.variant?.product.id ?? null,
+          variant_id: line.variant?.id ?? null,
+          product_type_kind: kind,
+          is_gift: line.is_gift,
+          is_gift_card: kind === 'gift_card',
+          bundle_parent_line_id: line.bundle_parent_line_id,
+          quantity: line.quantity,
+          quantity_cancelled: 0,
+          total_price: line.total,
+        };
+      }),
+      totals: { shipping: checkout.totals.shipping },
+      payment: {
+        gift_card_tender: checkout.totals.gift_card_applied,
+        store_credit_tender: checkout.totals.store_credit_applied,
+      },
+    };
+    const lines = await lineFacts(program, order, this.deps);
+    return previewCheckoutEarn(
+      program,
+      order,
+      ctx.customerId,
+      {
+        orderNumber: ctx.customerId === null ? null : (await placedOrderCount(ctx.customerId)) + 1,
+        ...(lines ? { lines } : {}),
+      },
+      new Date(),
+    );
+  }
+
   async version(ctx: PricingContext): Promise<string> {
     const held = await heldOf(ctx.checkoutId);
     const rewards = await heldRewards(ctx.checkoutId);

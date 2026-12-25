@@ -2,6 +2,7 @@ import { decodePublicId, encodePublicId, registry } from '@commerce/contracts';
 import { db, newId, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateTools } from '../src/mcp/tools.js';
+import { placedOrder } from './support/placed-order.js';
 import { errorOf, startCatalogApp, type CatalogApp, type Json } from './support/catalog-app.js';
 
 /**
@@ -42,6 +43,7 @@ type Setup = {
 };
 type Money = { amount: string; currency: string };
 type Simulation = {
+  source: string;
   orders_evaluated: number;
   truncated: boolean;
   points_issued_current: number;
@@ -245,6 +247,27 @@ describe('F20.14 loyalty MCP composites', () => {
     expect((await call('POST', '/loyalty/member/explain-balance', {})).status).toBe(422);
   });
 
+  it('estimates a program without earnings from the orders of the store', async () => {
+    const channelId = decodePublicId('chn', bamChannel) ?? '';
+    const order = { channelId, email: 'guest@mcp.test', currency: 'BAM', placedAt: new Date() };
+    await placedOrder(app, { ...order, total: '100.00', refunded: '40.00' });
+    await placedOrder(app, { ...order, total: '90.00', status: 'cancelled' });
+    const estimate = ok<Simulation>(
+      await call('POST', '/loyalty/program/simulate', {
+        changes: { channels: [{ channel_id: bamChannel, earn_points_per_unit: '10' }] },
+        sample: { last_n_days: 30 },
+      }),
+    );
+    expect(estimate).toMatchObject({
+      source: 'order_history',
+      orders_evaluated: 1,
+      points_issued_current: 300,
+      points_issued_proposed: 600,
+      est_monthly_cost_current: { amount: '3.00', currency: 'BAM' },
+    });
+    expect(estimate.assumptions).toContain('all_orders_earn');
+  });
+
   it('simulates a new earn rate and an order cap over the purchase earn history', async () => {
     const { memberId, customerId } = await enroll('simulate@mcp.test');
     const program = ok<{ id: string }>(await call('GET', '/loyalty/program'));
@@ -315,5 +338,68 @@ describe('F20.14 loyalty MCP composites', () => {
       changes: { channels: [{ channel_id: 'chn_unknown', earn_points_per_unit: '10' }] },
     });
     expect(outside.status).toBe(422);
+  });
+
+  it('simulates changed earn rules', async () => {
+    const rules = ok<{ items: { id: string; rule_type: string; is_system: boolean }[] }>(
+      await call('GET', '/loyalty/earn-rules'),
+    ).items;
+    const signup = rules.find((rule) => rule.rule_type === 'signup')?.id ?? '';
+    const campaign = ok<{ id: string }>(
+      await call('POST', '/loyalty/earn-rules', {
+        rule_type: 'purchase',
+        name: 'Double points',
+        award_mode: 'multiplier',
+        multiplier: '2',
+      }),
+      201,
+    ).id;
+    // One more order of 100 BAM with the campaign, and one sign-up award.
+    const { memberId, customerId } = await enroll('rules@mcp.test');
+    const [program, member, customer] = [
+      decodePublicId('lpg', ok<{ id: string }>(await call('GET', '/loyalty/program')).id) ?? '',
+      decodePublicId('lmb', memberId) ?? '',
+      decodePublicId('cus', customerId) ?? '',
+    ];
+    const order = newId();
+    const entry = (rule: string | null, type: string, points: number, breakdown: Json | null) =>
+      app.inEnvironment(() =>
+        db.execute(sql`insert into loyalty_points_ledger
+          (id, program_id, member_id, customer_id, entry_type, points, credit_status, source_type,
+           source_id, order_id, rule_type, earn_rule_id, breakdown, idempotency_key,
+           balance_after_available, balance_after_pending, actor_type)
+          values (${newId()}, ${program}, ${member}, ${customer}, 'earn', ${points}, 'available',
+           ${breakdown ? 'order' : 'customer'}, ${breakdown ? order : customer},
+           ${breakdown ? order : null}, ${type}, ${rule},
+           ${breakdown ? JSON.stringify(breakdown) : null}::jsonb, ${newId()}, 0, 0, 'system')`),
+      );
+    await entry(null, 'purchase', 1000, {
+      currency: 'BAM',
+      raw: '500.0000',
+      earn_points_per_unit: '5.0000',
+      campaign_mult: '2.000',
+      tier: null,
+      applied_rule_ids: [campaign],
+      lines: [{ points: '500.0000', rate: '5.0000', line_mult: '1.000' }],
+    });
+    await entry(decodePublicId('ler', signup) ?? '', 'signup', 100, null);
+    const simulate = async (changes: Json[]) =>
+      ok<Simulation>(
+        await call('POST', '/loyalty/program/simulate', { changes: { rules: changes } }),
+      );
+    // 1 050 points of the two orders before, and the 1 000 of this one.
+    const triple = await simulate([{ rule_id: campaign, multiplier: '3' }]);
+    expect(triple.points_issued_current).toBe(2050);
+    expect(triple.points_issued_proposed).toBe(2550);
+    const off = await simulate([
+      { rule_id: campaign, is_active: false },
+      { rule_id: signup, points_fixed: 250 },
+    ]);
+    expect(off.points_issued_current).toBe(2150);
+    expect(off.points_issued_proposed).toBe(1050 + 500 + 250);
+    const unknown = await call('POST', '/loyalty/program/simulate', {
+      changes: { rules: [{ rule_id: 'ler_unknown', is_active: false }] },
+    });
+    expect(unknown.status).toBe(422);
   });
 });

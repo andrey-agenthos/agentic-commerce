@@ -71,6 +71,8 @@ export interface LoyaltyChannels {
   resolve(environmentId: string, ref: string): Promise<string | undefined>;
   /** The storefront URL of a channel (its own base URL, else the store's), for share links. */
   storefrontUrl(channelId: string): Promise<string | null>;
+  /** F05 §5.13: 1 `from` = rate `to`, the latest rate in effect at `at`; null when none. */
+  exchangeRate(from: string, to: string, at: Date): Promise<string | null>;
   /** The store's IANA time zone (F05 store settings), for the days of birthday points. */
   timezone(environmentId: string): Promise<string>;
 }

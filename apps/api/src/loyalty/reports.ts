@@ -1,21 +1,30 @@
 import {
   encodePublicId,
   LOYALTY_REDEMPTION_TYPE_VALUES,
+  LOYALTY_RULE_REPORT_WINDOW_DAYS,
   type LoyaltyFlow,
   type LoyaltyLiabilityGroup,
   type LoyaltyLiabilityReport,
   type loyaltyReportBreakdown,
   type loyaltyReportLiability,
   type loyaltyReportOverview,
+  type loyaltyReportRules,
   type loyaltyReportTierDistribution,
 } from '@commerce/contracts';
 import { db, eq, schema, sql } from '@commerce/db';
 import { environmentOf, invalid, notFound } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
+import {
+  influencedOrders,
+  orderTotalsByMembership,
+  type OrderSum,
+} from '../orders/loyalty-links.js';
+import type { LoyaltyChannels } from './ports.js';
 
 // F20 §8.13, §9.3, §12.2 and §12.10 reports (slice F20.13). Everything is computed from F20's own
 // tables: the ledger and lots (balances at a date), members, tiers and tier history, redemptions,
-// rewards, earn rules and referrals. Days are UTC days.
+// rewards, earn rules and referrals; revenue comes from F18's `orders/loyalty-links.ts`. Days are
+// UTC days.
 
 type ProgramRow = schema.LoyaltyProgramRow;
 type RedemptionType = (typeof LOYALTY_REDEMPTION_TYPE_VALUES)[number];
@@ -629,12 +638,55 @@ async function tierDistribution(program: ProgramRow, asOf: string | undefined) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Revenue (F18 orders in the liability currency)
+
+type ToLiability = {
+  /** Order sums in the liability currency; currencies without a rate are left out. */
+  sum(rows: readonly OrderSum[]): Promise<number>;
+  missing(): string[];
+};
+
+/** Converts at the F05 rate in effect now; each rate is read once. */
+function toLiability(program: ProgramRow, channels: LoyaltyChannels): ToLiability {
+  const target = program.liability_currency.trim();
+  const now = new Date();
+  const rates = new Map<string, number | null>();
+  const rateOf = async (currency: string) => {
+    const known = rates.get(currency);
+    if (known !== undefined) return known;
+    const found = await channels.exchangeRate(currency, target, now);
+    const value = found === null ? null : Number(found);
+    rates.set(currency, value);
+    return value;
+  };
+  return {
+    async sum(rows) {
+      let total = 0;
+      for (const row of rows) total += Number(row.amount) * ((await rateOf(row.currency)) ?? 0);
+      return total;
+    },
+    missing: () =>
+      [...rates].flatMap(([currency, value]) => (value === null ? [currency] : [])).sort(),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
 // Overview (§12.2)
 
-async function kpis(programId: string, from: string, to: string) {
+async function kpis(program: ProgramRow, channels: LoyaltyChannels, from: string, to: string) {
+  const programId = program.id;
   const until = addDays(parseDay(to), 1);
-  const [flow, members] = await inOrder(
+  const convert = toLiability(program, channels);
+  const currency = program.liability_currency;
+  const [flow, orders, members] = await inOrder(
     () => periodFlow(programId, from, to),
+    () =>
+      orderTotalsByMembership(
+        sql`select customer_id, enrolled_at as joined_at, opted_out_at as left_at
+          from loyalty_member where program_id = ${programId}`,
+        parseDay(from),
+        until,
+      ),
     () =>
       db.execute<{ total: number; new: number }>(sql`
       select count(*) filter (where status <> 'closed')::int as total,
@@ -642,6 +694,9 @@ async function kpis(programId: string, from: string, to: string) {
       from loyalty_member
       where program_id = ${programId} and enrolled_at < ${until}`),
   );
+  const memberSums = orders.sums.filter((row) => row.as_member);
+  const memberRevenue = await convert.sum(memberSums);
+  const totalRevenue = await convert.sum(orders.sums);
   return {
     from,
     to,
@@ -652,11 +707,127 @@ async function kpis(programId: string, from: string, to: string) {
     points_redeemed: flow.redeemed,
     redemption_rate: flow.redemption_rate,
     breakage_rate: flow.breakage_rate,
+    points_cost: {
+      amount: valueOf(flow.earned, program.liability_point_value_amount, null).amount,
+      currency,
+    },
+    member_orders: memberSums.reduce((sum, row) => sum + row.orders, 0),
+    member_revenue: { amount: memberRevenue.toFixed(2), currency },
+    total_revenue: { amount: totalRevenue.toFixed(2), currency },
+    member_revenue_share: rate(memberRevenue, totalRevenue),
+    repeat_rate_members: rate(orders.members.repeat, orders.members.customers),
+    repeat_rate_others: rate(orders.others.repeat, orders.others.customers),
+    currencies_without_rate: convert.missing(),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rule return (§12.10)
+
+async function ruleReport(
+  program: ProgramRow,
+  channels: LoyaltyChannels,
+  input: { from: string; to: string },
+  isTestData: boolean,
+) {
+  const from = parseDay(input.from);
+  const until = addDays(parseDay(input.to), 1);
+  const rules = await db
+    .select()
+    .from(schema.loyaltyEarnRule)
+    .where(eq(schema.loyaltyEarnRule.program_id, program.id));
+  const publicIds = JSON.stringify(
+    rules.map((rule) => ({ public_id: encodePublicId('ler', rule.id), id: rule.id })),
+  );
+  // The purchase entry holds the points of the multiplier and per-unit rules that applied: what
+  // it gave above the plain channel rate (with the tier) goes to them, split evenly.
+  const awards = sql`
+    with entries as (
+      select e.id, e.member_id, e.order_id, e.occurred_at, e.points::bigint as points, e.rule_type,
+        coalesce(e.earn_rule_id::text, e.rule_type, 'other') as key,
+        case when jsonb_array_length(coalesce(e.breakdown->'applied_rule_ids', '[]'::jsonb)) > 0
+          then e.breakdown->'applied_rule_ids' end as applied,
+        floor((e.breakdown->>'basis_total_minor')::numeric / 100
+          * (e.breakdown->>'earn_points_per_unit')::numeric
+          * coalesce((e.breakdown->'tier'->>'multiplier')::numeric, 1))::bigint as plain
+      from loyalty_points_ledger e
+      where e.program_id = ${program.id} and e.entry_type = 'earn'
+        and e.occurred_at >= ${from} and e.occurred_at < ${until}
+    ),
+    shares as (
+      select e.*, case when applied is null then 0
+        else greatest(points - coalesce(plain, points), 0) / jsonb_array_length(applied) end as share
+      from entries e
+    ),
+    awards as (
+      select key, rule_type, member_id, order_id, occurred_at,
+        points - share * coalesce(jsonb_array_length(applied), 0) as points
+      from shares
+      union all
+      select coalesce(r.id::text, 'purchase'), 'purchase', s.member_id, s.order_id, s.occurred_at, s.share
+      from shares s
+      cross join lateral jsonb_array_elements_text(s.applied) a(public_id)
+      left join jsonb_to_recordset(${publicIds}::jsonb) as r(public_id text, id uuid)
+        on r.public_id = a.public_id
+    )`;
+  const totals = await db.execute<{
+    key: string;
+    rule_type: string | null;
+    awards: number;
+    members: number;
+    points: string;
+    for_orders: boolean;
+  }>(sql`${awards}
+    select key, max(rule_type) as rule_type, count(*)::int as awards,
+      count(distinct member_id)::int as members, sum(points)::text as points,
+      bool_and(order_id is not null) as for_orders
+    from awards group by key`);
+  const orderKeys = new Set(totals.rows.filter((row) => row.for_orders).map((row) => row.key));
+  const influenced = await influencedOrders(
+    sql`${awards}
+      select distinct a.key, case when k.for_orders then a.order_id end as order_id,
+        m.customer_id, a.occurred_at as awarded_at
+      from awards a
+      join loyalty_member m on m.id = a.member_id
+      join (select key, bool_and(order_id is not null) as for_orders from awards group by key) k
+        on k.key = a.key`,
+    LOYALTY_RULE_REPORT_WINDOW_DAYS,
+  );
+  const convert = toLiability(program, channels);
+  const currency = program.liability_currency;
+  const byId = new Map(rules.map((rule) => [rule.id, rule]));
+  const rows = [];
+  for (const row of totals.rows) {
+    const rule = byId.get(row.key);
+    const orders = influenced.filter((entry) => entry.key === row.key);
+    const revenue = await convert.sum(orders);
+    const cost = valueOf(num(row.points), program.liability_point_value_amount, null).amount;
+    rows.push({
+      rule_id: rule ? encodePublicId('ler', rule.id) : null,
+      name: rule?.name ?? null,
+      rule_type: rule?.rule_type ?? row.rule_type ?? 'other',
+      awards: row.awards,
+      members: row.members,
+      points: num(row.points),
+      cost: { amount: cost, currency },
+      attribution: orderKeys.has(row.key) ? ('order' as const) : ('after_award' as const),
+      orders: orders.reduce((sum, entry) => sum + entry.orders, 0),
+      revenue: { amount: revenue.toFixed(2), currency },
+      revenue_per_cost: Number(cost) === 0 ? null : (revenue / Number(cost)).toFixed(2),
+    });
+  }
+  return {
+    from: input.from,
+    to: input.to,
+    rules: rows.sort((a, b) => b.points - a.points),
+    currencies_without_rate: convert.missing(),
+    is_test_data: isTestData,
   };
 }
 
 async function overview(
   program: ProgramRow,
+  channels: LoyaltyChannels,
   period: keyof typeof PERIOD_DAYS,
   context: OperationContext,
 ) {
@@ -667,8 +838,8 @@ async function overview(
   const previousFrom = addDays(previousTo, -(days - 1));
   const until = addDays(today, 1);
   const [current, previous, alerts, topRules, topRewards, funnel] = await inOrder(
-    () => kpis(program.id, dayOf(from), dayOf(today)),
-    () => kpis(program.id, dayOf(previousFrom), dayOf(previousTo)),
+    () => kpis(program, channels, dayOf(from), dayOf(today)),
+    () => kpis(program, channels, dayOf(previousFrom), dayOf(previousTo)),
     () =>
       db.execute<{
         referrals_on_hold: number;
@@ -784,7 +955,7 @@ async function overview(
 
 const MAX_DAYS: Record<Granularity, number> = { day: 400, week: 1100, month: 1100 };
 
-export function reportHandlers() {
+export function reportHandlers(deps: { channels: LoyaltyChannels }) {
   return {
     liability: (async (input, context) => {
       const program = await requireProgram(environmentOf(context).id);
@@ -824,7 +995,18 @@ export function reportHandlers() {
 
     overview: (async (input, context) => {
       const program = await requireProgram(environmentOf(context).id);
-      return overview(program, input.period, context);
+      return overview(program, deps.channels, input.period, context);
     }) satisfies OperationHandler<typeof loyaltyReportOverview>,
+
+    rules: (async (input, context) => {
+      const environment = environmentOf(context);
+      const program = await requireProgram(environment.id);
+      const span = (parseDay(input.to).getTime() - parseDay(input.from).getTime()) / DAY + 1;
+      if (span < 1) throw invalid('to', 'before_from');
+      if (span > MAX_DAYS.day) {
+        throw invalid('from', 'range_too_long', { max_days: MAX_DAYS.day });
+      }
+      return ruleReport(program, deps.channels, input, environment.kind !== 'production');
+    }) satisfies OperationHandler<typeof loyaltyReportRules>,
   };
 }

@@ -15,23 +15,19 @@ import { can, dashboardContextQuery } from '../../dashboard';
 import { useFormat, useT } from '../../../shared/i18n';
 import {
   Button,
-  ConfirmDialog,
-  DatePicker,
-  Dialog,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   EmptyPanel,
-  Input,
   PageHeader,
-  Select,
   StatusBadge,
   useToast,
   type StatusTone,
 } from '../../../shared/ui';
 import { loyaltyMemberQuery, loyaltyProgramQuery, loyaltyTiersQuery } from '../api/queries';
+import { OptOutDialog, SetTierDialog, SuspendDialog } from '../components/member-dialogs';
 import {
   BalancePanel,
   LedgerPanel,
@@ -41,8 +37,8 @@ import {
   TierPanel,
   useMemberLots,
 } from '../components/member-panels';
-import { customerLabel, SuspendDialog } from '../components/members-tab';
 import { AdjustPointsDialog } from '../components/points-dialogs';
+import { customerLabel } from '../lib/customer-label';
 import { loyaltyMessages } from '../lib/messages';
 import { problemOf } from '../lib/problem';
 
@@ -254,7 +250,7 @@ export function LoyaltyMemberPage() {
       {pending === 'adjust' ? (
         <AdjustPointsDialog
           environmentId={environmentId}
-          member={member}
+          members={[member]}
           pointsName={program.points_name}
           onClose={() => {
             setPending(null);
@@ -263,7 +259,7 @@ export function LoyaltyMemberPage() {
       ) : null}
       {pending === 'tier' ? (
         <SetTierDialog
-          member={member}
+          currentTierId={member.tier_id}
           tiers={tierList}
           onClose={() => {
             setPending(null);
@@ -287,125 +283,24 @@ export function LoyaltyMemberPage() {
           }}
         />
       ) : null}
-      <ConfirmDialog
-        open={pending === 'opt_out'}
-        onOpenChange={(open) => {
-          if (!open) setPending(null);
-        }}
-        title={t(m.members.optOutTitle)}
-        body={t(m.members.optOutBody)}
-        confirmLabel={t(m.members.optOut)}
-        destructive
-        onConfirm={() => {
-          setPending(null);
-          void run(
-            () => callOperation(client, loyaltyMemberOptOut, { id: member.id }),
-            m.member.optOutDone,
-          );
-        }}
-      />
-    </>
-  );
-}
-
-const isoDay = (date: Date) => date.toISOString().slice(0, 10);
-
-/** BR-F20-43 set tier: an active tier locked until a day from today up to 3 years ahead. */
-function SetTierDialog({
-  member,
-  tiers,
-  onClose,
-  onSubmit,
-}: {
-  member: LoyaltyMember;
-  tiers: readonly LoyaltyTier[];
-  onClose: () => void;
-  onSubmit: (input: { tier_id: string; locked_until: string; note?: string }) => Promise<void>;
-}) {
-  const t = useT();
-  const today = new Date();
-  const latest = new Date(today);
-  latest.setUTCFullYear(latest.getUTCFullYear() + 3);
-  const inYear = new Date(today);
-  inYear.setUTCFullYear(inYear.getUTCFullYear() + 1);
-  const [tierId, setTierId] = useState(
-    tiers.find((tier) => tier.id !== member.tier_id && tier.status === 'active')?.id ?? '',
-  );
-  const [lockedUntil, setLockedUntil] = useState(isoDay(inYear));
-  const [note, setNote] = useState('');
-  const [problem, setProblem] = useState<string | null>(null);
-  const submit = async () => {
-    setProblem(null);
-    if (lockedUntil === '' || lockedUntil < isoDay(today) || lockedUntil > isoDay(latest)) {
-      setProblem(t(m.setTier.badDate));
-      return;
-    }
-    try {
-      await onSubmit({
-        tier_id: tierId,
-        locked_until: lockedUntil,
-        ...(note.trim() === '' ? {} : { note: note.trim() }),
-      });
-    } catch (error) {
-      setProblem(problemOf(error).message ?? t(m.failed));
-    }
-  };
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title={t(m.setTier.title)}
-      footer={
-        <Button
-          variant="primary"
-          disabled={tierId === ''}
-          onClick={() => {
-            void submit();
+      {pending === 'opt_out' ? (
+        <OptOutDialog
+          onClose={() => {
+            setPending(null);
           }}
-        >
-          {t(m.setTier.save)}
-        </Button>
-      }
-    >
-      <div className="flex flex-col gap-3" data-testid="loyalty-set-tier">
-        <label className="flex flex-col gap-1 text-sm">
-          {t(m.setTier.tier)}
-          <Select
-            aria-label={t(m.setTier.tier)}
-            value={tierId}
-            onValueChange={setTierId}
-            options={tiers
-              .filter((tier) => tier.status === 'active')
-              .map((tier) => ({ value: tier.id, label: tier.name }))}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          {t(m.setTier.lockedUntil)}
-          <DatePicker
-            aria-label={t(m.setTier.lockedUntil)}
-            value={lockedUntil}
-            onChange={setLockedUntil}
-          />
-        </label>
-        <p className="text-muted-fg text-xs">{t(m.setTier.lockHint)}</p>
-        <label className="flex flex-col gap-1 text-sm">
-          {t(m.setTier.note)}
-          <Input
-            maxLength={500}
-            value={note}
-            onChange={(event) => {
-              setNote(event.target.value);
-            }}
-          />
-        </label>
-        {problem === null ? null : (
-          <p role="alert" className="text-bad-fg text-sm">
-            {problem}
-          </p>
-        )}
-      </div>
-    </Dialog>
+          onSubmit={(expireBalance) => {
+            setPending(null);
+            void run(
+              () =>
+                callOperation(client, loyaltyMemberOptOut, {
+                  id: member.id,
+                  expire_balance: expireBalance,
+                }),
+              m.member.optOutDone,
+            );
+          }}
+        />
+      ) : null}
+    </>
   );
 }
