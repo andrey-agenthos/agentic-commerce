@@ -74,6 +74,7 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
     node('orders', '/orders', 'orders:read', {
       icon: 'receipt',
       badgeSource: 'orders_unfulfilled_paid',
+      children: [node('shipments', '/shipments', 'orders:read')],
     }),
     node('draft_orders', '/draft-orders', 'draft_orders:read'),
     node('returns', '/returns', 'returns:read', { badgeSource: 'returns_requested' }),

@@ -13,7 +13,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useT } from '../../../shared/i18n';
-import { FulfillmentLabels } from '../../shipping';
+import { FulfillmentLabels, FulfillmentTracking } from '../../shipping';
 import {
   Button,
   Checkbox,
@@ -306,10 +306,8 @@ function FulfillmentCard({
           </li>
         ))}
       </ul>
-      {fulfillment.tracking_number ? (
-        <p className="num">
-          {t(m.fulfillment.trackingValue, { number: fulfillment.tracking_number })}
-        </p>
+      {order.requires_shipping && fulfillment.delivery_type !== 'collection_point' ? (
+        <FulfillmentTracking client={client} fulfillment={fulfillment} canTrack={canFulfill} />
       ) : null}
       {(readyCode ?? fulfillment.pickup_code_hint) ? (
         <p className="num">
@@ -385,6 +383,7 @@ function FulfillmentCard({
           fulfillmentId={id}
           status={status}
           canBuy={canFulfill ? canBuyLabels : false}
+          canTrack={canFulfill}
         />
       ) : null}
       {problem && dialog === null ? (

@@ -27,3 +27,6 @@ export { PackagesPage } from './pages/packages-page';
 export { packageMessages } from './lib/package-messages';
 export { FulfillmentLabels } from './components/fulfillment-labels';
 export { labelMessages } from './lib/label-messages';
+export { ShipmentsPage } from './pages/shipments-page';
+export { shipmentMessages } from './lib/shipment-messages';
+export { FulfillmentTracking } from './components/fulfillment-tracking';

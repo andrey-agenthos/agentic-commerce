@@ -1,5 +1,6 @@
 import {
   shipmentLabelBulkPurchase,
+  shipmentList,
   shipmentTrackingAddEvent,
   shipmentTrackingIngest,
   shipmentTrackingListEvents,
@@ -76,6 +77,7 @@ import { pickupPointHandlers } from './pickup-points/pickup-point.handlers.js';
 import { labelHandlers } from './labels/label.handlers.js';
 import { F09LabelFiles, HandlerLabelOrders } from './labels/ports.js';
 import { HandlerTrackingOrders } from './tracking/ports.js';
+import { shipmentListHandler } from './tracking/shipments.js';
 import { TRACKING_POLL_JOB, trackingService } from './tracking/tracking.js';
 import { packageHandlers } from './packages/package.handlers.js';
 import { LateBoundCarrierConnectors } from './carriers/runtime.js';
@@ -173,6 +175,7 @@ export class ShippingModule implements OnModuleInit, OnApplicationBootstrap, OnA
       this.deps.trackingOrders ?? new HandlerTrackingOrders(this.handlers),
     );
     this.#tracking = t;
+    this.handlers.implement(shipmentList, shipmentListHandler(this.deps));
     this.handlers.implement(shipmentTrackingListEvents, t.handlers.listEvents);
     this.handlers.implement(shipmentTrackingAddEvent, t.handlers.addEvent);
     this.handlers.implement(shipmentTrackingRefresh, t.handlers.refresh);
