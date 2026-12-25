@@ -12,7 +12,8 @@ import { emitEvent, type ConsumerDefinition } from '@commerce/events';
  * Also: a redirect whose source is the new path is disabled (`reclaimed`, the live entity wins),
  * and path redirects that pointed at the old path now point at the entity (chain collapse,
  * BR-F21-42). F21 reacts to the owners' events (open question 4 of §17 decided for events): the
- * F07/F08 handlers stay untouched. Localized slugs follow later.
+ * F07/F08 handlers stay untouched. Localized slugs follow later. A deleted product's URL follows
+ * `deleted_entity_behavior` (redirectDeletedProduct below).
  */
 
 type Kind = 'product' | 'collection' | 'brand';
@@ -242,13 +243,202 @@ export async function redirectSlugChange(
   return row ?? null;
 }
 
+type DeleteBehavior = 'none' | 'gone' | 'redirect_parent' | 'redirect_home';
+type Target = Pick<
+  RedirectRow,
+  | 'target_type'
+  | 'target_path'
+  | 'target_url'
+  | 'target_entity_type'
+  | 'target_entity_id'
+  | 'status_code'
+>;
+
+/** Where a deleted product's URL goes (BR-F21-45, §8.4.5 table): null for `none`. */
+export function deletedProductTarget(
+  behavior: DeleteBehavior,
+  primaryCategoryId: string | null,
+): Target | null {
+  const none = { target_path: null, target_url: null };
+  switch (behavior) {
+    case 'none':
+      return null;
+    case 'gone':
+      return {
+        ...none,
+        target_type: 'none',
+        target_entity_type: null,
+        target_entity_id: null,
+        status_code: 410,
+      };
+    case 'redirect_parent':
+      if (primaryCategoryId !== null)
+        return {
+          ...none,
+          target_type: 'entity',
+          target_entity_type: 'category',
+          target_entity_id: primaryCategoryId,
+          status_code: 301,
+        };
+      return deletedProductTarget('redirect_home', null);
+    case 'redirect_home':
+      return {
+        ...none,
+        target_type: 'entity',
+        target_entity_type: 'home',
+        target_entity_id: null,
+        status_code: 301,
+      };
+  }
+}
+
+/**
+ * F21 §8.4.5 `*.deleted` for products (AC-F21-17, BR-F21-45): the old URL of a deleted product
+ * that was public follows `seo_settings.deleted_entity_behavior.product` (default
+ * `redirect_parent`: 301 to its primary category, home when it has none). Redirects that pointed
+ * at the product are re-targeted the same way (`none`: disabled with `target_deleted`). A manual or
+ * imported rule on the old path stays the merchant's choice.
+ */
+export async function redirectDeletedProduct(
+  environmentId: string,
+  productId: string,
+  slug: string,
+  primaryCategoryId: string | null,
+): Promise<RedirectRow | null> {
+  const [settings] = await db
+    .select({ behavior: schema.seoSettings.deleted_entity_behavior })
+    .from(schema.seoSettings)
+    .where(eq(schema.seoSettings.environment_id, environmentId));
+  const configured = settings?.behavior['product'];
+  const behavior: DeleteBehavior =
+    configured === 'none' || configured === 'gone' || configured === 'redirect_home'
+      ? configured
+      : 'redirect_parent';
+  const target = deletedProductTarget(behavior, primaryCategoryId);
+  const actor = { updated_by_type: SYSTEM.type, updated_by_id: null };
+
+  const pointing = and(
+    eq(schema.urlRedirect.environment_id, environmentId),
+    eq(schema.urlRedirect.is_enabled, true),
+    eq(schema.urlRedirect.target_type, 'entity'),
+    eq(schema.urlRedirect.target_entity_type, 'product'),
+    eq(schema.urlRedirect.target_entity_id, productId),
+  );
+  const retargeted = await db
+    .update(schema.urlRedirect)
+    .set({
+      ...(target ?? { is_enabled: false, disabled_reason: 'target_deleted' as const }),
+      version: sql`${schema.urlRedirect.version} + 1`,
+      ...actor,
+    })
+    .where(pointing)
+    .returning();
+  for (const row of retargeted) await emitRedirect('url_redirect.updated', row);
+  if (target === null) return null;
+
+  const from = `/products/${slug}`;
+  const source = normalize(from);
+  const values = {
+    ...target,
+    origin: 'auto_delete' as const,
+    origin_entity_type: 'product' as const,
+    origin_entity_id: productId,
+  };
+  const [existing] = await db
+    .select()
+    .from(schema.urlRedirect)
+    .where(
+      and(
+        eq(schema.urlRedirect.environment_id, environmentId),
+        eq(schema.urlRedirect.is_enabled, true),
+        eq(schema.urlRedirect.match_type, 'exact'),
+        eq(schema.urlRedirect.source_path_normalized, source),
+        sql`${schema.urlRedirect.channel_id} is null and ${schema.urlRedirect.locale} is null`,
+      ),
+    )
+    .limit(1);
+  if (existing) {
+    if (existing.origin === 'manual' || existing.origin === 'import') return existing;
+    const [row] = await db
+      .update(schema.urlRedirect)
+      .set({ ...values, version: sql`${schema.urlRedirect.version} + 1`, ...actor })
+      .where(eq(schema.urlRedirect.id, existing.id))
+      .returning();
+    if (row) await emitRedirect('url_redirect.updated', row);
+    return row ?? null;
+  }
+  const [row] = await db
+    .insert(schema.urlRedirect)
+    .values({
+      ...values,
+      environment_id: environmentId,
+      match_type: 'exact',
+      source_path: from,
+      source_path_normalized: source,
+      created_by_type: SYSTEM.type,
+      ...actor,
+    })
+    .returning();
+  if (row) await emitRedirect('url_redirect.created', row);
+  return row ?? null;
+}
+
+/** A restored product answers its URL again: its `auto_delete` redirects are disabled (reclaimed). */
+export async function reclaimRestoredProduct(environmentId: string, productId: string) {
+  const rows = await db
+    .update(schema.urlRedirect)
+    .set({
+      is_enabled: false,
+      disabled_reason: 'reclaimed',
+      version: sql`${schema.urlRedirect.version} + 1`,
+      updated_by_type: SYSTEM.type,
+      updated_by_id: null,
+    })
+    .where(
+      and(
+        eq(schema.urlRedirect.environment_id, environmentId),
+        eq(schema.urlRedirect.is_enabled, true),
+        eq(schema.urlRedirect.origin, 'auto_delete'),
+        eq(schema.urlRedirect.origin_entity_type, 'product'),
+        eq(schema.urlRedirect.origin_entity_id, productId),
+      ),
+    )
+    .returning();
+  for (const row of rows) await emitRedirect('url_redirect.updated', row);
+  return rows.length;
+}
+
+/** `product.deleted` / `product.restored` of the `url_redirect_auto` consumer. */
+async function handleProductLifecycle(envelope: EventEnvelope, environmentId: string) {
+  const productId = decodePublicId('prd', envelope.subject.id);
+  if (!productId) return;
+  if (envelope.type === 'product.restored') {
+    await reclaimRestoredProduct(environmentId, productId);
+    return;
+  }
+  const data = (envelope.data ?? {}) as { slug?: unknown; primary_category?: unknown };
+  if (typeof data.slug !== 'string' || !wasPublic('product', envelope.data)) return;
+  const category =
+    typeof data.primary_category === 'string'
+      ? (decodePublicId('cat', data.primary_category) ?? null)
+      : null;
+  await redirectDeletedProduct(environmentId, productId, data.slug, category);
+}
+
+const LIFECYCLE = ['product.deleted', 'product.restored'];
+
 export const redirectSlugChangeConsumer: ConsumerDefinition = {
   key: 'url_redirect_auto',
-  types: Object.keys(KINDS),
+  types: [...Object.keys(KINDS), ...LIFECYCLE],
   async handle(envelope, { scope }) {
+    if (scope.kind !== 'environment') return;
+    if (LIFECYCLE.includes(envelope.type)) {
+      await runInScope(scope, () => handleProductLifecycle(envelope, scope.environmentId));
+      return;
+    }
     const entry = KINDS[envelope.type];
     const slugs = slugChange(envelope);
-    if (!entry || !slugs || scope.kind !== 'environment') return;
+    if (!entry || !slugs) return;
     if (!wasPublic(entry.kind, envelope.data)) return;
     const entityId = decodePublicId(entry.prefix, envelope.subject.id);
     if (!entityId) return;
