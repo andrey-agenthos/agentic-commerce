@@ -5,16 +5,24 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition, type SubmitEvent } from 'react';
 import type { ApiError } from '../../../../lib/api';
 import { m } from '../../../../lib/messages';
-import { isEditable, tendersOf } from '../../../../lib/summary';
+import {
+  isEditable,
+  loyaltyView,
+  pointsToUse,
+  tendersOf,
+  type LoyaltyQuote,
+} from '../../../../lib/summary';
 import { errorText, money, translator, type UiMessages } from '../../../../lib/translate';
 import { Input } from '../../../../shared/ui/input';
 import {
   acceptPrices,
   addGiftCard,
+  applyPoints,
   declineGift,
   promoCode,
   removeGiftCard,
   removeLine,
+  removePoints,
   stepQuantity,
   setStoreCredit,
   type StepResult,
@@ -26,17 +34,23 @@ type Props = {
   notice: string | null;
   locale: string | null;
   ui: UiMessages;
+  /** F20 `checkout.loyalty_quote` for a signed-in shopper; null for a guest or when it failed. */
+  loyalty: LoyaltyQuote | null;
 };
 
 /** Where an error is shown: under the control that caused it (F30.6). */
-type Area = 'lines' | 'code' | 'gift_card' | 'store_credit';
+type Area = 'lines' | 'code' | 'gift_card' | 'store_credit' | 'loyalty';
 
-/** F30 §8.4 order summary (F30.6): lines, discount codes, gift cards, store credit and totals. */
-export function OrderSummary({ environment, checkout: c, notice, locale, ui }: Props) {
+/**
+ * F30 §8.4 order summary (F30.6): lines, discount codes, gift cards, store credit, loyalty points
+ * and totals.
+ */
+export function OrderSummary({ environment, checkout: c, notice, locale, ui, loyalty }: Props) {
   const t = translator(ui);
   const router = useRouter();
   const [pending, start] = useTransition();
   const [failed, setFailed] = useState<{ area: Area; errors: ApiError[] } | null>(null);
+  const [pointsInvalid, setPointsInvalid] = useState(false);
   const fmt = (amount: string) => money(amount, c.currency, locale);
 
   const act = (area: Area, action: () => Promise<StepResult>, done?: () => void) => {
@@ -87,6 +101,15 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui }: P
       },
     );
   };
+
+  const onPoints = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (loyalty === null) return;
+    const points = pointsToUse(textOf(new FormData(event.currentTarget), 'points'), loyalty);
+    setPointsInvalid(points === null);
+    if (points !== null) act('loyalty', () => applyPoints(environment, c.id, points));
+  };
+  const points = loyaltyView(loyalty);
 
   const priceChanged = c.problems.some((p) => p.code === 'PRICE_CHANGED');
   const minimum = c.problems.find((p) => p.code === 'MINIMUM_ORDER_AMOUNT_NOT_REACHED');
@@ -296,6 +319,67 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui }: P
         </>
       )}
 
+      {loyalty === null || points === 'hidden' ? null : (
+        <section className="hc-loyalty" aria-labelledby="hc-loyalty">
+          <h3 id="hc-loyalty">{t.t(m.loyalty)}</h3>
+          {/* While points are held the row below says what is used; the balance would mislead. */}
+          {points === 'applied' ? null : (
+            <p className="hc-muted">
+              {t.t(m.loyalty_balance, { points: loyalty.spendable_points })}
+            </p>
+          )}
+          {points === 'applied' ? (
+            <div className="hc-line">
+              <span>{t.t(m.loyalty_applied, { points: loyalty.applied_points })}</span>
+              <span className="hc-line-end">
+                {fmt(String(-Number(loyalty.discount_amount)))}
+                <button
+                  type="button"
+                  className="hc-link"
+                  disabled={pending}
+                  onClick={() => {
+                    act('loyalty', () => removePoints(environment, c.id));
+                  }}
+                >
+                  {t.t(m.remove)}
+                </button>
+              </span>
+            </div>
+          ) : points === 'form' ? (
+            <form className="hc-inline-form" onSubmit={onPoints}>
+              <label className="hc-field">
+                {t.t(m.loyalty_points)}
+                <Input
+                  name="points"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  defaultValue={String(loyalty.max_points)}
+                  aria-describedby="hc-loyalty-range"
+                />
+                <span className="hc-muted" id="hc-loyalty-range">
+                  {t.t(m.loyalty_range, {
+                    min: loyalty.min_points,
+                    max: loyalty.max_points,
+                    step: loyalty.step,
+                  })}
+                </span>
+              </label>
+              <button className="hc-button" type="submit" disabled={pending}>
+                {t.t(m.loyalty_use)}
+              </button>
+            </form>
+          ) : (
+            <p className="hc-muted">{reasonText(t, loyalty.reason)}</p>
+          )}
+          {pointsInvalid ? (
+            <p className="hc-field-error" role="alert">
+              {t.t(m.loyalty_invalid)}
+            </p>
+          ) : null}
+          {errorsOf('loyalty')}
+        </section>
+      )}
+
       <div className="hc-line">
         <span>{t.t(m.subtotal)}</span>
         <span>{fmt(c.totals.subtotal.gross)}</span>
@@ -338,6 +422,13 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui }: P
       ) : null}
     </aside>
   );
+}
+
+/** Why a member cannot use points on this checkout (only the reasons `loyaltyView` shows). */
+function reasonText(t: ReturnType<typeof translator>, reason: string | null): string {
+  if (reason === 'below_minimum_order') return t.t(m.loyalty_below_minimum_order);
+  if (reason === 'points_debt') return t.t(m.loyalty_points_debt);
+  return t.t(m.loyalty_not_enough_points);
 }
 
 function textOf(form: FormData, name: string): string {
