@@ -165,6 +165,7 @@ describe('theme (§8.8)', () => {
       colors: { background: '#0d0e10', accent: '#d42a2c', accent_text: '#ffffff' },
       font: 'inter',
       corner_style: 'pill',
+      header_alignment: 'left',
       logo_asset_id: 'ast_1',
       logo_height_px: 40,
     }) as Record<string, string>;

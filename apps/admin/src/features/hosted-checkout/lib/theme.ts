@@ -10,9 +10,11 @@ export const CONTRAST_RULES: readonly (readonly [ColorKey, ColorKey, number])[] 
   ['text', 'background', 4.5],
   ['text', 'surface', 4.5],
   ['muted_text', 'background', 4.5],
+  ['muted_text', 'surface', 4.5],
   ['accent_text', 'accent', 4.5],
-  ['accent', 'background', 3],
   ['error', 'background', 4.5],
+  ['error', 'surface', 4.5],
+  ['header_text', 'header', 4.5],
 ];
 
 export { contrastRatio, isHex };
@@ -30,6 +32,8 @@ export function effectiveColors(
     'muted_text',
     'accent',
     'accent_text',
+    'header',
+    'header_text',
     'error',
   ] as const) {
     const value = own[key];

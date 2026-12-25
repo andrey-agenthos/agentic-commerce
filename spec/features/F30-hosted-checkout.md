@@ -413,7 +413,7 @@ If consent is unknown (plain link or permalink), the page shows **no consent ban
 ```
 open_section(c):
   if c.status = 'completed':                                   return confirmation
-  if !c.email and !c.customer_id:                              return contact
+  if !c.email and (!c.customer_id or EMAIL_REQUIRED ∈ problems): return contact
   if c.is_shipping_required and (!c.shipping_address or !valid(c.delivery)): return delivery
   if billing_required(c) and !c.billing_address:               return payment      # billing block sits in payment
   return payment
@@ -448,7 +448,7 @@ The sections are numbered steps in one column: contact, delivery (left out when 
 - **Payment** has the payment methods, the purchase order number, the gift message and the terms when the channel asks for them, and the list of what still blocks the order.
 - **Errors** of a step are shown in the step, those of the summary under the control that caused them.
 - **Pay button:** one on the page, in the order summary, disabled until the payment step is open and nothing blocks. The amount stands above or beside it.
-- **Order summary, wide screens:** a panel in the header colors beside the steps: lines with picture, quantity and price, _I have a discount code or gift card_ (opens those fields; they are open when a code or card is on the order), loyalty, store credit, sums and the pay button.
+- **Order summary, wide screens:** a panel in the header colors beside the steps: lines with picture, quantity and price, _I have a discount code or gift card_ (opens those fields; codes and cards already on the order are always listed), loyalty, store credit, sums and the pay button.
 - **Order summary, narrow screens:** `summary_on_mobile = collapsed`: a bar fixed to the bottom with the number of items, the total and the pay button; pressing it opens the summary above it. It starts open when a line has a problem or prices changed. `expanded`: the whole panel stands under the steps and there is no bar.
 - **Movement:** a finished step folds while the next one opens, the number turns into a check, a chosen option and new delivery methods ease in, the bar slides up, and a changed total is marked for a moment. Each lasts at most 0.4 s, nothing waits for it, and it is CSS only. With `prefers-reduced-motion` nothing moves.
 - **Focus** goes to the heading of the step that opened.
@@ -560,7 +560,7 @@ theme(s, store):
     accent      = s.colors.accent      ?? store.brand_colors.primary    ?? '#111827'
     accent_text = s.colors.accent_text ?? store.brand_colors.button_text ?? best_of('#FFFFFF', '#000000' vs accent)
     header      = s.colors.header      ?? surface            # header, order summary, bottom bar
-    header_text = s.colors.header_text ?? text
+    header_text = s.colors.header_text ?? (s.colors.header ? best_of('#FFFFFF', '#000000' vs header) : text)
     error       = s.colors.error       ?? '#B91C1C'
 
 contrast rules (WCAG 2.2), checked on save for explicit colors and at render for inherited ones:

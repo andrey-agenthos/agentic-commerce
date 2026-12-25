@@ -12,6 +12,7 @@ export const HOSTED_CHECKOUT_FONTS = [
   'work_sans',
   'lora',
   'source_serif',
+  'barlow',
 ] as const;
 export const HOSTED_CHECKOUT_COLOR_KEYS = [
   'background',
@@ -20,6 +21,8 @@ export const HOSTED_CHECKOUT_COLOR_KEYS = [
   'muted_text',
   'accent',
   'accent_text',
+  'header',
+  'header_text',
   'error',
 ] as const;
 export const HOSTED_CHECKOUT_CONFIRMATION_MODES = ['hosted_page', 'redirect'] as const;

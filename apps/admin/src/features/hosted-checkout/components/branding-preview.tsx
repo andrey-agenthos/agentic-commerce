@@ -11,6 +11,7 @@ const FONTS: Record<string, string> = {
   work_sans: '"Work Sans", ui-sans-serif, system-ui, sans-serif',
   lora: 'Lora, ui-serif, Georgia, serif',
   source_serif: '"Source Serif 4", ui-serif, Georgia, serif',
+  barlow: 'Barlow, ui-sans-serif, system-ui, sans-serif',
 };
 const RADIUS: Record<string, string> = { sharp: '0px', rounded: '8px', pill: '999px' };
 
@@ -39,9 +40,10 @@ export function BrandingPreview(props: Props) {
     border: `1px solid ${colors.muted_text}`,
     borderRadius: radius,
     padding: '8px 10px',
-    background: colors.background,
+    background: colors.surface,
     color: colors.text,
   };
+  const card: CSSProperties = { background: colors.surface, borderRadius: radius };
   return (
     <section className="flex flex-col gap-2" aria-label={t(m.preview.title)}>
       <div className="flex items-center justify-between gap-2">
@@ -73,7 +75,8 @@ export function BrandingPreview(props: Props) {
           className="flex px-4 py-3"
           style={{
             justifyContent: props.alignment === 'center' ? 'center' : 'flex-start',
-            borderBottom: `1px solid ${colors.surface}`,
+            background: colors.header,
+            color: colors.header_text,
           }}
         >
           {props.logoUrl ? (
@@ -88,22 +91,35 @@ export function BrandingPreview(props: Props) {
           }
         >
           <div className="flex flex-col gap-3 text-sm">
-            <span className="font-semibold">{t(m.preview.contact)}</span>
-            <span style={{ color: colors.muted_text }}>{t(m.preview.email)}</span>
-            <div style={{ ...field, borderColor: colors.error }}>{t(m.preview.sampleEmail)}</div>
-            <span style={{ color: colors.error }} className="text-xs">
-              {t(m.preview.error)}
-            </span>
-            <span className="font-semibold">{t(m.preview.delivery)}</span>
-            <div
-              style={{
-                ...field,
-                borderColor: colors.accent,
-                outline: `2px solid ${colors.accent}`,
-              }}
-            >
-              {t(m.preview.delivery)}
+            <div className="flex flex-col gap-2 p-3" style={card}>
+              <span className="font-semibold">{t(m.preview.contact)}</span>
+              <span style={{ color: colors.muted_text }}>{t(m.preview.email)}</span>
+              <div style={{ ...field, borderColor: colors.error }}>{t(m.preview.sampleEmail)}</div>
+              <span style={{ color: colors.error }} className="text-xs">
+                {t(m.preview.error)}
+              </span>
             </div>
+            <div className="flex flex-col gap-2 p-3" style={card}>
+              <span className="font-semibold">{t(m.preview.delivery)}</span>
+              <div
+                style={{ ...field, borderColor: colors.text, outline: `1px solid ${colors.text}` }}
+              >
+                {t(m.preview.delivery)}
+              </div>
+            </div>
+          </div>
+          <aside
+            className="flex flex-col gap-2 self-start p-3 text-sm"
+            style={{ background: colors.header, color: colors.header_text, borderRadius: radius }}
+          >
+            {props.notice.trim() === '' ? null : (
+              <p className="text-xs" data-testid="preview-notice">
+                {props.notice}
+              </p>
+            )}
+            <span className="font-semibold">{t(m.preview.summary)}</span>
+            <span>{t(m.preview.sampleItem)}</span>
+            <span className="font-semibold">{t(m.preview.total)}</span>
             <button
               type="button"
               tabIndex={-1}
@@ -117,19 +133,6 @@ export function BrandingPreview(props: Props) {
             >
               {t(m.preview.pay)}
             </button>
-          </div>
-          <aside
-            className="flex flex-col gap-2 p-3 text-sm"
-            style={{ background: colors.surface, borderRadius: radius }}
-          >
-            {props.notice.trim() === '' ? null : (
-              <p className="text-xs" data-testid="preview-notice">
-                {props.notice}
-              </p>
-            )}
-            <span className="font-semibold">{t(m.preview.summary)}</span>
-            <span style={{ color: colors.muted_text }}>{t(m.preview.sampleItem)}</span>
-            <span className="font-semibold">{t(m.preview.total)}</span>
           </aside>
         </div>
       </div>

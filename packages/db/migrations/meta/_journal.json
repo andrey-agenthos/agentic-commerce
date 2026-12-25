@@ -918,6 +918,13 @@
       "when": 1798234488456,
       "tag": "0130_order_checkout_details",
       "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1798237203893,
+      "tag": "0131_hosted_checkout_barlow",
+      "breakpoints": true
     }
   ]
 }

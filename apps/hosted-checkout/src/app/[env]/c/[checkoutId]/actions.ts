@@ -3,6 +3,7 @@
 import { cookies } from 'next/headers';
 import { storefront, type ApiError } from '../../../../lib/api';
 import { callerFor } from '../../../../lib/page';
+import { chooseOnlyMethod } from '../../../../lib/delivery';
 import { internationalPhone, isLocalPhone } from '../../../../lib/phone';
 import {
   CallFailed,
@@ -81,6 +82,7 @@ export async function saveAddress(
       address: { ...address, phone },
       billing_same_as_shipping: true,
     });
+    await chooseOnlyMethod(call, base(id), phone);
     return { ok: true };
   });
 }

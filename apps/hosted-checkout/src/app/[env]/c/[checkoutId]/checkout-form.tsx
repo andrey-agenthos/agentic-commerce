@@ -3,17 +3,19 @@
 import type { Checkout } from '@commerce/contracts';
 import type { Translator } from '@commerce/messages/runtime';
 import { useRouter } from 'next/navigation';
-import { useState, useTransition, type SubmitEvent } from 'react';
+import { useEffect, useRef, useState, useTransition, type SubmitEvent } from 'react';
 import type { ApiError } from '../../../../lib/api';
 import {
   addressFieldErrors,
   type AddressField,
   type FieldProblem,
 } from '../../../../lib/field-errors';
+import { openSection, type StepId } from '../../../../lib/steps';
+import { CardIcon, CashIcon, CheckIcon, TruckIcon } from '../../../../shared/ui/icons';
 import { Input } from '../../../../shared/ui/input';
 import { Select } from '../../../../shared/ui/select';
 import { Textarea } from '../../../../shared/ui/textarea';
-import { m } from '../../../../lib/messages';
+import { m, problemMessages } from '../../../../lib/messages';
 import type { DeclineReason } from '../../../../lib/payment';
 import {
   countryNames,
@@ -34,10 +36,11 @@ import {
   type StepResult,
 } from './actions';
 import { OrderSummary } from './order-summary';
+import { Step, type StepState } from './step';
 import type { GiftOptions, LoyaltyQuote } from '../../../../lib/summary';
 
-// The sections of §8.4 (contact, delivery, payment) and the order summary. Each step calls one
-// server action; the page re-renders from the checkout after it.
+// The steps of §8.4.1 (contact, delivery, payment) and the order summary. Each step calls one
+// server action; the page re-renders from the checkout after it, which opens the next step.
 
 /** The fields of F15 `checkout.delivery_options` the page shows (a null price is not quoted yet). */
 export type DeliveryOption = {
@@ -52,6 +55,7 @@ export type PaymentOption = {
   display_name: string;
   description: string | null;
   is_default: boolean;
+  method_type: string;
 };
 
 type Props = {
@@ -77,6 +81,9 @@ type Props = {
   loyalty: LoyaltyQuote | null;
   /** F15 gifts to choose among and the gift message offer (`checkout.gift_options`). */
   giftOptions: GiftOptions | null;
+  /** Pictures of the lines by asset id. */
+  images: Readonly<Record<string, string>>;
+  summaryOnMobile: 'collapsed' | 'expanded';
 };
 
 const PROBLEM_MESSAGES: Record<FieldProblem, (typeof m)[keyof typeof m]> = {
@@ -87,6 +94,25 @@ const PROBLEM_MESSAGES: Record<FieldProblem, (typeof m)[keyof typeof m]> = {
   invalid: m.field_invalid,
 };
 
+/** Moves the focus to the heading of a step that opens, and the page to it (§8.4.1). */
+function useStepFocus(open: StepId) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shown = useRef(open);
+  useEffect(() => {
+    if (shown.current === open) return;
+    shown.current = open;
+    heading.current?.focus({ preventScroll: true });
+    // The step above folds first; its height is what moves this one.
+    const timer = setTimeout(() => {
+      heading.current?.scrollIntoView({ block: 'nearest' });
+    }, FOLD_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [open]);
+  return heading;
+}
+
 /** Country names in the page's locale, the channel's English name when the runtime has none. */
 function countryOptions(countries: Props['countries'], locale: string | null) {
   const names = countryNames(locale);
@@ -96,6 +122,8 @@ function countryOptions(countries: Props['countries'], locale: string | null) {
   }));
 }
 
+/** The time a step takes to open (`--hc-fold` in styles.css). */
+const FOLD_MS = 320;
 const PAY_OBLIGATION_COUNTRIES = new Set(['DE', 'AT']);
 
 export function CheckoutForm(props: Props) {
@@ -103,7 +131,15 @@ export function CheckoutForm(props: Props) {
   const t = translator(props.ui);
   const router = useRouter();
   const [pending, start] = useTransition();
+  /** The button that works now, so only it shows the wait. */
+  const [acting, setActing] = useState<'step' | 'pay' | null>(null);
   const [errors, setErrors] = useState<ApiError[]>([]);
+  /** The step the shopper holds open; without one the checkout decides (§8.4). */
+  const [held, setHeld] = useState<StepId | null>(null);
+  const reached = openSection(c);
+  const open = held ?? reached;
+  const heading = useStepFocus(open);
+  const busy = (button: 'step' | 'pay') => (pending && acting === button ? true : undefined);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [paymentId, setPaymentId] = useState<string | null>(
     props.paymentOptions.find((p) => p.is_default)?.id ?? props.paymentOptions[0]?.id ?? null,
@@ -128,7 +164,15 @@ export function CheckoutForm(props: Props) {
   const countryList = countryOptions(props.countries, locale);
   const selectedCountry = address?.country ?? props.defaultCountry ?? countryList[0]?.value ?? '';
 
-  const step = (action: () => Promise<StepResult>) => {
+  /** Runs a step; a finished one lets go of the held step together with the new checkout. */
+  const step = (
+    action: () => Promise<StepResult>,
+    {
+      button = null,
+      finishes = false,
+    }: { button?: 'step' | 'pay' | null; finishes?: boolean } = {},
+  ) => {
+    setActing(button);
     start(async () => {
       const result = await action();
       if (!result.ok) {
@@ -137,16 +181,24 @@ export function CheckoutForm(props: Props) {
       }
       setErrors([]);
       if (result.payment !== undefined) goToPsp(result.payment);
-      else if (result.next === undefined) router.refresh();
-      else if (result.next.startsWith('/')) router.push(result.next);
+      else if (result.next === undefined) {
+        start(() => {
+          if (finishes) setHeld(null);
+          router.refresh();
+        });
+      } else if (result.next.startsWith('/')) router.push(result.next);
       else window.location.assign(result.next);
     });
+  };
+  const hold = (id: StepId) => {
+    setErrors([]);
+    setHeld(id);
   };
 
   const onEmail = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const email = textOf(new FormData(event.currentTarget), 'email');
-    step(() => saveEmail(environment, c.id, email));
+    step(() => saveEmail(environment, c.id, email), { button: 'step', finishes: true });
   };
   const onPurchaseOrder = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -162,17 +214,32 @@ export function CheckoutForm(props: Props) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const value = (name: string) => textOf(form, name);
-    step(() =>
-      saveAddress(environment, c.id, {
-        first_name: value('first_name'),
-        last_name: value('last_name'),
-        street_address_1: value('street_address_1'),
-        city: value('city'),
-        postal_code: value('postal_code'),
-        country: value('country').trim().toUpperCase(),
-        phone: value('phone'),
-      }),
-    );
+    const entered = {
+      first_name: value('first_name'),
+      last_name: value('last_name'),
+      street_address_1: value('street_address_1'),
+      city: value('city'),
+      postal_code: value('postal_code'),
+      country: value('country').trim().toUpperCase(),
+      phone: value('phone'),
+    };
+    const unchanged =
+      address !== null &&
+      Object.entries(entered).every(
+        ([name, text]) => (address[name as keyof typeof entered] ?? '') === text,
+      );
+    if (unchanged && reached !== 'delivery') {
+      setErrors([]);
+      setHeld(null);
+    } else if (
+      unchanged &&
+      props.deliveryOptions.length > 0 &&
+      !props.deliveryOptions.some((option) => option.is_selected)
+    ) {
+      setErrors([{ code: 'DELIVERY_METHOD_REQUIRED', message: '' }]);
+    } else {
+      step(() => saveAddress(environment, c.id, entered), { button: 'step', finishes: true });
+    }
   };
 
   if (c.lines.length === 0) {
@@ -192,7 +259,6 @@ export function CheckoutForm(props: Props) {
   const blockingProblems = c.problems.filter(
     (p) => p.severity === 'blocking' && !(termsAccepted && p.code === 'TERMS_NOT_ACCEPTED'),
   );
-  const blocking = blockingProblems.map((p) => p.code);
   // BR-F30-33: also without an address (nothing to ship), and for an address in such a country.
   const payLabel = [props.defaultCountry, address?.country].some((country) =>
     PAY_OBLIGATION_COUNTRIES.has(country ?? ''),
@@ -200,16 +266,50 @@ export function CheckoutForm(props: Props) {
     ? m.pay_obligation
     : m.pay_default;
 
+  const steps: StepId[] = c.requires_shipping
+    ? ['contact', 'delivery', 'payment']
+    : ['contact', 'payment'];
+  const stateOf = (id: StepId): StepState => {
+    if (id === open) return 'open';
+    return steps.indexOf(id) < steps.indexOf(reached) ? 'done' : 'next';
+  };
+  const stepProps = (id: StepId, title: string) => ({
+    id,
+    title,
+    number: steps.indexOf(id) + 1,
+    state: stateOf(id),
+    headingRef: id === open ? heading : null,
+    edit: {
+      text: t.t(m.edit),
+      label: t.t(m.edit_step, { step: title }),
+      disabled: pending,
+      onClick: () => {
+        hold(id);
+      },
+    },
+  });
+  const errorsOf = (id: StepId) =>
+    id === open && errors.length > 0 ? (
+      <p className="hc-error" role="alert">
+        {errors.map((e) => errorMessage(t, e)).join(' ')}
+      </p>
+    ) : null;
+  const priceOf = (price: DeliveryOption['price']) => {
+    if (price === null) return null;
+    return Number(price.amount) === 0 ? t.t(m.free) : fmt(price.amount);
+  };
+  const method = props.deliveryOptions.find((option) => option.is_selected);
+
   return (
-    <main className="hc-main">
-      <div>
+    <main className="hc-main" data-summary={props.summaryOnMobile}>
+      <div className="hc-steps">
         {props.skipped > 0 && (
           <p className="hc-notice" role="status">
             {t.t(m.skipped, { count: props.skipped })}
           </p>
         )}
         {props.paymentNotice !== null && errors.length === 0 && (
-          <p className="hc-error" role="alert">
+          <p className="hc-notice hc-error" role="alert">
             {t.t(
               props.paymentNotice === 'pending'
                 ? m.payment_pending
@@ -217,14 +317,8 @@ export function CheckoutForm(props: Props) {
             )}
           </p>
         )}
-        {errors.length > 0 && (
-          <p className="hc-error" role="alert">
-            {errors.map((e) => errorMessage(t, e)).join(' ')}
-          </p>
-        )}
-        <section className="hc-section" aria-labelledby="hc-contact">
-          <h2 id="hc-contact">{t.t(m.contact)}</h2>
-          <form onSubmit={onEmail}>
+        <Step {...stepProps('contact', t.t(m.contact))} summary={c.email}>
+          <form className="hc-form" onSubmit={onEmail}>
             <label className="hc-field">
               {t.t(m.email)}
               <Input
@@ -235,16 +329,37 @@ export function CheckoutForm(props: Props) {
                 autoComplete="email"
               />
             </label>
-            <button className="hc-button" type="submit" disabled={pending}>
+            {errorsOf('contact')}
+            <button className="hc-button" type="submit" disabled={pending} aria-busy={busy('step')}>
               {t.t(m.save_continue)}
             </button>
           </form>
-        </section>
+        </Step>
 
         {c.requires_shipping ? (
-          <section className="hc-section" aria-labelledby="hc-delivery">
-            <h2 id="hc-delivery">{t.t(m.delivery)}</h2>
-            <form onSubmit={onAddress}>
+          <Step
+            {...stepProps('delivery', t.t(m.delivery))}
+            summary={
+              address === null ? null : (
+                <>
+                  {[`${address.first_name ?? ''} ${address.last_name ?? ''}`, address.phone]
+                    .filter(Boolean)
+                    .join(', ')}
+                  <br />
+                  {address.street_address_1}
+                  <br />
+                  {[address.postal_code, address.city].filter(Boolean).join(' ')}
+                  {method === undefined ? null : (
+                    <>
+                      <br />
+                      {[method.name, priceOf(method.price)].filter(Boolean).join(', ')}
+                    </>
+                  )}
+                </>
+              )
+            }
+          >
+            <form className="hc-form" onSubmit={onAddress}>
               <div className="hc-row">
                 <label className="hc-field">
                   {t.t(m.first_name)}
@@ -303,7 +418,7 @@ export function CheckoutForm(props: Props) {
                   {problem('city').message}
                 </label>
               </div>
-              <div className="hc-row">
+              <div className="hc-row hc-row-wide">
                 <label className="hc-field">
                   {t.t(m.country)}
                   <Select
@@ -328,151 +443,158 @@ export function CheckoutForm(props: Props) {
                   {problem('phone').message}
                 </label>
               </div>
-              <button className="hc-button" type="submit" disabled={pending}>
-                {t.t(m.save_continue)}
+              {address ? (
+                <div className="hc-appear">
+                  <h3>{t.t(m.delivery_methods)}</h3>
+                  {props.deliveryOptions.length === 0 && (
+                    <p className="hc-muted">{t.t(m.no_delivery_methods)}</p>
+                  )}
+                  <div
+                    className="hc-options"
+                    role="radiogroup"
+                    aria-label={t.t(m.delivery_methods)}
+                  >
+                    {props.deliveryOptions.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={option.is_selected}
+                        className="hc-option"
+                        disabled={pending}
+                        onClick={() => {
+                          hold('delivery');
+                          step(() =>
+                            chooseDelivery(
+                              environment,
+                              c.id,
+                              option.id,
+                              option.requires_phone ? (address.phone ?? null) : null,
+                            ),
+                          );
+                        }}
+                      >
+                        <TruckIcon />
+                        <span className="hc-option-text">{option.name}</span>
+                        <span className="hc-option-price">{priceOf(option.price)}</span>
+                        <CheckIcon />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              {errorsOf('delivery')}
+              <button
+                className="hc-button"
+                type="submit"
+                disabled={pending}
+                aria-busy={busy('step')}
+              >
+                {t.t(m.continue_to_payment)}
               </button>
             </form>
+          </Step>
+        ) : null}
 
-            {address ? (
-              <div role="radiogroup" aria-label={t.t(m.delivery_methods)} style={{ marginTop: 16 }}>
-                <h3>{t.t(m.delivery_methods)}</h3>
-                {props.deliveryOptions.length === 0 && (
-                  <p className="hc-muted">{t.t(m.no_delivery_methods)}</p>
+        <Step {...stepProps('payment', t.t(m.payment))}>
+          <div className="hc-form">
+            {props.paymentOptions.length === 0 && (
+              <p className="hc-muted">{t.t(m.no_payment_methods)}</p>
+            )}
+            <div className="hc-options" role="radiogroup" aria-label={t.t(m.payment)}>
+              {props.paymentOptions.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={paymentId === option.id}
+                  className="hc-option"
+                  onClick={() => {
+                    setPaymentId(option.id);
+                  }}
+                >
+                  {option.method_type === 'card' ? <CardIcon /> : <CashIcon />}
+                  <span className="hc-option-text">
+                    {option.display_name}
+                    {option.description ? (
+                      <span className="hc-muted">{option.description}</span>
+                    ) : null}
+                  </span>
+                  <CheckIcon />
+                </button>
+              ))}
+            </div>
+            {askPurchaseOrder ? (
+              <form className="hc-inline-form" onSubmit={onPurchaseOrder}>
+                <label className="hc-field">
+                  {t.t(m.po_number)}
+                  <Input
+                    name="purchase_order_number"
+                    maxLength={64}
+                    defaultValue={c.purchase_order_number ?? ''}
+                  />
+                </label>
+                <button className="hc-button hc-outline" type="submit" disabled={pending}>
+                  {t.t(m.apply)}
+                </button>
+              </form>
+            ) : null}
+            {props.giftOptions?.message.enabled === true ? (
+              <form className="hc-form" onSubmit={onGiftMessage} aria-labelledby="hc-gift-message">
+                <h3 id="hc-gift-message">{t.t(m.gift_message)}</h3>
+                <label className="hc-field">
+                  {t.t(m.gift_message_text)}
+                  <Textarea
+                    name="gift_message"
+                    rows={3}
+                    maxLength={props.giftOptions.message.max_length}
+                    defaultValue={c.gift_message ?? ''}
+                  />
+                </label>
+                <button className="hc-button hc-outline" type="submit" disabled={pending}>
+                  {t.t(m.gift_message_save)}
+                </button>
+                {c.gift_message === null ? null : (
+                  <p className="hc-muted" role="status">
+                    {t.t(m.gift_message_saved)}
+                  </p>
                 )}
-                {props.deliveryOptions.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={option.is_selected}
-                    className="hc-option"
-                    disabled={pending}
-                    onClick={() => {
-                      step(() =>
-                        chooseDelivery(
-                          environment,
-                          c.id,
-                          option.id,
-                          option.requires_phone ? (address.phone ?? null) : null,
-                        ),
-                      );
-                    }}
-                  >
-                    <span>{option.name}</span>
-                    <span>{option.price === null ? null : fmt(option.price.amount)}</span>
-                  </button>
-                ))}
+              </form>
+            ) : null}
+            {termsProblem !== undefined ? (
+              <div className="hc-terms">
+                {/* The page's checkbox pattern (no native control, FE-48a), as its radio options. */}
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={termsAccepted}
+                  className="hc-checkbox"
+                  disabled={pending}
+                  onClick={() => {
+                    setTermsAccepted((accepted) => !accepted);
+                  }}
+                >
+                  <CheckIcon />
+                  <span>{t.t(m.terms_accept)}</span>
+                </button>
+                {termsUrl === null ? null : (
+                  <a href={termsUrl} target="_blank" rel="noopener noreferrer">
+                    {t.t(m.terms_read)}
+                  </a>
+                )}
               </div>
             ) : null}
-          </section>
-        ) : null}
-
-        {props.giftOptions?.message.enabled === true ? (
-          <section className="hc-section" aria-labelledby="hc-gift-message">
-            <h2 id="hc-gift-message">{t.t(m.gift_message)}</h2>
-            <form onSubmit={onGiftMessage}>
-              <label className="hc-field">
-                {t.t(m.gift_message_text)}
-                <Textarea
-                  name="gift_message"
-                  rows={3}
-                  maxLength={props.giftOptions.message.max_length}
-                  defaultValue={c.gift_message ?? ''}
-                />
-              </label>
-              <button className="hc-button" type="submit" disabled={pending}>
-                {t.t(m.gift_message_save)}
-              </button>
-              {c.gift_message === null ? null : (
-                <p className="hc-muted" role="status">
-                  {t.t(m.gift_message_saved)}
-                </p>
-              )}
-            </form>
-          </section>
-        ) : null}
-
-        <section className="hc-section" aria-labelledby="hc-payment">
-          <h2 id="hc-payment">{t.t(m.payment)}</h2>
-          {askPurchaseOrder ? (
-            <form onSubmit={onPurchaseOrder}>
-              <label className="hc-field">
-                {t.t(m.po_number)}
-                <Input
-                  name="purchase_order_number"
-                  maxLength={64}
-                  defaultValue={c.purchase_order_number ?? ''}
-                />
-              </label>
-              <button className="hc-button" type="submit" disabled={pending}>
-                {t.t(m.save_continue)}
-              </button>
-            </form>
-          ) : null}
-          {props.paymentOptions.length === 0 && (
-            <p className="hc-muted">{t.t(m.no_payment_methods)}</p>
-          )}
-          <div role="radiogroup" aria-label={t.t(m.payment)}>
-            {props.paymentOptions.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                role="radio"
-                aria-checked={paymentId === option.id}
-                className="hc-option"
-                onClick={() => {
-                  setPaymentId(option.id);
-                }}
-              >
-                <span>{option.display_name}</span>
-                {option.description ? <span className="hc-muted">{option.description}</span> : null}
-              </button>
-            ))}
+            {errorsOf('payment')}
+            {/* §8.4: what still blocks the pay button, in F15's own (localized) problem messages. */}
+            {blockingProblems.length > 0 ? (
+              <ul className="hc-problems" aria-label={t.t(m.still_needed)}>
+                {blockingProblems.map((p) => (
+                  <li key={`${p.code}:${p.line_id ?? ''}`}>{problemText(t, p)}</li>
+                ))}
+              </ul>
+            ) : null}
           </div>
-          {termsProblem !== undefined ? (
-            <div className="hc-terms">
-              {/* The page's checkbox pattern (no native control, FE-48a), as its radio options. */}
-              <button
-                type="button"
-                role="checkbox"
-                aria-checked={termsAccepted}
-                className="hc-option"
-                disabled={pending}
-                onClick={() => {
-                  setTermsAccepted((accepted) => !accepted);
-                }}
-              >
-                <span>{t.t(m.terms_accept)}</span>
-              </button>
-              {termsUrl === null ? null : (
-                <a href={termsUrl} target="_blank" rel="noopener noreferrer">
-                  {t.t(m.terms_read)}
-                </a>
-              )}
-            </div>
-          ) : null}
-          <button
-            className="hc-button hc-pay"
-            type="button"
-            disabled={pending || paymentId === null || blocking.length > 0}
-            onClick={() => {
-              if (paymentId !== null) {
-                const acceptTerms = termsProblem !== undefined && termsAccepted;
-                step(() => pay(environment, c.id, paymentId, c.version, acceptTerms));
-              }
-            }}
-          >
-            {t.t(m.pay_amount, { action: t.t(payLabel), amount: fmt(c.totals.amount_due) })}
-          </button>
-          {/* §8.4: what still blocks the pay button, in F15's own (localized) problem messages. */}
-          {blockingProblems.length > 0 ? (
-            <ul className="hc-muted hc-problems" aria-label={t.t(m.still_needed)}>
-              {blockingProblems.map((p) => (
-                <li key={`${p.code}:${p.line_id ?? ''}`}>{problemText(t, p)}</li>
-              ))}
-            </ul>
-          ) : null}
-        </section>
+        </Step>
       </div>
 
       <OrderSummary
@@ -483,7 +605,27 @@ export function CheckoutForm(props: Props) {
         ui={props.ui}
         loyalty={props.loyalty}
         giftOptions={props.giftOptions}
-      />
+        images={props.images}
+      >
+        <button
+          className="hc-button hc-pay"
+          type="button"
+          disabled={
+            pending || open !== 'payment' || paymentId === null || blockingProblems.length > 0
+          }
+          aria-busy={busy('pay')}
+          onClick={() => {
+            if (paymentId !== null) {
+              const acceptTerms = termsProblem !== undefined && termsAccepted;
+              step(() => pay(environment, c.id, paymentId, c.version, acceptTerms), {
+                button: 'pay',
+              });
+            }
+          }}
+        >
+          {t.t(payLabel)}
+        </button>
+      </OrderSummary>
     </main>
   );
 }
@@ -544,6 +686,7 @@ function errorMessage(t: Translator, error: ApiError): string {
 function messageOf(code: string) {
   if (code === 'PAYMENT_FAILED' || code === 'PAYMENT_ACTION_INVALID') return m.payment_failed;
   if (code === 'PAYMENT_PENDING') return m.payment_pending;
+  if (code === 'DELIVERY_METHOD_REQUIRED') return problemMessages[code] ?? m.error_generic;
   if (code === 'PAYMENT_METHOD_UNSUPPORTED') return m.payment_unsupported;
   return m.error_generic;
 }

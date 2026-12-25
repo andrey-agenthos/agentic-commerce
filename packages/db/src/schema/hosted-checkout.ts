@@ -28,6 +28,7 @@ export const HOSTED_CHECKOUT_FONTS = [
   'work_sans',
   'lora',
   'source_serif',
+  'barlow',
 ] as const;
 export const HOSTED_CHECKOUT_CORNERS = ['sharp', 'rounded', 'pill'] as const;
 export const HOSTED_CHECKOUT_ALIGNMENTS = ['left', 'center'] as const;
