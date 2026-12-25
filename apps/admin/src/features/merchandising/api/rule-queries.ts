@@ -2,6 +2,7 @@ import { ApiRequestError, callOperation, type ApiClientOptions } from '@commerce
 import {
   merchandisingJobGet,
   merchandisingJobList,
+  relationList,
   relationRuleGet,
   relationRuleList,
 } from '@commerce/contracts';
@@ -99,5 +100,28 @@ export function jobQuery(client: ApiClientOptions, environmentId: string, id: st
     queryKey: [merchandisingJobGet.name, environmentId, id] as const,
     queryFn: ({ signal }) =>
       callOperation({ ...client, environmentId }, merchandisingJobGet, { id }, { signal }),
+  });
+}
+
+/** The relations a rule owns (`relation.list` by `rule_id`), best score first ("View edges"). */
+export function ruleEdgesQuery(client: ApiClientOptions, environmentId: string, ruleId: string) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return infiniteQueryOptions({
+    queryKey: [relationList.name, 'rule', environmentId, ruleId] as const,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      callOperation(
+        { ...client, environmentId },
+        relationList,
+        {
+          first: 50,
+          filter: { rule_id: { eq: ruleId } },
+          sort: [{ field: 'score', direction: 'desc' }],
+          ...(pageParam === undefined ? {} : { after: pageParam }),
+        },
+        { signal },
+      ),
+    getNextPageParam: (last) =>
+      last.page_info.has_next_page ? (last.page_info.end_cursor ?? undefined) : undefined,
   });
 }

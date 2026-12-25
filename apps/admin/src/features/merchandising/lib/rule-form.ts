@@ -247,7 +247,7 @@ const isInt = (value: number, min: number, max: number) =>
   Number.isInteger(value) && value >= min && value <= max;
 const inRange = (value: number, min: number, max: number) =>
   Number.isFinite(value) && value >= min && value <= max;
-const listOf = (value: string) =>
+export const listOf = (value: string) =>
   value
     .split(',')
     .map((entry) => entry.trim())
@@ -364,6 +364,11 @@ export function draftToBody(draft: RuleDraft): RelationRuleBody {
     channel_ids: draft.channel_ids,
     reason_code: draft.reason_code === '' ? null : draft.reason_code,
   };
+}
+
+/** A copy of a rule as a new draft (the list's Duplicate). */
+export function duplicateBody(rule: RelationRule, name: string): RelationRuleBody {
+  return draftToBody({ ...draftFromRule(rule), name: name.slice(0, 200) });
 }
 
 const PAIR_KINDS = new Set<MatchConditionKind>([

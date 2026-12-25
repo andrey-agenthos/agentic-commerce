@@ -38,11 +38,34 @@ export const ruleMessages = {
       edges: m('list.column.edges', 'Edges'),
       lastRun: m('list.column.last_run', 'Last run'),
       priority: m('list.column.priority', 'Priority'),
+      sources: m('list.column.sources', 'Sources matched'),
       actions: m('list.column.actions', 'Actions'),
     },
     never: m('list.never', 'Never'),
     actionsFor: m('list.actions_for', 'Actions for {name}'),
     warnings: m('list.warnings', 'Same leaf category allowed'),
+  },
+  bulk: {
+    selectAll: m('bulk.select_all', 'Select all rules'),
+    select: m('bulk.select', 'Select {name}'),
+    selected: m('bulk.selected', '{count, plural, one {# selected} other {# selected}}'),
+    clear: m('bulk.clear', 'Clear'),
+    rules: m('bulk.rules', '{count, plural, one {# rule} other {# rules}}'),
+    done: m('bulk.done', '{action}: {done} of {total, plural, one {# rule} other {# rules}} done.'),
+    doneWithError: m(
+      'bulk.done_with_error',
+      '{action}: {done} of {total, plural, one {# rule} other {# rules}} done. {error}',
+    ),
+  },
+  edges: {
+    title: m('edges.title', 'Edges of {name}'),
+    empty: m('edges.empty', 'This rule has no edges yet.'),
+    to: m('edges.to', 'to'),
+    status: {
+      active: m('edges.status.active', 'Active'),
+      suggested: m('edges.status.suggested', 'Suggested'),
+      rejected: m('edges.status.rejected', 'Rejected'),
+    },
   },
   action: {
     edit: m('action.edit', 'Edit'),
@@ -51,6 +74,10 @@ export const ruleMessages = {
     run: m('action.run', 'Run now'),
     delete: m('action.delete', 'Delete'),
     viewRuns: m('action.view_runs', 'View runs'),
+    viewEdges: m('action.view_edges', 'View edges'),
+    duplicate: m('action.duplicate', 'Duplicate'),
+    copyName: m('action.copy_name', 'Copy of {name}'),
+    duplicated: m('action.duplicated', 'Copied as a draft.'),
     activated: m('action.activated', 'Rule activated. Its edges are being created.'),
     paused: m(
       'action.paused',
@@ -66,26 +93,32 @@ export const ruleMessages = {
     title: m('pause.title', 'Pause {name}?'),
     body: m(
       'pause.body',
-      'The rule stops running and queued runs are cancelled. Its edges stay on the products unless you remove them.',
+      '{count, plural, one {The rule stops running and queued runs are cancelled. Its edges stay on the products unless you remove them.} other {The rules stop running and queued runs are cancelled. Their edges stay on the products unless you remove them.}}',
     ),
-    removeEdges: m('pause.remove_edges', 'Also remove the edges this rule created'),
+    removeEdges: m(
+      'pause.remove_edges',
+      '{count, plural, one {Also remove the edges this rule created} other {Also remove the edges these rules created}}',
+    ),
     removeHint: m('pause.remove_hint', 'Edges edited by hand always stay.'),
-    confirm: m('pause.confirm', 'Pause rule'),
+    confirm: m('pause.confirm', '{count, plural, one {Pause rule} other {Pause rules}}'),
   },
   remove: {
     title: m('remove.title', 'Delete {name}?'),
     body: m(
       'remove.body',
-      'The rule is deleted with the edges it created. Edges edited by hand stay. This cannot be undone.',
+      '{count, plural, one {The rule is deleted with the edges it created.} other {The rules are deleted with the edges they created.}} Edges edited by hand stay. This cannot be undone.',
     ),
-    keepEdges: m('remove.keep_edges', 'Keep its edges as manual relations'),
-    confirm: m('remove.confirm', 'Delete rule'),
+    keepEdges: m(
+      'remove.keep_edges',
+      '{count, plural, one {Keep its edges as manual relations} other {Keep their edges as manual relations}}',
+    ),
+    confirm: m('remove.confirm', '{count, plural, one {Delete rule} other {Delete rules}}'),
   },
   activate: {
     title: m('activate.title', 'Activate {name}?'),
     body: m(
       'activate.body',
-      'A full run creates the edges of this rule. With output Active they show on the storefront as soon as the run finishes.',
+      'A full run creates the edges of {count, plural, one {this rule} other {each rule}}. With output Active they show on the storefront as soon as the run finishes.',
     ),
     bodyEstimate: m(
       'activate.body_estimate',
@@ -253,7 +286,7 @@ export const ruleMessages = {
     nextValues: m('builder.next_values', 'Values from the lowest to the highest'),
     nextValuesHint: m(
       'builder.next_values_hint',
-      'Value slugs separated by commas, for example 256gb, 512gb, 1tb. Each variant points to the variant with the next value; add “Same attribute value” to keep the color.',
+      'The values from lowest to highest, for example 256 GB, 512 GB, 1 TB. Each variant points to the variant with the next value; add “Same attribute value” to keep the color.',
     ),
     priority: m('builder.priority', 'Priority'),
     priorityHint: m(
@@ -288,7 +321,17 @@ export const ruleMessages = {
     sourceAttribute: m('builder.source_attribute', 'Source attribute'),
     targetAttribute: m('builder.target_attribute', 'Target attribute'),
     attribute: m('builder.attribute', 'Attribute'),
-    attributeHint: m('builder.attribute_hint', 'Attribute slug, for example color_family'),
+    pickerEmpty: m('builder.picker_empty', 'Nothing found. Type to search.'),
+    useTyped: m('builder.use_typed', 'Use “{query}” as typed'),
+    removeValue: m('builder.remove_value', 'Remove {name}'),
+    matches: m(
+      'builder.matches',
+      '{count, plural, one {# product matches} other {# products match}}',
+    ),
+    matchesAtLeast: m(
+      'builder.matches_at_least',
+      '{count, plural, one {At least # product matches} other {At least # products match}}',
+    ),
     sourceValue: m('builder.source_value', 'Compare with'),
     sourcePrice: m('builder.source_value.price', "The source's price"),
     sourceAttr: m('builder.source_value.attribute', 'A source attribute'),
@@ -314,7 +357,7 @@ export const ruleMessages = {
     map: m('builder.map', 'Compatible values'),
     sizeTable: m('builder.size_table', 'Size table'),
     mapSource: m('builder.map.source', 'Source value'),
-    mapTargets: m('builder.map.targets', 'Target values, comma-separated'),
+    mapTargets: m('builder.map.targets', 'Target values'),
     mapSourceRow: m('builder.map.source_row', 'Source value, row {index}'),
     mapTargetsRow: m('builder.map.targets_row', 'Target values, row {index}'),
     mapAdd: m('builder.map.add', 'Add row'),
@@ -393,7 +436,7 @@ export const ruleMessages = {
     variantAttributes: m('builder.variant_attributes', 'Variant attributes to match'),
     variantAttributesHint: m(
       'builder.variant_attributes_hint',
-      'Up to 5 attribute slugs, comma-separated, for example color',
+      'Up to 5 attributes, for example color.',
     ),
     perVariant: m('builder.per_variant', 'Link each source variant separately'),
     bidirectional: m('builder.bidirectional', 'Also create the reverse link'),

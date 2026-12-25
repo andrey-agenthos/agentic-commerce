@@ -31,7 +31,9 @@ import {
 import { categoryOptionQuery, collectionSearch, productSearch } from '../api/queries';
 import { ruleQuery } from '../api/rule-queries';
 import { CategoryMap } from '../components/category-map';
+import { AttributePicker } from '../components/attribute-pickers';
 import { ConditionsEditor } from '../components/condition-editor';
+import { SelectorCount, useSelectorCounts } from '../components/selector-counts';
 import { RankingEditor } from '../components/ranking-editor';
 import {
   ActivateDialog,
@@ -141,6 +143,7 @@ function RuleEditor({
   const guard = useUnsavedGuard(formState.isDirty && !formState.isSubmitting && !readOnly);
   const relationType = useWatch({ control, name: 'relation_type' });
   const variantStrategy = useWatch({ control, name: 'target_variant_strategy' });
+  const counts = useSelectorCounts(client, control);
   const [issues, setIssues] = useState<DraftIssue[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [estimate, setEstimate] = useState<number | undefined>(undefined);
@@ -337,6 +340,7 @@ function RuleEditor({
                   channels={dashboard.channels}
                   readOnly={readOnly}
                 />
+                <SelectorCount count={counts?.sources_matched} truncated={counts?.truncated} />
                 <p className="text-muted-fg text-xs">{t(b.sourceHint)}</p>
               </div>
             )}
@@ -356,6 +360,7 @@ function RuleEditor({
                   channels={dashboard.channels}
                   readOnly={readOnly}
                 />
+                <SelectorCount count={counts?.targets_matched} truncated={counts?.truncated} />
                 <p className="text-muted-fg text-xs">{t(b.targetHint)}</p>
               </div>
             )}
@@ -368,7 +373,7 @@ function RuleEditor({
             register={register}
             readOnly={readOnly}
             collectionSearch={collectionSearch(api, environmentId)}
-            environmentId={environmentId}
+            client={client}
           />
         </Section>
 
@@ -463,11 +468,20 @@ function RuleEditor({
                 label={t(b.variantAttributes)}
                 hint={t(b.variantAttributesHint)}
               >
-                <Input
-                  id="rule-variant-attributes"
-                  className="num"
-                  disabled={readOnly}
-                  {...register('variant_match_attributes')}
+                <Controller
+                  control={control}
+                  name="variant_match_attributes"
+                  render={({ field }) => (
+                    <AttributePicker
+                      client={client}
+                      id="rule-variant-attributes"
+                      label={t(b.variantAttributes)}
+                      multiple
+                      value={field.value}
+                      disabled={readOnly}
+                      onChange={field.onChange}
+                    />
+                  )}
                 />
               </Field>
             ) : (

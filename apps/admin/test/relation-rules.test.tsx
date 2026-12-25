@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { draftIssues, emptyCondition, emptyRuleDraft } from '../src/features/merchandising';
+import { attribute } from './attribute-fixture';
 import { renderDashboard } from './dashboard-fixture';
 import { page } from './products-fixture';
 
@@ -100,6 +101,61 @@ const PREVIEW = {
   warnings: [],
 };
 
+const summary = (id: string, name: string) => ({ id, name, slug: id, status: 'active' });
+const EDGE = {
+  id: 'rel_1',
+  source_product: summary('prd_printer', 'Laser printer'),
+  source_variant_id: null,
+  target_product: summary('prd_toner', 'Black toner'),
+  target_variant_id: null,
+  relation_type: 'accessory',
+  origin: 'rule',
+  origin_detail: 'rule',
+  origin_scores: { rule: 1 },
+  status: 'active',
+  score: '0.9',
+  confidence: null,
+  sort_order: null,
+  is_pinned: false,
+  reason_code: null,
+  reason_params: {},
+  rule_id: 'rlr_active',
+  inverse_relation_id: null,
+  channel_ids: [],
+  valid_from: null,
+  valid_until: null,
+  suggested_quantity: null,
+  reviewed_by: null,
+  reviewed_at: null,
+  review_note: null,
+  rejection_reason_code: null,
+  conflict: false,
+  conflicts: [],
+  performance_factor: '1',
+  version: 1,
+  created_at: T,
+  updated_at: T,
+};
+const COLOR = attribute({ id: 'atr_color', slug: 'color', name: 'Colour', input_type: 'swatch' });
+const NAVY = {
+  id: 'atv_navy',
+  attribute_id: 'atr_color',
+  name: 'Navy blue',
+  slug: 'navy',
+  previous_slugs: [],
+  sort_order: 0,
+  is_archived: false,
+  swatch: { hex: '#001f5b', asset: null },
+  external_reference: null,
+  usage_count: 3,
+  translations: [],
+  metadata: {},
+  private_metadata: {},
+  version: 1,
+  created_at: T,
+  updated_at: T,
+};
+
 type Call = { method: string; url: string; body: unknown };
 
 function render(path: string, calls: Call[], permissions = ALL) {
@@ -139,6 +195,15 @@ function render(path: string, calls: Call[], permissions = ALL) {
       if (url.startsWith('/env/api/relation-rule') && method === 'POST') {
         return json(201, rule('rlr_new', 'New'));
       }
+      if (/^\/env\/api\/relation(\?|$)/.test(url)) {
+        calls.push({ method, url, body });
+        return json(200, page([EDGE]));
+      }
+      if (url.startsWith('/env/api/attribute-value')) {
+        const named = new URL(url, 'http://admin').searchParams.get('attribute') === 'slug:color';
+        return named ? json(200, page([NAVY])) : undefined;
+      }
+      if (url.startsWith('/env/api/attribute')) return json(200, page([COLOR]));
       if (url.startsWith('/env/api/product')) return json(200, page([]));
       if (url.startsWith('/env/api/promotion/validate-predicate')) {
         return json(200, { valid: true, errors: [], warnings: [] });
@@ -229,6 +294,104 @@ describe('relation rules list (F11 §12.4)', () => {
   });
 });
 
+describe('rules list: bulk actions, copy and edges', () => {
+  it('runs a bulk action on the rules it applies to, after one confirmation', async () => {
+    const calls: Call[] = [];
+    render('/merchandising/rules', calls);
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select all rules' }));
+    const bar = screen.getByRole('group', { name: '2 selected' });
+    await userEvent.click(within(bar).getByRole('button', { name: 'Pause' }));
+    const pause = await screen.findByRole('dialog', { name: 'Pause Printers to cartridges?' });
+    await userEvent.keyboard('{Escape}');
+    expect(pause).not.toBeInTheDocument();
+
+    await userEvent.click(within(bar).getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete 2 rules?' });
+    await userEvent.click(
+      within(dialog).getByRole('checkbox', { name: 'Keep their edges as manual relations' }),
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete rules' }));
+    await waitFor(() => {
+      expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(2);
+    });
+    expect(await screen.findByText(/^Delete: \d of 2 rules done\./)).toBeTruthy();
+    expect(screen.queryByRole('group', { name: '2 selected' })).toBeNull();
+  });
+
+  it('copies a rule as a draft and opens the copy', async () => {
+    const calls: Call[] = [];
+    const { router } = render('/merchandising/rules', calls);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Actions for Printers to cartridges' }),
+    );
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`${BASE}/merchandising/rules/rlr_new`);
+    });
+    expect(
+      calls.find((call) => call.method === 'POST' && !call.url.endsWith('/preview'))?.body,
+    ).toMatchObject({
+      name: 'Copy of Printers to cartridges',
+      relation_type: 'accessory',
+      template_key: 'compatibility_table',
+    });
+  });
+
+  it('shows the edges of a rule over the list', async () => {
+    const calls: Call[] = [];
+    render('/merchandising/rules', calls);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Actions for Printers to cartridges' }),
+    );
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'View edges' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Edges of Printers to cartridges' });
+    expect(await within(sheet).findByRole('link', { name: 'Laser printer' })).toBeTruthy();
+    expect(within(sheet).getByText('Black toner')).toBeTruthy();
+    expect(calls.some((call) => decodeURIComponent(call.url).includes('rlr_active'))).toBe(true);
+  });
+});
+
+describe('rule builder pickers and counts', () => {
+  it('counts what the selectors match and picks attributes and values by name', async () => {
+    const calls: Call[] = [];
+    render('/merchandising/rules/new', calls);
+    expect(await screen.findByText('42 products match')).toBeTruthy();
+    expect(screen.getByText('310 products match')).toBeTruthy();
+
+    const conditions = await screen.findByRole('region', { name: 'Matching conditions' });
+    await userEvent.click(within(conditions).getByRole('button', { name: 'Add condition' }));
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Compatible attribute values' }),
+    );
+    for (const label of ['Source attribute', 'Target attribute']) {
+      await userEvent.click(within(conditions).getByRole('combobox', { name: label }));
+      await userEvent.click(await screen.findByRole('option', { name: /Colour/ }));
+    }
+    const rowSource = within(conditions).getByRole('combobox', { name: /Source value.* 1/ });
+    await userEvent.click(rowSource);
+    await userEvent.click(await screen.findByRole('option', { name: /Navy blue/ }));
+    const rowTargets = within(conditions).getByRole('combobox', { name: /Target values.* 1/ });
+    await userEvent.type(rowTargets, 'silver');
+    await userEvent.click(await screen.findByRole('option', { name: 'Use “silver” as typed' }));
+    await userEvent.type(screen.getByLabelText('Name'), 'By colour');
+    await userEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => {
+      const create = calls.find((call) => call.url.endsWith('/relation-rule'));
+      expect(create?.body).toMatchObject({
+        match_conditions: [
+          { kind: 'not_same_leaf_category' },
+          {
+            kind: 'attribute_compatible',
+            source_attribute: 'color',
+            target_attribute: 'color',
+            map: { navy: ['silver'] },
+          },
+        ],
+      });
+    });
+  });
+});
+
 describe('merchandising jobs (F11 §12.4 View runs)', () => {
   it('lists the jobs, opens one and cancels it while queued', async () => {
     const calls: Call[] = [];
@@ -289,7 +452,7 @@ describe('rule builder validation', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findByText('Fix these before saving')).toBeTruthy();
     expect(screen.getByText('Enter a name.')).toBeTruthy();
-    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    expect(calls.some((call) => call.url.endsWith('/relation-rule'))).toBe(false);
   });
 
   it('shows weights in weighted mode and the same-leaf warning when the guard is off', async () => {
@@ -316,7 +479,7 @@ describe('rule builder validation', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(`${BASE}/merchandising/rules/rlr_new`);
     });
-    const create = calls.find((call) => call.method === 'POST');
+    const create = calls.find((call) => call.url.endsWith('/relation-rule'));
     expect(create?.body).toMatchObject({
       name: 'Suits to ties',
       relation_type: 'complementary',
@@ -344,7 +507,11 @@ describe('rule preview', () => {
       within(sample).getByLabelText('Different leaf category: matches (required)'),
     ).toBeTruthy();
     expect(within(sample).getByLabelText('Same brand: does not match')).toBeTruthy();
-    const preview = calls.find((call) => call.url.endsWith('/relation-rule/preview'));
+    const preview = calls.find(
+      (call) =>
+        call.url.endsWith('/relation-rule/preview') &&
+        'name' in (call.body as Record<string, unknown>),
+    );
     expect(preview?.body).toMatchObject({ name: 'Suits complete-the-look', sample_size: 5 });
   });
 });

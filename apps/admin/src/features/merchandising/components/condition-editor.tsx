@@ -27,6 +27,7 @@ import {
   Select,
   Switch,
 } from '../../../shared/ui';
+import { AttributePicker, AttributeValuePicker, type RuleClient } from './attribute-pickers';
 import {
   COMPARE_OPS,
   emptyCondition,
@@ -48,13 +49,13 @@ export function ConditionsEditor({
   register,
   readOnly,
   collectionSearch,
-  environmentId,
+  client,
 }: {
   control: Control<RuleDraft>;
   register: UseFormRegister<RuleDraft>;
   readOnly: boolean;
   collectionSearch: Search;
-  environmentId: string;
+  client: RuleClient;
 }) {
   const t = useT();
   const conditions = useFieldArray({ control, name: 'conditions' });
@@ -121,7 +122,7 @@ export function ConditionsEditor({
               complement={isComplementType(relationType)}
               readOnly={readOnly}
               collectionSearch={collectionSearch}
-              environmentId={environmentId}
+              client={client}
               onRemove={() => {
                 conditions.remove(index);
               }}
@@ -171,7 +172,7 @@ function ConditionCard({
   complement,
   readOnly,
   collectionSearch,
-  environmentId,
+  client,
   onRemove,
 }: {
   control: Control<RuleDraft>;
@@ -182,30 +183,47 @@ function ConditionCard({
   complement: boolean;
   readOnly: boolean;
   collectionSearch: Search;
-  environmentId: string;
+  client: RuleClient;
   onRemove: () => void;
 }) {
   const t = useT();
   const id = (name: string) => `rule-condition-${String(index)}-${name}`;
   const numericSource = useWatch({ control, name: `conditions.${index}.numeric_source` });
   const disabled = useWatch({ control, name: `conditions.${index}.disabled` });
+  const attribute = useWatch({ control, name: `conditions.${index}.attribute` });
   const title = t(m.conditionTitle, { index: index + 1, kind: t(m.kind[kind]) });
   const pair = (
     <div className="grid grid-cols-2 gap-3">
-      <Field id={id('source')} label={t(m.sourceAttribute)} hint={t(m.attributeHint)}>
-        <Input
-          id={id('source')}
-          className="num"
-          disabled={readOnly}
-          {...register(`conditions.${index}.source_attribute`)}
+      <Field id={id('source')} label={t(m.sourceAttribute)}>
+        <Controller
+          control={control}
+          name={`conditions.${index}.source_attribute`}
+          render={({ field }) => (
+            <AttributePicker
+              client={client}
+              id={id('source')}
+              label={t(m.sourceAttribute)}
+              value={field.value}
+              disabled={readOnly}
+              onChange={field.onChange}
+            />
+          )}
         />
       </Field>
       <Field id={id('target')} label={t(m.targetAttribute)}>
-        <Input
-          id={id('target')}
-          className="num"
-          disabled={readOnly}
-          {...register(`conditions.${index}.target_attribute`)}
+        <Controller
+          control={control}
+          name={`conditions.${index}.target_attribute`}
+          render={({ field }) => (
+            <AttributePicker
+              client={client}
+              id={id('target')}
+              label={t(m.targetAttribute)}
+              value={field.value}
+              disabled={readOnly}
+              onChange={field.onChange}
+            />
+          )}
         />
       </Field>
     </div>
@@ -247,7 +265,7 @@ function ConditionCard({
           {pair}
           <ValueMapEditor
             control={control}
-            register={register}
+            client={client}
             index={index}
             label={t(kind === 'size_compatible' ? m.sizeTable : m.map)}
             readOnly={readOnly}
@@ -276,11 +294,20 @@ function ConditionCard({
           </Field>
           {numericSource === 'attribute' ? (
             <Field id={id('source')} label={t(m.sourceAttribute)}>
-              <Input
-                id={id('source')}
-                className="num"
-                disabled={readOnly}
-                {...register(`conditions.${index}.source_attribute`)}
+              <Controller
+                control={control}
+                name={`conditions.${index}.source_attribute`}
+                render={({ field }) => (
+                  <AttributePicker
+                    client={client}
+                    id={id('source')}
+                    label={t(m.sourceAttribute)}
+                    numeric
+                    value={field.value}
+                    disabled={readOnly}
+                    onChange={field.onChange}
+                  />
+                )}
               />
             </Field>
           ) : (
@@ -288,11 +315,20 @@ function ConditionCard({
           )}
           <div />
           <Field id={id('target')} label={t(m.targetAttribute)}>
-            <Input
-              id={id('target')}
-              className="num"
-              disabled={readOnly}
-              {...register(`conditions.${index}.target_attribute`)}
+            <Controller
+              control={control}
+              name={`conditions.${index}.target_attribute`}
+              render={({ field }) => (
+                <AttributePicker
+                  client={client}
+                  id={id('target')}
+                  label={t(m.targetAttribute)}
+                  numeric
+                  value={field.value}
+                  disabled={readOnly}
+                  onChange={field.onChange}
+                />
+              )}
             />
           </Field>
           <Field id={id('op')} label={t(m.operator)}>
@@ -349,7 +385,7 @@ function ConditionCard({
                 label={t(m.collections)}
                 disabled={readOnly}
                 value={field.value}
-                environmentId={environmentId}
+                environmentId={client.environmentId}
                 search={collectionSearch}
                 onChange={field.onChange}
               />
@@ -359,31 +395,57 @@ function ConditionCard({
         />
       ) : null}
       {kind === 'same_attribute_group_value' ? (
-        <Field id={id('attribute')} label={t(m.attribute)} hint={t(m.attributeHint)}>
-          <Input
-            id={id('attribute')}
-            className="num"
-            disabled={readOnly}
-            {...register(`conditions.${index}.attribute`)}
+        <Field id={id('attribute')} label={t(m.attribute)}>
+          <Controller
+            control={control}
+            name={`conditions.${index}.attribute`}
+            render={({ field }) => (
+              <AttributePicker
+                client={client}
+                id={id('attribute')}
+                label={t(m.attribute)}
+                value={field.value}
+                disabled={readOnly}
+                onChange={field.onChange}
+              />
+            )}
           />
         </Field>
       ) : null}
       {kind === 'next_value' ? (
         <div className="grid grid-cols-2 gap-3">
-          <Field id={id('attribute')} label={t(m.attribute)} hint={t(m.attributeHint)}>
-            <Input
-              id={id('attribute')}
-              className="num"
-              disabled={readOnly}
-              {...register(`conditions.${index}.attribute`)}
+          <Field id={id('attribute')} label={t(m.attribute)}>
+            <Controller
+              control={control}
+              name={`conditions.${index}.attribute`}
+              render={({ field }) => (
+                <AttributePicker
+                  client={client}
+                  id={id('attribute')}
+                  label={t(m.attribute)}
+                  value={field.value}
+                  disabled={readOnly}
+                  onChange={field.onChange}
+                />
+              )}
             />
           </Field>
           <Field id={id('values')} label={t(m.nextValues)} hint={t(m.nextValuesHint)}>
-            <Input
-              id={id('values')}
-              className="num"
-              disabled={readOnly}
-              {...register(`conditions.${index}.values`)}
+            <Controller
+              control={control}
+              name={`conditions.${index}.values`}
+              render={({ field }) => (
+                <AttributeValuePicker
+                  client={client}
+                  attribute={attribute}
+                  id={id('values')}
+                  label={t(m.nextValues)}
+                  multiple
+                  value={field.value}
+                  disabled={readOnly}
+                  onChange={field.onChange}
+                />
+              )}
             />
           </Field>
         </div>
@@ -434,18 +496,20 @@ function ConditionCard({
 /** The compatibility map / size table: source value → target values (§12.4 step 4). */
 function ValueMapEditor({
   control,
-  register,
+  client,
   index,
   label,
   readOnly,
 }: {
   control: Control<RuleDraft>;
-  register: UseFormRegister<RuleDraft>;
+  client: RuleClient;
   index: number;
   label: string;
   readOnly: boolean;
 }) {
   const t = useT();
+  const source = useWatch({ control, name: `conditions.${index}.source_attribute` });
+  const target = useWatch({ control, name: `conditions.${index}.target_attribute` });
   const rows = useFieldArray({ control, name: `conditions.${index}.rows` });
   return (
     <div role="group" aria-label={label} className="flex flex-col gap-2">
@@ -465,19 +529,36 @@ function ValueMapEditor({
             {rows.fields.map((row, rowIndex) => (
               <tr key={row.id}>
                 <td className="py-1 pr-2">
-                  <Input
-                    aria-label={t(m.mapSourceRow, { index: rowIndex + 1 })}
-                    className="num"
-                    disabled={readOnly}
-                    {...register(`conditions.${index}.rows.${rowIndex}.source`)}
+                  <Controller
+                    control={control}
+                    name={`conditions.${index}.rows.${rowIndex}.source`}
+                    render={({ field }) => (
+                      <AttributeValuePicker
+                        client={client}
+                        attribute={source}
+                        label={t(m.mapSourceRow, { index: rowIndex + 1 })}
+                        value={field.value}
+                        disabled={readOnly}
+                        onChange={field.onChange}
+                      />
+                    )}
                   />
                 </td>
                 <td className="py-1 pr-2">
-                  <Input
-                    aria-label={t(m.mapTargetsRow, { index: rowIndex + 1 })}
-                    className="num"
-                    disabled={readOnly}
-                    {...register(`conditions.${index}.rows.${rowIndex}.targets`)}
+                  <Controller
+                    control={control}
+                    name={`conditions.${index}.rows.${rowIndex}.targets`}
+                    render={({ field }) => (
+                      <AttributeValuePicker
+                        client={client}
+                        attribute={target}
+                        label={t(m.mapTargetsRow, { index: rowIndex + 1 })}
+                        multiple
+                        value={field.value}
+                        disabled={readOnly}
+                        onChange={field.onChange}
+                      />
+                    )}
                   />
                 </td>
                 <td className="py-1">
