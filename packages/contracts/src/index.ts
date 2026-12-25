@@ -247,6 +247,7 @@ export * from './operations/merchandising-bundle.js';
 export * from './operations/merchandising-rule.js';
 export * from './operations/merchandising-placement.js';
 export * from './operations/merchandising-settings.js';
+export * from './operations/merchandising-health.js';
 export * from './operations/merchandising-mining.js';
 export {
   MERCHANDISING_ERRORS,

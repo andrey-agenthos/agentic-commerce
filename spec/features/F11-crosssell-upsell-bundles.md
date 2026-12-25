@@ -1603,6 +1603,7 @@ Conventions per 01 §11. MCP tool names = op names with `_`.
 | `relation.approve` | `ids[] ≤ 500`, or a `relation.list` `filter` (up to 500 suggested relations per call) | results, `remaining` (still matching; call again while it falls) | `merchandising:write` | `merchandising.relation.updated` | `STATE_TRANSITION` (not suggested) |
 | `relation.reject` | `ids[]`, `rejection_reason_code`, `note?`, `create_alternative?: bool` | results | `merchandising:write` | same | |
 | `relation.review_stats` | — | `{ sources: [{ origin_detail, suggested, approved, rejected }], held_buckets }` | `merchandising:read` | — | |
+| `merchandising_health.get` | — | `{ products, with_complements, without_relations, unrelated: [{ product, units_30d }], opportunities: [{ source_category, target_category, lift, orders, products, covered }], orders }` (§12.9) | `merchandising:read` | — | |
 | `relation.unreject` | `ids[]` | results | `merchandising:write` | | |
 | `relation.evidence` | `source_product_id`, `target_product_id` | `{ copurchase: {...}, coview: {...}, classification, rules_matching: [...], embedding_cosine, llm: {confidence, reason} }` | `merchandising:read` | — | |
 | `relation.export` | filter | F23 export job | `merchandising:read` + `exports:run` | — | |
@@ -2117,7 +2118,7 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
   - `copurchase.stats` (`GET /product/{product_id}/copurchase-stats`, `signal`, `window_days` default the long window of the signal, `limit ≤ 100`).
   - Runs are listed, read and cancelled (while queued) with F11.4's `merchandising_job.list/get/cancel`; filter `job_type = copurchase_mining`.
   - `relation.evidence` (`GET /relation-evidence`) returns the long-window co-purchase, co-view, co-cart and view-then-buy rows and the classification. `rules_matching` has the rules whose edges link the pair (F11.12 part 2). `embedding_cosine` and `llm` are empty: embeddings and the LLM judge come with F11.10 and F11.11.
-- **Not built.** The F19 session adapter; per-channel statistics; per-day incremental buckets and the separate weekly full run; BR-F11-07 re-suggestion after a fingerprint change; the co-purchase settings section of the dashboard (F11.18); and the E8 small-store notice.
+- **Not built.** The F19 session adapter; per-channel statistics; per-day incremental buckets and the separate weekly full run; BR-F11-07 re-suggestion after a fingerprint change.
 
 **F11.7 recommendation read path as built.** Builds on the MVP above (same `recommendations.get` contract, only fields added) in `apps/api/src/merchandising/recommend.ts` (pipeline and handlers), `recommend-rank.ts` (pure ordering, diversity, variant and reason choice) and `recommend-cache.ts`.
 
@@ -2253,13 +2254,13 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
 - **Admin:** the placement preview names the new skip and filter reasons.
 - **Tests:** `apps/api/test/merchandising-nudges.test.ts` (helpers, AC-F11-22 with an F17 method `free_above 200.00`, qualified cart, comparison, attachment, customer context).
 
-**Merchandising page as built (with F11.15/F11.16).** `/merchandising` is one page with tabs, following the F25 short-sidebar pattern: *Overview* · *Relation rules* (§12.4) · *Placements* (§12.6); related products stay under Products › More (§12.1 on its own page until the product page takes the card). The Overview is a light §12.9 built from existing operations only: active and suggested relation counts (`relation.list` with `include_total`), rules and placements with how many are active and how many experiments run, the five latest job runs, and links to create a rule or a placement. With it `merchandising` is no longer `planned`.
+**Merchandising page as built (with F11.15/F11.16).** `/merchandising` is one page with tabs, following the F25 short-sidebar pattern: *Overview* · *Relation rules* (§12.4) · *Placements* (§12.6); related products stay under Products › More (§12.1 on its own page until the product page takes the card). The Overview is §12.9 without the AI budget; its health checklist came with F11.18 part 2. It shows active and suggested relation counts (`relation.list` with `include_total`), rules and placements with how many are active and how many experiments run, the five latest job runs, and links to create a rule or a placement. With it `merchandising` is no longer `planned`.
 
 Not built yet:
 - The Underperforming tab of the §12.3 suggestions inbox (see the F11.12 note below).
 - §12.7 merchandising analytics (F11.9, needs F19 event tracking).
 - The §12.8 sections the engine does not read yet (see the F11.18 note below).
-- The full §12.9 health checklist: share of products with ≥ 3 complements, products without relations, opportunities and the AI budget (F11.18, and F11.11 for the budget).
+- The AI budget of §12.9 (F11.11).
 
 **F11.18 part 1 as built: merchandising settings.** No migration: `merchandising_settings` (0096) holds every §5.14 column. Contracts are in `packages/contracts/src/operations/merchandising-settings.ts`, handlers in `apps/api/src/merchandising/settings.handlers.ts`, and the page in `apps/admin/src/features/merchandising/pages/settings-page.tsx`.
 
@@ -2287,7 +2288,15 @@ Not built yet:
   - reason labels as a reason × content locale table. An empty field uses the built-in F26 text, and a locale the store no longer shows keeps its label.
 
   Saving sends only the changed sections with the version read. The page is read-only without `merchandising:write`.
-- **Not built (part 2).** The F19 email helper (BR-F11-29/AC-F11-29) waits for F19. The full §12.9 health checklist (complement coverage, products without relations, opportunities) needs a coverage read across the catalog, and comes with the remaining overview work.
+- **Not built (part 2).** The F19 email helper (BR-F11-29/AC-F11-29) waits for F19.
+
+**F11.18 part 2 as built: overview health (§12.9).** No migration. `merchandising_health.get` (`GET /merchandising-health`, `apps/api/src/merchandising/health.handlers.ts`) is computed on read.
+
+- **Coverage.** Active products with at least 3 different complements. Only active relations between two active products count; F07 answers the active products and their primary category (`MerchandisingProducts.active`).
+- **Without related products.** The count, and ten of them, best sellers of the last 30 days first (F22 sales), each with a link to its related products.
+- **Opportunities.** Up to five category pairs from the category-level co-purchase statistics with a lift of at least `copurchase.min_lift`, where fewer than half of the source products link a product of the target category. A pair counts once, in its stronger direction. *Create rule* opens the category map with the pair filled in, over `source_category` and `target_category` in the URL. Category names come through the F08 port `MerchandisingCategories`.
+- **Small store (E8).** Under 500 orders in the last completed co-purchase run, the page says there is little to learn from yet.
+
 
 **F11.12 part 1 as built: suggestions inbox.** Admin only: no new operation, migration or event. It is `apps/admin/src/features/merchandising/pages/suggestions-page.tsx` over `relation.list`, `relation.approve`, `relation.reject` and `copurchase.run`.
 

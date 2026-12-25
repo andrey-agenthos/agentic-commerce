@@ -1,5 +1,6 @@
 import { callOperation, type ApiClientOptions } from '@commerce/api-client';
 import {
+  merchandisingHealth,
   merchandisingJobList,
   placementList,
   relationList,
@@ -8,9 +9,7 @@ import {
 import { queryOptions } from '@tanstack/react-query';
 
 /**
- * F11 §12.9 overview, light version: what the existing operations already answer (relations by
- * status, rules, placements, the latest job runs). The health checklist and opportunities arrive
- * with F11.18.
+ * F11 §12.9 overview: relations by status, rules, placements and the latest job runs.
  */
 export function overviewQuery(client: ApiClientOptions, environmentId: string) {
   const scoped = { ...client, environmentId };
@@ -49,5 +48,16 @@ export function overviewQuery(client: ApiClientOptions, environmentId: string) {
         jobs: jobs.items,
       };
     },
+  });
+}
+
+/** §12.9 health checklist: relation coverage, products without relations and opportunities. */
+export function healthQuery(client: ApiClientOptions, environmentId: string) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    // Under the overview's key: what changes relations refreshes both.
+    queryKey: ['merchandising.overview', environmentId, 'health'] as const,
+    queryFn: ({ signal }) =>
+      callOperation({ ...client, environmentId }, merchandisingHealth, {}, { signal }),
   });
 }

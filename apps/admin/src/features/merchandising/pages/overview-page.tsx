@@ -6,6 +6,7 @@ import { useFormat, useT, type MessageDescriptor } from '../../../shared/i18n';
 import { Button, ErrorPanel, PageHeader, StatusBadge } from '../../../shared/ui';
 import { overviewQuery } from '../api/overview-queries';
 import { JOB_TONE } from '../components/jobs-tab';
+import { MerchandisingHealth } from '../components/merchandising-health';
 import { NewRuleButton } from '../components/new-rule-button';
 import { overviewMessages as m } from '../lib/overview-messages';
 import { ruleMessages } from '../lib/rule-messages';
@@ -14,8 +15,8 @@ const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
 
 /**
  * F11 §12.9 overview, the first tab of Merchandising: relations, suggestions, rules and placements
- * at a glance with links into each, and the latest job runs. The health checklist, opportunities
- * and AI budget arrive with F11.18 (and F11.11).
+ * at a glance with links into each, coverage and opportunities, and the latest job runs. The AI
+ * budget arrives with F11.11.
  */
 export function MerchandisingOverviewPage() {
   const t = useT();
@@ -106,6 +107,8 @@ export function MerchandisingOverviewPage() {
                 }
               />
             </ul>
+
+            <MerchandisingHealth client={api} environmentId={environmentId} canWrite={canWrite} />
 
             <section className="flex flex-col gap-2" aria-label={t(m.jobs)}>
               <div className="flex items-center justify-between">

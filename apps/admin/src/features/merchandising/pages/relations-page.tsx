@@ -31,13 +31,14 @@ import {
   Switch,
   useToast,
 } from '../../../shared/ui';
-import { productRelationsQuery, productSearch } from '../api/queries';
+import { productOptionQuery, productRelationsQuery, productSearch } from '../api/queries';
 import { BundleOfferWizard } from '../components/bundle-offer-wizard';
 import { bundleOfferMessages } from '../lib/bundle-offer-messages';
 import { merchandisingMessages } from '../lib/messages';
 
 const m = merchandisingMessages.relations;
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
+const pageRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug/merchandising/relations');
 
 /** §12.1: the display order of the relation type sections. */
 const SECTION_ORDER: readonly RelationTypeValue[] = [
@@ -70,7 +71,11 @@ export function RelationsPage() {
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const canWrite = can(dashboard.permissions, 'merchandising:write');
   const canDelete = can(dashboard.permissions, 'merchandising:delete');
-  const [product, setProduct] = useState<PickerOption | null>(null);
+  const { product: linkedId } = pageRoute.useSearch();
+  const linked = useQuery(productOptionQuery(api, environmentId, linkedId));
+  // What the person picked wins over the product of the link; null when they cleared it.
+  const [picked, setProduct] = useState<PickerOption | null | undefined>(undefined);
+  const product = picked === undefined ? (linked.data ?? null) : picked;
   const [adding, setAdding] = useState(false);
   const [offering, setOffering] = useState(false);
   const search = productSearch(api, environmentId);

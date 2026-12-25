@@ -159,6 +159,17 @@ export class DatabaseMerchandisingProducts implements MerchandisingProducts {
     return rows.map((row) => row.id);
   }
 
+  async active(environmentId: string): Promise<{ id: string; category_id: string | null }[]> {
+    return db
+      .select({ id: schema.product.id, category_id: schema.product.primary_category_id })
+      .from(schema.product)
+      .where(
+        sql`${schema.product.environment_id} = ${environmentId}
+          and ${schema.product.status} = 'active' and ${schema.product.deleted_at} is null`,
+      )
+      .orderBy(schema.product.id);
+  }
+
   async inCategoryTree(environmentId: string, categoryId: string): Promise<string[]> {
     const categoryIds = await this.categories.descendants([categoryId]);
     const rows = await db

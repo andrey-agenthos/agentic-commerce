@@ -3,6 +3,7 @@ import type { AuditWriter } from '../audit/ports.js';
 import type { OperationContext } from '../gateway/handlers.js';
 import { F22MerchandisingSales } from '../analytics/merchandising-links.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
+import { DatabaseMerchandisingCategories } from '../categories/merchandising-links.js';
 import { DatabaseMerchandisingChannels } from '../channels/merchandising-links.js';
 import { F13MerchandisingCatalogue } from '../discounts/merchandising-links.js';
 import { DatabaseMerchandisingProducts } from '../products/merchandising-links.js';
@@ -48,6 +49,8 @@ export interface MerchandisingProducts {
     categoryIds: readonly string[],
     limit: number,
   ): Promise<string[]>;
+  /** Every active product (raw id) with its primary category. */
+  active(environmentId: string): Promise<{ id: string; category_id: string | null }[]>;
   /** Products whose primary category is `categoryId` or one below it, deleted ones left out. */
   inCategoryTree(environmentId: string, categoryId: string): Promise<string[]>;
   /**
@@ -124,6 +127,12 @@ export interface MerchandisingSales {
   ): Promise<Map<string, { units: number; revenue: number }>>;
 }
 
+/** F08 owns categories. */
+export interface MerchandisingCategories {
+  /** category id → its name, for the categories among `ids` that exist. */
+  names(environmentId: string, ids: readonly string[]): Promise<Map<string, string>>;
+}
+
 export interface MerchandisingChannels {
   /** The channel ids among `ids` that exist in the environment. */
   existing(environmentId: string, ids: readonly string[]): Promise<Set<string>>;
@@ -179,6 +188,7 @@ export interface MerchandisingPurchases {
 export type MerchandisingDependencies = {
   audit: AuditWriter;
   products: MerchandisingProducts;
+  categories: MerchandisingCategories;
   channels: MerchandisingChannels;
   stock: MerchandisingStock;
   catalogue: MerchandisingCatalogue;
@@ -201,6 +211,7 @@ export function resolveMerchandisingDependencies(
   return {
     audit: options.audit ?? new DatabaseAuditWriter(),
     products: options.products ?? new DatabaseMerchandisingProducts(),
+    categories: options.categories ?? new DatabaseMerchandisingCategories(),
     channels: options.channels ?? new DatabaseMerchandisingChannels(),
     stock: options.stock ?? new NoMerchandisingStock(),
     catalogue: options.catalogue ?? new F13MerchandisingCatalogue(),

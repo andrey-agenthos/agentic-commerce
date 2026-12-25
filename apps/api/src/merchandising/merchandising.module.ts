@@ -33,6 +33,7 @@ import {
   relationBulkCreate,
   relationCreate,
   relationDelete,
+  merchandisingHealth,
   relationEvidence,
   relationGet,
   relationList,
@@ -73,6 +74,7 @@ import {
 } from './ports.js';
 import { bundleOfferHandlers } from './bundle-offer.handlers.js';
 import { bundleHandlers } from './bundle.handlers.js';
+import { healthHandlers } from './health.handlers.js';
 import { miningHandlers } from './mining.handlers.js';
 import { COPURCHASE_JOB, copurchaseTick } from './mining.js';
 import { recommendHandlers } from './recommend.js';
@@ -142,6 +144,7 @@ export class MerchandisingModule
     const settings = settingsHandlers(this.deps);
     this.handlers.implement(merchandisingSettingsGet, settings.get);
     this.handlers.implement(merchandisingSettingsUpdate, settings.update);
+    this.handlers.implement(merchandisingHealth, healthHandlers(this.deps).get);
     const mining = miningHandlers(this.deps);
     this.handlers.implement(copurchaseRun, mining.run);
     this.handlers.implement(copurchaseStats, mining.stats);
