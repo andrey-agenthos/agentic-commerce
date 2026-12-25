@@ -29,6 +29,7 @@ import {
 } from '../lib/rule-draft';
 import { RulePreview } from './rule-preview';
 import { RuleSelector } from './rule-selector';
+import { TranslationsLink } from './translations-link';
 
 const m = loyaltyMessages;
 const CAP_PERIODS: CapPeriod[] = ['day', 'week', 'month', 'year', 'lifetime'];
@@ -629,6 +630,7 @@ export function RuleSheet({
             ) : null}
           </>
         )}
+        {rule ? <TranslationsLink entityType="loyalty_earn_rule" entityId={rule.id} /> : null}
         {problem === null ? null : (
           <p role="alert" className="text-danger text-sm">
             {problem}

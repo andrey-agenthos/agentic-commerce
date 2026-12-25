@@ -1,35 +1,23 @@
 import { callOperation } from '@commerce/api-client';
 import {
-  LOYALTY_REWARD_TYPE_VALUES,
   loyaltyRedemptionCancel,
   loyaltyRedemptionMarkFulfilled,
   loyaltyRewardArchive,
-  loyaltyRewardCreate,
-  loyaltyRewardUpdate,
   type LoyaltyProgram,
   type LoyaltyRedemption,
   type LoyaltyReward,
 } from '@commerce/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { useState, type SubmitEvent } from 'react';
+import { useState } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
-import {
-  Button,
-  ConfirmDialog,
-  Input,
-  Select,
-  Sheet,
-  Textarea,
-  useToast,
-} from '../../../shared/ui';
+import { Button, ConfirmDialog, useToast } from '../../../shared/ui';
 import { loyaltyRedemptionsQuery, loyaltyRewardsQuery } from '../api/queries';
 import { loyaltyMessages } from '../lib/messages';
 import { problemOf } from '../lib/problem';
+import { RewardSheet } from './reward-sheet';
 
 const m = loyaltyMessages;
-type RewardType = (typeof LOYALTY_REWARD_TYPE_VALUES)[number];
-const VALUE_TYPES: readonly RewardType[] = ['fixed_amount_off', 'gift_card', 'store_credit'];
 
 /**
  * F20 §12.7 rewards and redemptions (part 1): the catalog with its editor and archive, and the
@@ -40,11 +28,13 @@ export function RewardsTab({
   program,
   canWrite,
   canAdjust,
+  timeZone,
 }: {
   environmentId: string;
   program: LoyaltyProgram;
   canWrite: boolean;
   canAdjust: boolean;
+  timeZone: string;
 }) {
   const t = useT();
   const format = useFormat();
@@ -209,6 +199,7 @@ export function RewardsTab({
         <RewardSheet
           environmentId={environmentId}
           currency={currency}
+          timeZone={timeZone}
           reward={editing === 'new' ? null : editing}
           onClose={() => {
             setEditing(null);
@@ -253,241 +244,5 @@ export function RewardsTab({
         }}
       />
     </div>
-  );
-}
-
-/** The reward editor (side sheet), in the program's liability currency. */
-function RewardSheet({
-  environmentId,
-  currency,
-  reward,
-  onClose,
-}: {
-  environmentId: string;
-  currency: string;
-  reward: LoyaltyReward | null;
-  onClose: () => void;
-}) {
-  const t = useT();
-  const { show } = useToast();
-  const router = useRouter();
-  const queryClient = useQueryClient();
-  const { api } = router.options.context;
-  const client = { ...api, environmentId };
-  const [type, setType] = useState<RewardType>(reward?.reward_type ?? 'fixed_amount_off');
-  const [name, setName] = useState(reward?.name ?? '');
-  const [description, setDescription] = useState(reward?.description ?? '');
-  const [cost, setCost] = useState(String(reward?.points_cost ?? ''));
-  const [value, setValue] = useState(reward?.value_by_currency?.[currency] ?? '');
-  const [percent, setPercent] = useState(reward?.percent_value ?? '');
-  const [minOrder, setMinOrder] = useState(reward?.min_order_by_currency?.[currency] ?? '');
-  const [validity, setValidity] = useState(String(reward?.voucher_validity_days ?? 90));
-  const [limit, setLimit] = useState(String(reward?.max_per_member ?? ''));
-  const [stock, setStock] = useState(String(reward?.stock_total ?? ''));
-  const [instructions, setInstructions] = useState(reward?.fulfillment_instructions ?? '');
-  const [problem, setProblem] = useState<string | null>(null);
-  const codeReward =
-    type === 'fixed_amount_off' || type === 'percent_off' || type === 'free_shipping';
-
-  const optionalInt = (text: string) => (text.trim() === '' ? null : Math.trunc(Number(text)));
-  const submit = async (event: SubmitEvent) => {
-    event.preventDefault();
-    setProblem(null);
-    const body = {
-      name: name.trim(),
-      description: description.trim() === '' ? null : description.trim(),
-      points_cost: Math.trunc(Number(cost)),
-      value_by_currency: VALUE_TYPES.includes(type) ? { [currency]: value.trim() } : null,
-      percent_value: type === 'percent_off' ? percent.trim() : null,
-      min_order_by_currency:
-        codeReward && minOrder.trim() !== '' ? { [currency]: minOrder.trim() } : null,
-      ...(codeReward ? { voucher_validity_days: Math.trunc(Number(validity)) } : {}),
-      max_per_member: optionalInt(limit),
-      stock_total: optionalInt(stock),
-      fulfillment_instructions:
-        type === 'custom' && instructions.trim() !== '' ? instructions.trim() : null,
-    };
-    try {
-      if (reward) {
-        await callOperation(client, loyaltyRewardUpdate, { id: reward.id, ...body });
-      } else {
-        await callOperation(client, loyaltyRewardCreate, { reward_type: type, ...body });
-      }
-      show({ message: t(m.rewards.saved) });
-      await queryClient.invalidateQueries();
-      onClose();
-    } catch (error) {
-      setProblem(problemOf(error).message ?? t(m.failed));
-    }
-  };
-
-  const formId = 'loyalty-reward-form';
-  return (
-    <Sheet
-      open
-      size="md"
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title={reward ? t(m.rewards.editTitle) : t(m.rewards.newTitle)}
-      footer={
-        <>
-          <Button onClick={onClose}>{t(m.rewards.cancel)}</Button>
-          <Button type="submit" form={formId} variant="primary">
-            {t(m.rewards.save)}
-          </Button>
-        </>
-      }
-    >
-      <form
-        id={formId}
-        className="flex flex-col gap-3"
-        data-testid="loyalty-reward-form"
-        onSubmit={(event) => {
-          void submit(event);
-        }}
-      >
-        <label className="flex flex-col gap-1 text-sm">
-          {t(m.rewards.field.type)}
-          <Select
-            aria-label={t(m.rewards.field.type)}
-            value={type}
-            disabled={reward !== null}
-            onValueChange={(next) => {
-              setType(next as RewardType);
-            }}
-            options={LOYALTY_REWARD_TYPE_VALUES.filter((item) => item !== 'free_product').map(
-              (item) => ({ value: item, label: t(m.rewards.type[item]) }),
-            )}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          {t(m.rewards.field.name)}
-          <Input
-            required
-            maxLength={120}
-            value={name}
-            onChange={(event) => {
-              setName(event.target.value);
-            }}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          {t(m.rewards.field.description)}
-          <Input
-            maxLength={1000}
-            value={description}
-            onChange={(event) => {
-              setDescription(event.target.value);
-            }}
-          />
-        </label>
-        <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1 text-sm">
-            {t(m.rewards.field.cost)}
-            <Input
-              required
-              type="number"
-              min={1}
-              value={cost}
-              onChange={(event) => {
-                setCost(event.target.value);
-              }}
-            />
-          </label>
-          {VALUE_TYPES.includes(type) ? (
-            <label className="flex flex-col gap-1 text-sm">
-              {t(m.rewards.field.value, { currency })}
-              <Input
-                required
-                inputMode="decimal"
-                value={value}
-                onChange={(event) => {
-                  setValue(event.target.value);
-                }}
-              />
-            </label>
-          ) : null}
-          {type === 'percent_off' ? (
-            <label className="flex flex-col gap-1 text-sm">
-              {t(m.rewards.field.percent)}
-              <Input
-                required
-                inputMode="decimal"
-                value={percent}
-                onChange={(event) => {
-                  setPercent(event.target.value);
-                }}
-              />
-            </label>
-          ) : null}
-          {codeReward ? (
-            <label className="flex flex-col gap-1 text-sm">
-              {t(m.rewards.field.minOrder, { currency })}
-              <Input
-                inputMode="decimal"
-                value={minOrder}
-                onChange={(event) => {
-                  setMinOrder(event.target.value);
-                }}
-              />
-            </label>
-          ) : null}
-          {codeReward ? (
-            <label className="flex flex-col gap-1 text-sm">
-              {t(m.rewards.field.validity)}
-              <Input
-                type="number"
-                min={1}
-                max={730}
-                value={validity}
-                onChange={(event) => {
-                  setValidity(event.target.value);
-                }}
-              />
-            </label>
-          ) : null}
-          <label className="flex flex-col gap-1 text-sm">
-            {t(m.rewards.field.limit)}
-            <Input
-              type="number"
-              min={1}
-              value={limit}
-              onChange={(event) => {
-                setLimit(event.target.value);
-              }}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            {t(m.rewards.field.stock)}
-            <Input
-              type="number"
-              min={0}
-              value={stock}
-              onChange={(event) => {
-                setStock(event.target.value);
-              }}
-            />
-          </label>
-        </div>
-        {type === 'custom' ? (
-          <label className="flex flex-col gap-1 text-sm">
-            {t(m.rewards.field.instructions)}
-            <Textarea
-              rows={3}
-              value={instructions}
-              onChange={(event) => {
-                setInstructions(event.target.value);
-              }}
-            />
-          </label>
-        ) : null}
-        {problem ? (
-          <p role="alert" className="text-danger text-sm">
-            {problem}
-          </p>
-        ) : null}
-      </form>
-    </Sheet>
   );
 }

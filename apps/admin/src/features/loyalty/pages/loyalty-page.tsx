@@ -154,6 +154,7 @@ export function LoyaltyPage() {
             program={program}
             canWrite={canWrite}
             canAdjust={can(dashboard.permissions, 'loyalty:adjust_points')}
+            timeZone={dashboard.store_settings.timezone}
           />
         ) : null}
         {tab === 'referrals' ? (

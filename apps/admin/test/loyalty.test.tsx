@@ -8,7 +8,9 @@ import {
   PAGE_INFO,
   PROGRAM,
   renderLoyalty as render,
+  REWARD,
   RULE,
+  TIER,
   type Call,
 } from './loyalty-fixture';
 
@@ -322,6 +324,112 @@ describe('loyalty dashboard (F20 §12)', () => {
         threshold_value: '3000',
         earn_multiplier: '2',
         benefits: { free_shipping: { enabled: true }, signup_bonus_on_reach: { points: 100 } },
+      });
+    });
+  });
+
+  it('edits the early access and free shipping of a tier and keeps what it does not show', async () => {
+    const calls: Call[] = [];
+    const gold = {
+      ...TIER,
+      id: 'ltr_gold',
+      name: 'Gold',
+      rank: 1,
+      threshold_value: '1000',
+      benefits: {
+        free_shipping: {
+          enabled: true,
+          channel_ids: ['chn_pl_prod'],
+          min_order_amount: { EUR: '20.00' },
+        },
+        early_access: { enabled: true, hours_before: 24, collection_ids: ['col_drops'] },
+        custom_perks: [{ title: 'Priority support', description: 'By phone' }],
+      },
+    };
+    render({ ...PROGRAM, status: 'active' }, ['loyalty:read', 'loyalty:write'], calls, {
+      handle: (url, init) =>
+        url.startsWith('/env/api/loyalty/tiers')
+          ? init?.method === 'PATCH'
+            ? json(200, gold)
+            : json(200, { items: [TIER, gold], page_info: PAGE_INFO })
+          : undefined,
+    });
+    await screen.findByTestId('loyalty-overview');
+    await userEvent.click(screen.getByRole('tab', { name: 'Tiers' }));
+    const tab = await screen.findByTestId('loyalty-tiers');
+    await userEvent.click(
+      (await within(tab).findAllByRole('button', { name: 'Edit' }))[1] as never,
+    );
+    const form = await screen.findByTestId('loyalty-tier-form');
+    expect(within(form).getByRole('link', { name: 'Translations' }).getAttribute('href')).toContain(
+      '/translations/loyalty_tier/ltr_gold',
+    );
+    expect(
+      within(form).getByText('Early access for collections (empty: every product)'),
+    ).toBeTruthy();
+    await userEvent.type(within(form).getByLabelText('Free shipping from (PLN, optional)'), '100');
+    const hours = within(form).getByLabelText('Early access (hours)');
+    await userEvent.clear(hours);
+    await userEvent.type(hours, '48');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(
+        calls.find((call) => call.url === '/env/api/loyalty/tiers/ltr_gold' && call.body !== null)
+          ?.body,
+      ).toMatchObject({
+        icon_asset_id: null,
+        benefits: {
+          free_shipping: {
+            enabled: true,
+            channel_ids: ['chn_pl_prod'],
+            min_order_amount: { EUR: '20.00', PLN: '100' },
+          },
+          early_access: { enabled: true, hours_before: 48, collection_ids: ['col_drops'] },
+          custom_perks: [{ title: 'Priority support', description: 'By phone' }],
+        },
+      });
+    });
+  });
+
+  it('edits a free-product reward: products, where it is used, limit and tier', async () => {
+    const calls: Call[] = [];
+    const reward = {
+      ...REWARD,
+      name: 'Shaker',
+      reward_type: 'free_product',
+      redeem_in: 'both',
+      free_product_variant_ids: ['var_red', 'var_blue'],
+    };
+    render({ ...PROGRAM, status: 'active' }, ['loyalty:read', 'loyalty:write'], calls, {
+      handle: (url, init) =>
+        url.startsWith('/env/api/loyalty/rewards')
+          ? json(200, init?.method === 'PATCH' ? reward : { items: [reward], page_info: PAGE_INFO })
+          : undefined,
+    });
+    await screen.findByTestId('loyalty-overview');
+    await userEvent.click(screen.getByRole('tab', { name: 'Rewards' }));
+    const tab = await screen.findByTestId('loyalty-rewards');
+    await userEvent.click(await within(tab).findByRole('button', { name: 'Edit' }));
+    const form = await screen.findByTestId('loyalty-reward-form');
+    await userEvent.click(within(form).getByRole('button', { name: 'Remove var_blue' }));
+    await userEvent.click(within(form).getByRole('combobox', { name: 'Used in' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Checkout only' }));
+    await userEvent.type(within(form).getByLabelText('Per member (optional)'), '1');
+    await userEvent.click(within(form).getByRole('combobox', { name: 'Per' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Month' }));
+    await userEvent.click(within(form).getByRole('checkbox', { name: 'Members can use it' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(
+        calls.find((call) => call.url === '/env/api/loyalty/rewards/lrw_1' && call.body !== null)
+          ?.body,
+      ).toMatchObject({
+        free_product_variant_ids: ['var_red'],
+        redeem_in: 'checkout',
+        max_per_member: 1,
+        limit_period: 'month',
+        min_tier_rank: null,
+        status: 'inactive',
       });
     });
   });

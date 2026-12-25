@@ -18,6 +18,7 @@ import { Button, ConfirmDialog, Input, Select, Switch, useToast } from '../../..
 import { referralProgramQuery, referralsQuery } from '../api/queries';
 import { loyaltyMessages } from '../lib/messages';
 import { problemOf } from '../lib/problem';
+import { TranslationsLink } from './translations-link';
 
 const m = loyaltyMessages;
 type RefereeType = 'none' | 'points' | 'store_credit';
@@ -349,6 +350,7 @@ function ProgramForm({
           />
         </label>
       </div>
+      {program ? <TranslationsLink entityType="referral_program" entityId={program.id} /> : null}
       {problem ? (
         <p role="alert" className="text-bad-fg text-sm">
           {problem}

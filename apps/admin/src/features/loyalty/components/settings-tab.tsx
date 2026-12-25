@@ -44,6 +44,7 @@ import {
   ProblemList,
   returnTone,
 } from './program-fields';
+import { TranslationsLink } from './translations-link';
 
 const m = loyaltyMessages;
 type Channel = { id: string; name: string; currency: string };
@@ -91,6 +92,7 @@ export function SettingsTab({
   return (
     <div className="flex flex-col gap-6">
       <ProgramSections environmentId={environmentId} program={program} editable={editable} />
+      <TranslationsLink entityType="loyalty_program" entityId={program.id} />
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-semibold">{t(m.settings.channels)}</h2>
         {program.channels.length === 0 ? (
