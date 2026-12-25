@@ -559,11 +559,13 @@ export const reviewBulkModerate = registry.define({
   kind: 'action',
   title: 'Moderate reviews in bulk',
   summary:
-    'Applies one moderation action to up to 100 reviews; answers how many changed and the errors.',
+    'Applies one moderation action to up to 100 reviews, with the same reason, staff note and author notification for each; answers how many changed and the errors.',
   input: z.object({
     ids: z.array(Id).min(1).max(100),
     action: ModerateAction,
     reason: z.enum(REVIEW_MODERATION_REASON_VALUES).optional(),
+    note: z.string().max(1000).nullable().optional(),
+    notify_author: z.boolean().optional(),
   }),
   output: z.object({
     updated: z.number().int(),

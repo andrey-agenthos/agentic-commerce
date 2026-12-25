@@ -67,25 +67,21 @@ export function RejectDialog({
             options={REJECT_REASONS.map((value) => ({ value, label: t(m.reason[value]) }))}
           />
         </label>
-        {bulk ? null : (
-          <>
-            <label className="flex flex-col gap-1 text-sm">
-              {t(m.reject.note)}
-              <Textarea
-                rows={3}
-                maxLength={1000}
-                value={note}
-                onChange={(event) => {
-                  setNote(event.target.value);
-                }}
-              />
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox checked={notify} onCheckedChange={setNotify} />
-              {t(m.reject.notify)}
-            </label>
-          </>
-        )}
+        <label className="flex flex-col gap-1 text-sm">
+          {t(m.reject.note)}
+          <Textarea
+            rows={3}
+            maxLength={1000}
+            value={note}
+            onChange={(event) => {
+              setNote(event.target.value);
+            }}
+          />
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox checked={notify} onCheckedChange={setNotify} />
+          {t(m.reject.notify)}
+        </label>
       </div>
     </Dialog>
   );

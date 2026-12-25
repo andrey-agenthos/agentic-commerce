@@ -369,6 +369,45 @@ describe('F14.12 reviews', () => {
     expect(secondView.auto_moderation.author_flagged).toBe(true);
   });
 
+  it('rejects in bulk with one reason, note and author notification for each review', async () => {
+    const author = await shopper('Lejla', 'Mehić');
+    await buys(author, product(6));
+    await buys(author, product(7));
+    const ids: string[] = [];
+    for (const [index, body] of [
+      [6, 'Zvono radi, ali ništa posebno.'],
+      [7, 'Veslo je u redu za cijenu.'],
+    ] as const) {
+      const submitted = ok<Submitted>(
+        await submit(author.token, { product_id: product(index).id, rating: 4, body }),
+      );
+      ids.push(submitted.review.id);
+    }
+    const result = ok<{ updated: number; errors: unknown[] }>(
+      await post('/review/bulk-moderate', {
+        ids: [...ids, ids[0] ?? ''],
+        action: 'reject',
+        reason: 'off_topic',
+        note: 'Ne govori o proizvodu.',
+        notify_author: true,
+      }),
+    );
+    // The repeated id is refused: the review is rejected by then.
+    expect(result).toEqual({ updated: 2, errors: [{ id: ids[0], code: 'STATE_TRANSITION' }] });
+    for (const id of ids) {
+      const view = ok<Review & { moderation_note: string | null }>(await get(`/review/${id}`));
+      expect(view.status).toBe('rejected');
+      expect(view.moderation_reason).toBe('off_topic');
+      expect(view.moderation_note).toBe('Ne govori o proizvodu.');
+    }
+    const rejected = (await eventsOf('review.rejected')).filter((event) =>
+      ids.includes((event.data as { id: string }).id),
+    );
+    expect(
+      rejected.map((event) => (event.data as { notify_author: boolean }).notify_author),
+    ).toEqual([true, true]);
+  });
+
   it('lets others vote but not the author (AC-F14-23), and hides a review after 3 reports (AC-F14-20)', async () => {
     const author = await shopper('Lejla', 'Mujić');
     await buys(author, product(3));

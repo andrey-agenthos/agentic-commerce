@@ -10,7 +10,7 @@ import { reviewsMessages as m } from '../lib/messages';
 import { problemMessage } from '../lib/problem';
 import type { ReviewsSearch } from '../lib/search';
 import { ReviewFilterRow, filtersOf } from './filters';
-import { RejectDialog, type ModerationReason } from './reject-dialog';
+import { RejectDialog, type Rejection } from './reject-dialog';
 import { ReviewPanel, type ReviewPermissions } from './review-panel';
 
 const SHORTCUTS: Record<string, string | undefined> = {
@@ -93,12 +93,18 @@ export function QueueTab({
     };
   }, [order, currentId, onSearch]);
 
-  const bulk = async (action: 'approve' | 'reject', reason?: ModerationReason) => {
+  const bulk = async (action: 'approve' | 'reject', rejection?: Rejection) => {
     try {
       const result = await callOperation({ ...api, environmentId }, reviewBulkModerate, {
         ids: picked,
         action,
-        ...(reason === undefined ? {} : { reason }),
+        ...(rejection === undefined
+          ? {}
+          : {
+              reason: rejection.reason,
+              note: rejection.note,
+              notify_author: rejection.notify,
+            }),
       });
       show({
         message:
@@ -307,9 +313,9 @@ export function QueueTab({
           onClose={() => {
             setBulkRejecting(false);
           }}
-          onSubmit={({ reason }) => {
+          onSubmit={(rejection) => {
             setBulkRejecting(false);
-            void bulk('reject', reason);
+            void bulk('reject', rejection);
           }}
         />
       ) : null}
