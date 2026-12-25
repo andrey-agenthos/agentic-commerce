@@ -187,6 +187,11 @@ export const reasonMessages = {
   fields: {
     description: msg('reasons.field.description', 'Description'),
     appliesTo: msg('reasons.field.applies_to', 'Used for'),
+    translations: msg('reasons.field.translations', 'Translations'),
+    noTranslations: msg(
+      'reasons.field.no_translations',
+      'No translations. Customers see the name in the default language.',
+    ),
   },
   yes: msg('reasons.yes', 'Yes'),
   appliesTo: {

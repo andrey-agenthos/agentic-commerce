@@ -16,6 +16,13 @@ export const inputMessages = {
     key: 'inputs.image.min_size',
     source: 'At least {width} × {height} px.',
   }),
+  translationLocale: defineMessage({ key: 'inputs.translation.locale', source: 'Language' }),
+  translationAdd: defineMessage({ key: 'inputs.translation.add', source: 'Add translation' }),
+  translationRemove: defineMessage({
+    key: 'inputs.translation.remove',
+    source: 'Remove translation {locale}',
+  }),
+  translationOutdated: defineMessage({ key: 'inputs.translation.outdated', source: 'Outdated' }),
   tokenInsert: defineMessage({ key: 'inputs.token.insert', source: 'Insert a placeholder' }),
   tokenInsertOne: defineMessage({ key: 'inputs.token.insert_one', source: 'Insert {label}' }),
   moneyIncludesTax: defineMessage({ key: 'inputs.money.incl_tax', source: 'incl. VAT' }),

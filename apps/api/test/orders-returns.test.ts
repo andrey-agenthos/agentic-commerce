@@ -1,7 +1,9 @@
 import { decodePublicId, encodePublicId } from '@commerce/contracts';
-import { db, sql } from '@commerce/db';
+import { db, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DiscountRefundCredits } from '../src/discounts/refund-credits.js';
+import { resolveOrderDependencies } from '../src/orders/ports.js';
+import { returnDeadlines } from '../src/orders/return-deadlines.js';
 import { errorOf, startCatalogApp, type CatalogApp, type Json } from './support/catalog-app.js';
 import {
   MemoryPayments,
@@ -34,6 +36,7 @@ let app: CatalogApp;
 let admin: string;
 let world: ReturnType<typeof orderWorld>;
 
+const get = (url: string) => app.call(admin, 'GET', url);
 const post = (url: string, body: Json = {}) => app.call(admin, 'POST', url, body);
 
 type ReturnBody = {
@@ -52,7 +55,10 @@ type ReturnBody = {
 };
 
 /** A paid order of 3 units (30.00 each), fulfilled and delivered from a fresh warehouse. */
-async function deliveredOrder(settings: Json = {}, extra: { customerId?: string } = {}) {
+async function deliveredOrder(
+  settings: Json = {},
+  extra: { customerId?: string; online?: string } = {},
+) {
   const wh = await world.warehouse();
   const channel = await world.channel([wh], settings);
   const variant = await world.variant();
@@ -71,7 +77,12 @@ async function deliveredOrder(settings: Json = {}, extra: { customerId?: string 
       reason: 'Test payment',
     }),
   );
-  payments.pay(order.uuid, '90.00', 'Visa •4242', decodePublicId('txn', made.id));
+  // The part of the 90.00 the provider can return; the rest was paid outside the store.
+  const online = extra.online ?? '90.00';
+  if (Number(online) > 0) {
+    payments.pay(order.uuid, online, 'Visa •4242', decodePublicId('txn', made.id));
+  }
+  payments.charge(order.uuid, (90 - Number(online)).toFixed(2));
   const fulfilled = ok<{ fulfillments: { id: string }[] }>(
     await post(`/order/${order.id}/fulfill`, {
       lines: [{ order_line_id: order.lines[0], quantity: 3 }],
@@ -79,6 +90,9 @@ async function deliveredOrder(settings: Json = {}, extra: { customerId?: string 
   );
   const fulfillment = fulfilled.fulfillments[0] as { id: string };
   ok(await post(`/fulfillment/${fulfillment.id}/mark-delivered`, {}));
+  // The dashboard shows "Return items" from it.
+  const delivered = ok<{ available_actions: string[] }>(await get(`/order/${order.id}`));
+  expect(delivered.available_actions).toContain('return');
   return { wh, variant, order };
 }
 
@@ -134,6 +148,42 @@ describe('return reasons (F18.11)', () => {
       code: 'UNIQUE',
     });
     ok(await app.call(admin, 'DELETE', `/return-reason/${made.id}`, {}));
+  });
+
+  it('§5.10: the defaults come translated, a reason is translated per enabled locale', async () => {
+    type Reason = {
+      id: string;
+      code: string;
+      translations: { locale: string; name: string | null; is_outdated: boolean }[];
+    };
+    const listed = ok<{ items: Reason[] }>(await app.call(admin, 'GET', '/return-reason'));
+    const small = listed.items.find((item) => item.code === 'size_too_small');
+    expect(small?.translations).toContainEqual(
+      expect.objectContaining({ locale: 'bs', name: 'Premala veličina', is_outdated: false }),
+    );
+    const { id } = ok<Reason>(
+      await post('/return-reason', { code: 'scratched', name: 'Scratched' }),
+      201,
+    );
+    const translate = (body: Json) => post(`/return-reason/${id}/translate`, body);
+    expect(errorOf(await translate({ locale: 'fr', name: 'Rayé' }))).toMatchObject({
+      field: 'locale',
+      details: { reason: 'locale_not_enabled' },
+    });
+    await app.inEnvironment(() =>
+      db
+        .insert(schema.environmentLocale)
+        .values({ locale: 'bs', is_default: false, is_active: true, text_direction: 'ltr' })
+        .onConflictDoNothing(),
+    );
+    expect(ok<Reason>(await translate({ locale: 'bs', name: 'Izgrebano' })).translations).toEqual([
+      expect.objectContaining({ locale: 'bs', name: 'Izgrebano', is_outdated: false }),
+    ]);
+    const renamed = ok<Reason>(
+      await app.call(admin, 'PATCH', `/return-reason/${id}`, { name: 'Has scratches' }),
+    );
+    expect(renamed.translations[0]?.is_outdated).toBe(true);
+    expect(ok<Reason>(await translate({ locale: 'bs', name: null })).translations).toEqual([]);
   });
 });
 
@@ -374,5 +424,217 @@ describe('returns (F18.11)', () => {
     );
     expect(none.items).toEqual([]);
     expect(errorOf(await query({ carrier: { eq: 'x' } }))).toMatchObject({ code: 'INVALID' });
+  });
+
+  type Preview = {
+    basis: string;
+    refunds: { amount: string; fees: string }[];
+    store_credit: { amount: string; bonus: string; fees: string } | null;
+    problems: string[];
+  };
+  const preview = (id: string) => app.call(admin, 'GET', `/return/${id}/preview-resolution`);
+
+  it('previews what completion pays, changes the resolution of a line and does the same', async () => {
+    ok(await post('/customer', { email: 'preview-return@example.com' }), 201);
+    const customerId = await app.inEnvironment(
+      async () =>
+        (
+          await db.execute<{ id: string }>(
+            sql`select id from customer where email = 'preview-return@example.com'`,
+          )
+        ).rows[0]?.id as string,
+    );
+    const { order } = await deliveredOrder(
+      { store_credit_bonus_percent: '10', restocking_fee_percent: '10' },
+      { customerId },
+    );
+    const line = (reason_code: string) => ({
+      order_line_id: order.lines[0],
+      quantity: 1,
+      reason_code,
+    });
+    const made = ok<ReturnBody>(
+      await post('/return', {
+        order_id: order.id,
+        lines: [line('changed_mind'), line('size_too_small')],
+        approve_now: true,
+      }),
+      201,
+    );
+    // 2 × 30.00, both the customer's fault: 10 % restocking fee on 60.00.
+    expect(ok<Preview>(await preview(made.id))).toMatchObject({
+      basis: 'approved',
+      refunds: [{ amount: '54.00', fees: '6.00' }],
+      store_credit: null,
+      problems: [],
+    });
+
+    const [first, second] = made.lines;
+    ok(
+      await post(`/return/${made.id}/update-lines`, {
+        lines: [
+          { return_line_id: first?.id, resolution: 'store_credit' },
+          { return_line_id: second?.id, restock_decision: 'do_not_restock' },
+        ],
+      }),
+    );
+    // BR-F18-57: the fees stay on the refund while it can carry them.
+    expect(ok<Preview>(await preview(made.id))).toMatchObject({
+      refunds: [{ amount: '24.00', fees: '6.00' }],
+      store_credit: { amount: '30.00', bonus: '3.00', fees: '0.00' },
+    });
+    expect(
+      errorOf(
+        await post(`/return/${made.id}/update-lines`, {
+          lines: [{ return_line_id: first?.id, resolution: 'exchange' }],
+        }),
+      ),
+    ).toMatchObject({ field: 'lines.0.exchange_variant_id' });
+
+    const received = ok<ReturnBody>(
+      await post(`/return/${made.id}/receive`, {
+        items: made.lines.map((entry) => ({ return_line_id: entry.id, quantity_received: 1 })),
+      }),
+    );
+    expect(received.lines.map((entry) => entry.quantity_restocked)).toEqual([1, 0]);
+    expect(
+      errorOf(
+        await post(`/return/${made.id}/update-lines`, {
+          lines: [{ return_line_id: second?.id, restock_decision: 'restock' }],
+        }),
+      ),
+    ).toMatchObject({ details: { reason: 'already_received' } });
+    const shown = ok<Preview>(await preview(made.id));
+    expect(shown.basis).toBe('received');
+    ok(await post(`/return/${made.id}/complete`, {}));
+    const refunds = await app.inEnvironment(
+      async () =>
+        (
+          await db.execute<{ method: string; amount: string }>(sql`
+            select method, round(amount, 2)::text as amount from order_refund
+            where order_id = ${order.uuid}::uuid order by method`)
+        ).rows,
+    );
+    expect(refunds).toEqual([
+      { method: 'original_payment', amount: shown.refunds[0]?.amount },
+      { method: 'store_credit', amount: shown.store_credit?.amount },
+    ]);
+    expect(errorOf(await preview(made.id))).toMatchObject({ code: 'STATE_TRANSITION' });
+
+    // §12.5: the list filters by customer, resolution and reason of any line.
+    const list = async (query: string) =>
+      ok<{ items: ReturnBody[]; total_count?: number }>(
+        await app.call(admin, 'GET', `/return?${query}`),
+      );
+    const customer = `customer_id=${encodePublicId('cus', customerId)}`;
+    expect((await list(`${customer}&include_total=true`)).total_count).toBe(1);
+    expect((await list(`${customer}&resolution=store_credit`)).items).toHaveLength(1);
+    expect((await list(`${customer}&resolution=exchange`)).items).toHaveLength(0);
+    const filter = (value: Json) => `filter=${encodeURIComponent(JSON.stringify(value))}`;
+    expect((await list(`${customer}&${filter({ overdue: { eq: true } })}`)).items).toHaveLength(0);
+  });
+
+  it.each([
+    { online: '0', refunds: [{ method: 'manual', amount: '60.00' }] },
+    {
+      online: '20.00',
+      refunds: [
+        { method: 'original_payment', amount: '20.00' },
+        { method: 'manual', amount: '40.00' },
+      ],
+    },
+  ])(
+    'completes a return of an order paid outside the store ($online online)',
+    async ({ online, refunds }) => {
+      const { order } = await deliveredOrder({}, { online });
+      const made = ok<ReturnBody>(
+        await post('/return', {
+          order_id: order.id,
+          lines: [{ order_line_id: order.lines[0], quantity: 2, resolution: 'refund' }],
+          approve_now: true,
+        }),
+        201,
+      );
+      ok(
+        await post(`/return/${made.id}/receive`, {
+          items: [{ return_line_id: made.lines[0]?.id, quantity_received: 2 }],
+        }),
+      );
+      const shown = ok<Preview>(await preview(made.id));
+      expect(shown.problems).toEqual([]);
+      expect(shown.refunds).toMatchObject(refunds);
+      const completed = ok<ReturnBody>(await post(`/return/${made.id}/complete`, {}));
+      expect(completed.status).toBe('completed');
+      expect(completed.refund_ids).toHaveLength(refunds.length);
+      const listed = await app.inEnvironment(
+        async () =>
+          (
+            await db.execute<{ id: string; status: string; amount: string }>(sql`
+              select id, status, round(amount, 2)::text as amount from order_refund
+              where order_id = ${order.uuid}::uuid and method = 'manual'`)
+          ).rows,
+      );
+      const manual = listed[0];
+      // Staff execute it once the customer has the money.
+      expect(manual).toMatchObject({ status: 'granted', amount: refunds.at(-1)?.amount });
+      expect(
+        ok(await post(`/order-refund/${encodePublicId('rfd', manual?.id ?? '')}/execute`)),
+      ).toMatchObject({
+        status: 'succeeded',
+      });
+    },
+  );
+
+  it('§7.3: an approved return is reminded 3 days before its deadline, then cancelled', async () => {
+    const DAY = 86_400_000;
+    const { order } = await deliveredOrder({ return_ship_by_days: 14 });
+    const open = async (extra: Json = {}) =>
+      ok<ReturnBody>(
+        await post('/return', {
+          order_id: order.id,
+          lines: [{ order_line_id: order.lines[0], quantity: 1 }],
+          approve_now: true,
+          ...extra,
+        }),
+        201,
+      );
+    const waiting = await open();
+    const moving = await open();
+    const kept = await open({ return_method: 'keep_item' });
+    ok(await post(`/return/${moving.id}/mark-in-transit`, {}));
+    const job = returnDeadlines(resolveOrderDependencies(deps));
+    const run = (days: number) =>
+      app.inEnvironment(() =>
+        job.runEnvironment(
+          {
+            organizationId: app.orgId,
+            storeId: app.env.storeId,
+            environmentId: app.env.id,
+            type: 'production',
+          },
+          new Date(Date.now() + days * DAY),
+        ),
+      );
+    const statusOf = async (id: string) =>
+      ok<ReturnBody>(await app.call(admin, 'GET', `/return/${id}`)).status;
+    const reminders = async () =>
+      (await app.eventsOf('order.return.deadline_approaching')).filter(
+        (event) => event.subject_id === decodePublicId('ret', waiting.id),
+      ).length;
+
+    await run(10);
+    expect(await reminders()).toBe(0);
+    await run(12);
+    await run(13);
+    expect(await reminders()).toBe(1);
+    expect(await statusOf(waiting.id)).toBe('approved');
+    await run(15);
+    expect(
+      ok<{ status: string; cancellation_reason: string }>(
+        await app.call(admin, 'GET', `/return/${waiting.id}`),
+      ),
+    ).toMatchObject({ status: 'cancelled', cancellation_reason: 'deadline_passed' });
+    expect(await statusOf(moving.id)).toBe('in_transit');
+    expect(await statusOf(kept.id)).toBe('approved');
   });
 });

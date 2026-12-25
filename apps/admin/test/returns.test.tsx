@@ -1,7 +1,8 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { renderDashboard } from './dashboard-fixture';
+import { page, variant } from './products-fixture';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
@@ -19,7 +20,9 @@ const PAGE = {
 const LINE = {
   id: 'rtl_1',
   order_line_id: 'orl_1',
+  product_id: 'prd_1',
   product_name: 'Linen shirt',
+  variant_name: 'Blue / M',
   sku: 'LS-1',
   quantity_requested: 2,
   quantity_approved: 0,
@@ -36,6 +39,16 @@ const LINE = {
   exchange_variant_id: null,
   exchange_quantity: null,
   exchange_order_line_id: null,
+  photo_asset_ids: [],
+};
+
+const PREVIEW = {
+  currency: 'BAM',
+  basis: 'requested',
+  refunds: [{ method: 'original_payment', amount: '95.00', fees: '5.00', lines: [] }],
+  store_credit: null,
+  exchange: null,
+  problems: ['amount_not_available'],
 };
 
 const RETURN = {
@@ -71,6 +84,8 @@ const RETURN = {
   completed_at: null,
   cancelled_at: null,
   version: 1,
+  channel_id: 'chn_1',
+  customer: { id: 'cus_1', name: 'Ana Anic', email: 'ana@example.test' },
 };
 
 const BASE = '/demo/webshop/production';
@@ -93,6 +108,9 @@ function render(path: string, item: unknown, permissions: string[], calls: Call[
         method: init?.method ?? 'GET',
         ...(typeof init?.body === 'string' ? { body: init.body } : {}),
       });
+      if (url.startsWith('/env/api/return/ret_1/preview-resolution')) return json(200, PREVIEW);
+      if (url.startsWith('/env/api/variant'))
+        return json(200, page([variant(2, { id: 'var_2', display_name: 'Linen shirt L' })]));
       if (url.startsWith('/env/api/return/ret_1/')) return json(200, item);
       if (url.startsWith('/env/api/return/ret_1')) return json(200, item);
       if (url.startsWith('/env/api/return')) return json(200, { items: [item], ...PAGE });
@@ -118,7 +136,7 @@ describe('returns (F18.11, §12.5)', () => {
     const calls: Call[] = [];
     render(`${BASE}/returns/ret_1`, RETURN, ALL, calls);
     expect(await screen.findByRole('heading', { name: 'Return R-0007' })).toBeTruthy();
-    expect(screen.getByText('Linen shirt')).toBeTruthy();
+    expect(screen.getByText('Linen shirt · Blue / M')).toBeTruthy();
     expect(screen.getByText('Too small · Size up')).toBeTruthy();
     expect(screen.getByText('Too small for me')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
@@ -181,6 +199,92 @@ describe('returns (F18.11, §12.5)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Complete return' }));
     await userEvent.click(dialogButton('Complete return'));
     expect(calls.some((entry) => entry.url === '/env/api/return/ret_1/complete')).toBe(true);
+  });
+
+  it('shows who returns what, and approves the selected returns together', async () => {
+    const calls: Call[] = [];
+    render(`${BASE}/returns`, RETURN, ALL, calls);
+    expect(await screen.findByText('Ana Anic')).toBeTruthy();
+    expect(screen.getByText('Too small')).toBeTruthy();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select R-0007' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(screen.getByRole('dialog', { name: 'Approve 1 return?' })).toBeTruthy();
+    await userEvent.click(dialogButton('Approve'));
+    expect(calls.some((entry) => entry.url === '/env/api/return/ret_1/approve')).toBe(true);
+  });
+
+  it('exports the selected returns, one row per line', async () => {
+    const calls: Call[] = [];
+    const blobs: Blob[] = [];
+    const create: unknown = Reflect.get(URL, 'createObjectURL');
+    const revoke: unknown = Reflect.get(URL, 'revokeObjectURL');
+    URL.createObjectURL = (blob: Blob) => {
+      blobs.push(blob);
+      return '#file';
+    };
+    URL.revokeObjectURL = () => undefined;
+    try {
+      render(`${BASE}/returns`, RETURN, ['returns:read'], calls);
+      await userEvent.click(await screen.findByRole('checkbox', { name: 'Select R-0007' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Export' }));
+      await userEvent.click(dialogButton('Export'));
+      await waitFor(() => {
+        expect(blobs).toHaveLength(1);
+      });
+    } finally {
+      Reflect.set(URL, 'createObjectURL', create);
+      Reflect.set(URL, 'revokeObjectURL', revoke);
+    }
+    const [, row] = (await (blobs[0] as Blob).text()).trim().split(/\r?\n/);
+    expect(row).toContain('R-0007');
+    expect(row).toContain('Ana Anic');
+    expect(row).toContain('Blue / M');
+    expect(
+      calls.some((entry) => decodeURIComponent(entry.url).includes('{"id":{"in":["ret_1"]}}')),
+    ).toBe(true);
+  });
+
+  it('shows what the customer gets and changes a line to an exchange', async () => {
+    const calls: Call[] = [];
+    render(`${BASE}/returns/ret_1`, RETURN, ALL, calls);
+    expect(await screen.findByText('Refund to the original payment')).toBeTruthy();
+    expect(screen.getByText('The payment does not have this much left to refund.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Change resolution' }));
+    await userEvent.click(screen.getByRole('combobox', { name: 'Resolution' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Exchange' }));
+    expect(dialogButton('Save').disabled).toBe(true);
+    await userEvent.click(screen.getByRole('combobox', { name: 'Exchange for' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Linen shirt L' }));
+    await userEvent.click(dialogButton('Save'));
+    const call = calls.find((entry) => entry.url === '/env/api/return/ret_1/update-lines');
+    expect(JSON.parse(call?.body ?? '{}')).toMatchObject({
+      lines: [
+        {
+          return_line_id: 'rtl_1',
+          resolution: 'exchange',
+          exchange_variant_id: 'var_2',
+          exchange_quantity: 2,
+        },
+      ],
+    });
+  });
+
+  it('counts received units by scanned SKU and sends the note', async () => {
+    const calls: Call[] = [];
+    const approved = { ...RETURN, status: 'approved', lines: [{ ...LINE, quantity_approved: 2 }] };
+    render(`${BASE}/returns/ret_1`, approved, ALL, calls);
+    await userEvent.click(await screen.findByRole('button', { name: 'Receive items' }));
+    const scan = screen.getByLabelText('Scan or type a SKU');
+    await userEvent.type(scan, 'ls-1{Enter}');
+    expect(screen.getByLabelText<HTMLInputElement>('Units received (up to 2)').value).toBe('1');
+    await userEvent.type(scan, 'nope{Enter}');
+    expect(screen.getByText('nope is not expected in this return')).toBeTruthy();
+    await userEvent.type(screen.getByLabelText('Inspection note'), 'Small stain');
+    await userEvent.click(dialogButton('Receive items'));
+    const call = calls.find((entry) => entry.url === '/env/api/return/ret_1/receive');
+    expect(JSON.parse(call?.body ?? '{}')).toMatchObject({
+      items: [{ return_line_id: 'rtl_1', quantity_received: 1, note: 'Small stain' }],
+    });
   });
 
   it('shows no actions to a reader', async () => {

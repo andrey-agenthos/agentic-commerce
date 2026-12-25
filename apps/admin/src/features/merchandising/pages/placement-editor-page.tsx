@@ -36,7 +36,7 @@ import {
 } from '../api/placement-queries';
 import { EXPERIMENT_TONE, ExperimentPanel } from '../components/experiment-panel';
 import { PlacementPreview } from '../components/placement-preview';
-import { TranslationRows } from '../components/translation-rows';
+import { TranslationRows } from '../../../shared/inputs';
 import { StrategyEditor } from '../components/strategy-editor';
 import { merchandisingMessages } from '../lib/messages';
 import {

@@ -264,7 +264,10 @@ describe('shopper returns', () => {
       reasons: { code: string; requires_comment: boolean }[];
       lines: { order_line_id: string; returnable_quantity: number; variant_name: string | null }[];
       return_methods: string[];
+      allowed_resolutions: string[];
     }>(await sf('POST', '/return/eligibility-mine', { order_id: order.id }, anna.token));
+    // Store credit lives on the customer's account (BR-F18-66); a guest is offered the refund only.
+    expect(eligibility.allowed_resolutions).toEqual(['refund', 'store_credit']);
     expect(eligibility.lines).toEqual([
       expect.objectContaining({
         order_line_id: order.line,
@@ -316,6 +319,24 @@ describe('shopper returns', () => {
       )?.code,
     ).toBe('RETURN_NOT_ALLOWED');
 
+    // A photo reason needs a description: shoppers cannot upload photos yet (F09).
+    expect(
+      eligibility.reasons.find((reason) => reason.code === 'defective')?.requires_comment,
+    ).toBe(true);
+    expect(
+      errorOf(await sf('POST', '/return/request-mine', line('defective'), anna.token))?.code,
+    ).toBe('RETURN_REASON_DETAILS_REQUIRED');
+    const defective = ok<ReturnOut>(
+      await sf(
+        'POST',
+        '/return/request-mine',
+        line('defective', { comment: 'The sole came off' }),
+        anna.token,
+      ),
+      201,
+    );
+    ok(await sf('POST', '/return/cancel-mine', { id: defective.id }, anna.token));
+
     const requested = ok<ReturnOut>(
       await sf(
         'POST',
@@ -349,9 +370,10 @@ describe('shopper returns', () => {
       ok<{ items: ReturnOut[] }>(await sf('POST', '/return/list-mine', {}, eve.token)).items,
     ).toEqual([]);
     expect(
-      ok<{ items: ReturnOut[] }>(await sf('POST', '/return/list-mine', { token: order.token }))
-        .items,
-    ).toHaveLength(1);
+      ok<{ items: ReturnOut[] }>(
+        await sf('POST', '/return/list-mine', { token: order.token }),
+      ).items.map((item) => item.id),
+    ).toEqual([requested.id, defective.id]);
     expect(
       ok<ReturnOut>(await sf('POST', '/return/get-mine', { id: requested.id }, anna.token)).number,
     ).toBe(requested.number);

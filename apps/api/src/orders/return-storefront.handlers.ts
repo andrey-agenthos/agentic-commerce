@@ -202,11 +202,18 @@ function shopperReturn(
 }
 
 /**
- * Resolutions a shopper may choose: refund when the channel allows it. Exchanges need a variant
- * choice the storefront does not offer yet; store credit is not executed by F18.11 part 1.
+ * Resolutions a shopper may choose of the ones the channel allows: a refund, or store credit when
+ * the order belongs to a customer account (BR-F18-66). An exchange needs a variant choice the
+ * storefront does not offer yet.
  */
-function shopperResolutions(allowed: readonly string[]): 'refund'[] {
-  return allowed.includes('refund') ? ['refund'] : [];
+function shopperResolutions(
+  allowed: readonly string[],
+  order: Pick<OrderRow, 'customer_id'>,
+): ('refund' | 'store_credit')[] {
+  return (['refund', 'store_credit'] as const).filter(
+    (resolution) =>
+      allowed.includes(resolution) && (resolution === 'refund' || order.customer_id !== null),
+  );
 }
 
 export function storefrontReturnHandlers(deps: OrderDependencies, handlers: OperationHandlers) {
@@ -282,7 +289,7 @@ export function storefrontReturnHandlers(deps: OrderDependencies, handlers: Oper
               );
       return {
         order_id: ord(order.id),
-        allowed_resolutions: shopperResolutions(settings.allowed_return_resolutions),
+        allowed_resolutions: shopperResolutions(settings.allowed_return_resolutions, order),
         return_methods:
           settings.return_label_mode === 'none'
             ? ['own_shipping' as const]
@@ -293,7 +300,8 @@ export function storefrontReturnHandlers(deps: OrderDependencies, handlers: Oper
             code: reason.code,
             name: translated?.name ?? reason.name,
             description: translated?.description ?? reason.description,
-            requires_comment: reason.requires_comment,
+            // Without storefront uploads (F09) a description stands in for the photo.
+            requires_comment: reason.requires_comment || reason.requires_photo,
             requires_photo: reason.requires_photo,
           };
         }),
@@ -321,7 +329,7 @@ export function storefrontReturnHandlers(deps: OrderDependencies, handlers: Oper
       if (input.return_method !== undefined && !methods.includes(input.return_method)) {
         throw invalid('return_method', 'not_offered');
       }
-      const resolutions: string[] = shopperResolutions(settings.allowed_return_resolutions);
+      const resolutions: string[] = shopperResolutions(settings.allowed_return_resolutions, order);
       if (!resolutions.includes(input.resolution)) {
         throw orderError('RETURN_NOT_ALLOWED', 'resolution', { reason: 'resolution_not_allowed' });
       }

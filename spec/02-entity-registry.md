@@ -513,6 +513,7 @@ Modules emit at least these events (payload = resource snapshot per 01 §9). Con
 | `order.cancelled` | F18 | W A L N | |
 | `order.refunded` (partial/full) | F18 | W A L N | |
 | `order.return.requested/approved/received/completed` | F18 | W A | |
+| `order.return.deadline_approaching` | F18 | W A | Once, 3 days before the ship-by date (F18.11) |
 | `voucher.code_redeemed` | F13 | W A N | |
 | `gift_card.issued/used/balance_changed/expiring/expired` | F13 | W A | |
 | `promotion.started/ended` | F13 | W A S | scheduler-driven; triggers re-pricing caches |

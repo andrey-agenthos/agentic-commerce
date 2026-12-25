@@ -2,6 +2,7 @@ import { ApiRequestError, callOperation, type ApiClientOptions } from '@commerce
 import {
   RESTOCK_DECISION_VALUES,
   RETURN_CONDITION_VALUES,
+  RETURN_METHOD_VALUES,
   returnApprove,
   returnCancel,
   returnComplete,
@@ -10,14 +11,18 @@ import {
   returnReject,
   type Return,
 } from '@commerce/contracts';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useT } from '../../../shared/i18n';
 import { Button, Checkbox, Dialog, Input, Select, Textarea } from '../../../shared/ui';
+import { useAccess } from '../../../shared/access';
+import { returnWarehousesQuery } from '../api/queries';
 import { returnMessages as m } from '../lib/return-messages';
+import { ReturnResolution } from './return-resolution';
 
 type Condition = (typeof RETURN_CONDITION_VALUES)[number];
 type Restock = (typeof RESTOCK_DECISION_VALUES)[number];
+type Method = (typeof RETURN_METHOD_VALUES)[number];
 type Kind = 'approve' | 'reject' | 'transit' | 'receive' | 'complete' | 'cancel';
 
 type Props = {
@@ -52,6 +57,22 @@ export function ReturnActions({ client, item, permissions }: Props) {
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [conditions, setConditions] = useState<Record<string, Condition>>({});
   const [restocks, setRestocks] = useState<Record<string, Restock>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [lineWarehouses, setLineWarehouses] = useState<Record<string, string>>({});
+  const [scan, setScan] = useState('');
+  const [scanned, setScanned] = useState(false);
+  const [scanProblem, setScanProblem] = useState<string | null>(null);
+  const [method, setMethod] = useState<Method>(item.return_method);
+  const [warehouse, setWarehouse] = useState(item.return_warehouse_id ?? '');
+  const access = useAccess();
+  const warehouses = useQuery({
+    ...returnWarehousesQuery(client, client.environmentId),
+    enabled: access.can('warehouses:read') && (dialog === 'approve' || dialog === 'receive'),
+  });
+  const warehouseOptions = (warehouses.data?.items ?? []).map((entry) => ({
+    value: entry.id,
+    label: entry.name,
+  }));
   const [waive, setWaive] = useState(false);
   const [notify, setNotify] = useState(true);
   const [closeRemaining, setCloseRemaining] = useState(false);
@@ -72,7 +93,20 @@ export function ReturnActions({ client, item, permissions }: Props) {
     setNotify(true);
     setCloseRemaining(false);
     setConditions({});
-    setRestocks({});
+    setRestocks(
+      Object.fromEntries(
+        item.lines.flatMap((line) =>
+          line.restock_decision === null ? [] : [[line.id, line.restock_decision]],
+        ),
+      ),
+    );
+    setNotes({});
+    setLineWarehouses({});
+    setScan('');
+    setScanned(false);
+    setScanProblem(null);
+    setMethod(item.return_method);
+    setWarehouse(item.return_warehouse_id ?? '');
     setQuantities(
       Object.fromEntries(
         item.lines.map((line) => [
@@ -97,6 +131,27 @@ export function ReturnActions({ client, item, permissions }: Props) {
     } finally {
       setBusy(false);
     }
+  };
+
+  /** A barcode reader types the SKU and Enter: one more unit of that line. */
+  const addScanned = () => {
+    const sku = scan.trim();
+    if (sku === '') return;
+    setScan('');
+    const lines = receivable.filter((line) => line.sku?.toLowerCase() === sku.toLowerCase());
+    if (lines.length === 0) {
+      setScanProblem(t(m.receive.scanUnknown, { sku }));
+      return;
+    }
+    const counted = scanned
+      ? quantities
+      : Object.fromEntries(receivable.map((line) => [line.id, '0']));
+    const open = lines.find((line) => (count(counted[line.id]) ?? 0) < outstanding(line));
+    setScanned(true);
+    setScanProblem(open ? null : t(m.receive.scanTooMany, { sku }));
+    setQuantities(
+      open ? { ...counted, [open.id]: String((count(counted[open.id]) ?? 0) + 1) } : counted,
+    );
   };
 
   const invalidApprove = item.lines.some((line) => {
@@ -180,6 +235,8 @@ export function ReturnActions({ client, item, permissions }: Props) {
                 return_line_id: line.id,
                 quantity_approved: count(quantities[line.id]) ?? 0,
               })),
+              return_method: method,
+              ...(warehouse === '' ? {} : { return_warehouse_id: warehouse }),
               waive_fees: waive,
             }),
           invalidApprove,
@@ -203,6 +260,26 @@ export function ReturnActions({ client, item, permissions }: Props) {
               </li>
             ))}
           </ul>
+          <Field label={t(m.approve.method)}>
+            <Select
+              aria-label={t(m.approve.method)}
+              value={method}
+              onValueChange={(value) => {
+                setMethod(value as Method);
+              }}
+              options={RETURN_METHOD_VALUES.map((value) => ({ value, label: t(m.method[value]) }))}
+            />
+          </Field>
+          {warehouseOptions.length > 0 && method !== 'keep_item' ? (
+            <Field label={t(m.approve.warehouse)}>
+              <Select
+                aria-label={t(m.approve.warehouse)}
+                value={warehouse}
+                onValueChange={setWarehouse}
+                options={warehouseOptions}
+              />
+            </Field>
+          ) : null}
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={waive} onCheckedChange={setWaive} />
             <span>{t(m.approve.waiveFees)}</span>
@@ -288,11 +365,15 @@ export function ReturnActions({ client, item, permissions }: Props) {
               items: receivable.map((line) => {
                 const condition = conditions[line.id];
                 const restock = restocks[line.id];
+                const note = (notes[line.id] ?? '').trim();
+                const lineWarehouse = lineWarehouses[line.id];
                 return {
                   return_line_id: line.id,
                   quantity_received: count(quantities[line.id]) ?? 0,
                   ...(condition ? { condition } : {}),
                   ...(restock ? { restock_decision: restock } : {}),
+                  ...(lineWarehouse ? { restock_warehouse_id: lineWarehouse } : {}),
+                  ...(note === '' ? {} : { note }),
                 };
               }),
               close_remaining: closeRemaining,
@@ -301,6 +382,29 @@ export function ReturnActions({ client, item, permissions }: Props) {
         )}
       >
         <div className="flex flex-col gap-3">
+          {receivable.some((line) => line.sku !== null) ? (
+            <div className="flex flex-col gap-1">
+              <Field label={t(m.receive.scan)}>
+                <Input
+                  value={scan}
+                  onChange={(event) => {
+                    setScan(event.target.value);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter') return;
+                    event.preventDefault();
+                    addScanned();
+                  }}
+                />
+              </Field>
+              <p
+                className={scanProblem === null ? 'text-muted-fg text-xs' : 'text-bad-fg text-xs'}
+                role="status"
+              >
+                {scanProblem ?? t(m.receive.scanHelp)}
+              </p>
+            </div>
+          ) : null}
           <ul className="flex flex-col gap-3">
             {receivable.map((line) => (
               <li key={line.id} className="flex flex-col gap-2 text-sm">
@@ -342,6 +446,27 @@ export function ReturnActions({ client, item, permissions }: Props) {
                       }))}
                     />
                   </Field>
+                  {warehouseOptions.length > 1 && restocks[line.id] !== 'do_not_restock' ? (
+                    <Field label={t(m.receive.warehouse)}>
+                      <Select
+                        aria-label={t(m.receive.warehouse)}
+                        value={lineWarehouses[line.id] ?? item.return_warehouse_id ?? ''}
+                        onValueChange={(value) => {
+                          setLineWarehouses({ ...lineWarehouses, [line.id]: value });
+                        }}
+                        options={warehouseOptions}
+                      />
+                    </Field>
+                  ) : null}
+                  <Field label={t(m.receive.note)}>
+                    <Input
+                      maxLength={1000}
+                      value={notes[line.id] ?? ''}
+                      onChange={(event) => {
+                        setNotes({ ...notes, [line.id]: event.target.value });
+                      }}
+                    />
+                  </Field>
                 </div>
               </li>
             ))}
@@ -362,7 +487,10 @@ export function ReturnActions({ client, item, permissions }: Props) {
           callOperation(client, returnComplete, { id: item.id }),
         )}
       >
-        {problemLine}
+        <div className="flex flex-col gap-3">
+          <ReturnResolution client={client} item={item} />
+          {problemLine}
+        </div>
       </Dialog>
 
       <Dialog

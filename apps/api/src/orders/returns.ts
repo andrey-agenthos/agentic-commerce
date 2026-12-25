@@ -6,6 +6,7 @@ import {
   orderError,
   resolveList,
   type Return,
+  type ReturnListItem,
   type ReturnReason,
   type returnApprove,
   type returnCancel,
@@ -17,13 +18,18 @@ import {
   type returnMarkInTransit,
   type returnReasonCreate,
   type returnReasonDelete,
+  type returnPreviewResolution,
   type returnReasonList,
+  type returnReasonTranslate,
   type returnReasonUpdate,
   type returnReceive,
   type returnReject,
+  type returnUpdateLines,
 } from '@commerce/contracts';
+import { createHash } from 'node:crypto';
 import { and, db, eq, inArray, newId, schema, sql } from '@commerce/db';
 import { environmentOf, writeAudit } from '../attributes/support.js';
+import { DbCategoryLocales } from '../categories/ports.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
@@ -31,20 +37,26 @@ import { currencyDecimals, formatAmount, parseAmount, toNumeric } from '../payme
 import {
   assertExchangeable,
   createExchangeOrder,
-  exchangeLinesOf,
   priceExchange,
   type ExchangeLine,
 } from './exchanges.js';
 import { allocateNumber } from './numbering.js';
 import type { OrderDependencies } from './ports.js';
 import { bundleParents, bundleShortfall } from './bundles.js';
+import {
+  computeReturnRefunds,
+  planResolution,
+  previewResolution,
+  refundInput,
+  valueOf,
+} from './return-resolution.js';
 import { rfdId } from './present.js';
 import {
   computeRefund,
   grant,
-  refundHandlers,
   ratioOf,
   requireMethodPermission,
+  type ComputedRefund,
   type RefundFields,
 } from './refunds.js';
 import { loadOrderSettings } from './settings.js';
@@ -79,6 +91,13 @@ const rtlId = (id: string) => encodePublicId('rtl', id);
 const rrsId = (id: string) => encodePublicId('rrs', id);
 const units = (value: string | null | undefined) => parseAmount(value ?? '0');
 const DAY_MS = 86_400_000;
+/** Statuses in which a return can still change (§7.3). */
+const OPEN: ReadonlySet<ReturnRow['status']> = new Set([
+  'requested',
+  'approved',
+  'in_transit',
+  'received',
+]);
 /** Resolutions executed so far; store credit (F13) comes later. */
 const EXECUTABLE = new Set(['refund', 'store_credit', 'exchange', 'none']);
 
@@ -111,16 +130,104 @@ const SEEDS: readonly (Partial<typeof schema.returnReason.$inferInsert> & {
   { code: 'other', name: 'Other', fault: 'neutral', requires_comment: true },
 ];
 
+/** The seeded names in the platform's other default languages; merchants edit them like any other. */
+const SEED_NAMES: Readonly<Record<string, Readonly<Record<'bs' | 'hr' | 'sr', string>>>> = {
+  changed_mind: {
+    bs: 'Predomislio/la sam se',
+    hr: 'Predomislio/la sam se',
+    sr: 'Predomislio/la sam se',
+  },
+  size_too_small: { bs: 'Premala veličina', hr: 'Premala veličina', sr: 'Premala veličina' },
+  size_too_large: { bs: 'Prevelika veličina', hr: 'Prevelika veličina', sr: 'Prevelika veličina' },
+  not_as_described: { bs: 'Ne odgovara opisu', hr: 'Ne odgovara opisu', sr: 'Ne odgovara opisu' },
+  damaged_in_transit: {
+    bs: 'Oštećeno u transportu',
+    hr: 'Oštećeno u dostavi',
+    sr: 'Oštećeno u transportu',
+  },
+  defective: { bs: 'Neispravan proizvod', hr: 'Neispravan proizvod', sr: 'Neispravan proizvod' },
+  wrong_item_sent: {
+    bs: 'Poslan pogrešan artikal',
+    hr: 'Poslan pogrešan artikl',
+    sr: 'Poslat pogrešan artikal',
+  },
+  arrived_late: { bs: 'Stiglo prekasno', hr: 'Stiglo prekasno', sr: 'Stiglo prekasno' },
+  better_price_found: {
+    bs: 'Našao/la sam bolju cijenu',
+    hr: 'Našao/la sam bolju cijenu',
+    sr: 'Našao/la sam bolju cenu',
+  },
+  other: { bs: 'Drugo', hr: 'Drugo', sr: 'Drugo' },
+};
+
 export async function ensureReturnReasons(): Promise<void> {
   const [any] = await db.select({ id: schema.returnReason.id }).from(schema.returnReason).limit(1);
   if (any) return;
-  await db
+  const [defaults] = await db
+    .select({ locale: schema.environmentLocale.locale })
+    .from(schema.environmentLocale)
+    .where(eq(schema.environmentLocale.is_default, true));
+  /** The name in the content default language when it is one of ours, else in English. */
+  const base = defaults?.locale.split('-')[0] ?? 'en';
+  const namesOf = (seed: { code: string; name: string }): Record<string, string> => ({
+    en: seed.name,
+    ...SEED_NAMES[seed.code],
+  });
+  const english = new Map(SEEDS.map((seed) => [seed.code, seed]));
+  const seeded = await db
     .insert(schema.returnReason)
-    .values(SEEDS.map((seed, index) => ({ ...seed, sort: index * 10 })))
-    .onConflictDoNothing();
+    .values(
+      SEEDS.map((seed, index) => ({
+        ...seed,
+        name: namesOf(seed)[base] ?? seed.name,
+        sort: index * 10,
+      })),
+    )
+    .onConflictDoNothing()
+    .returning();
+  const translations = seeded.flatMap((row) =>
+    Object.entries(namesOf(english.get(row.code) ?? row))
+      .filter(([, name]) => name !== row.name)
+      .map(([locale, name]) => ({
+        return_reason_id: row.id,
+        locale,
+        name,
+        source_hash: reasonSourceHash(row),
+      })),
+  );
+  if (translations.length > 0) {
+    await db.insert(schema.returnReasonTranslation).values(translations).onConflictDoNothing();
+  }
 }
 
-function presentReason(row: ReasonRow): ReturnReason {
+type TranslationRow = typeof schema.returnReasonTranslation.$inferSelect;
+
+/** Detects a translation whose default-language text changed since. */
+const reasonSourceHash = (row: Pick<ReasonRow, 'name' | 'description'>) =>
+  createHash('sha256')
+    .update(JSON.stringify([row.name, row.description]))
+    .digest('hex');
+
+const reasonTranslationsOf = (ids: readonly string[]): Promise<TranslationRow[]> =>
+  ids.length === 0
+    ? Promise.resolve([])
+    : db
+        .select()
+        .from(schema.returnReasonTranslation)
+        .where(inArray(schema.returnReasonTranslation.return_reason_id, [...ids]))
+        .orderBy(schema.returnReasonTranslation.locale);
+
+async function presentReasons(rows: readonly ReasonRow[]): Promise<ReturnReason[]> {
+  const translations = await reasonTranslationsOf(rows.map((row) => row.id));
+  return rows.map((row) =>
+    presentReason(
+      row,
+      translations.filter((entry) => entry.return_reason_id === row.id),
+    ),
+  );
+}
+
+function presentReason(row: ReasonRow, translations: readonly TranslationRow[]): ReturnReason {
   return {
     id: rrsId(row.id),
     code: row.code,
@@ -134,6 +241,14 @@ function presentReason(row: ReasonRow): ReturnReason {
     is_customer_selectable: row.is_customer_selectable,
     is_active: row.is_active,
     sort: row.sort,
+    translations: translations.map((entry) => ({
+      locale: entry.locale,
+      name: entry.name,
+      description: entry.description,
+      translated_by: entry.translated_by,
+      status: entry.status,
+      is_outdated: entry.source_hash !== reasonSourceHash(row),
+    })),
     version: row.version,
   };
 }
@@ -153,7 +268,9 @@ async function presentReturns(rows: readonly ReturnRow[]): Promise<Return[]> {
       : await db
           .select({
             id: schema.orderLine.id,
+            product_id: schema.orderLine.product_id,
             product_name: schema.orderLine.product_name,
+            variant_name: schema.orderLine.variant_name,
             sku: schema.orderLine.sku,
           })
           .from(schema.orderLine)
@@ -215,8 +332,11 @@ async function presentReturns(rows: readonly ReturnRow[]): Promise<Return[]> {
           return {
             id: rtlId(line.id),
             order_line_id: orlId(line.order_line_id),
+            product_id: orderLine?.product_id ? encodePublicId('prd', orderLine.product_id) : null,
             product_name: orderLine?.product_name ?? '',
+            variant_name: orderLine?.variant_name ?? null,
             sku: orderLine?.sku ?? null,
+            photo_asset_ids: line.photo_asset_ids.map((id) => encodePublicId('ast', id)),
             quantity_requested: line.quantity_requested,
             quantity_approved: line.quantity_approved,
             quantity_received: line.quantity_received,
@@ -251,6 +371,41 @@ async function presentReturns(rows: readonly ReturnRow[]): Promise<Return[]> {
     });
   }
   return out;
+}
+
+/** The rows of the returns list: with the customer and channel of the order. */
+async function withCustomers(rows: readonly ReturnRow[]): Promise<ReturnListItem[]> {
+  if (rows.length === 0) return [];
+  const orders = await db
+    .select({
+      id: schema.salesOrder.id,
+      channel_id: schema.salesOrder.channel_id,
+      customer_id: schema.salesOrder.customer_id,
+      customer_email: schema.salesOrder.customer_email,
+      billing_address: schema.salesOrder.billing_address,
+    })
+    .from(schema.salesOrder)
+    .where(inArray(schema.salesOrder.id, [...new Set(rows.map((row) => row.order_id))]));
+  const byId = new Map(orders.map((order) => [ordId(order.id), order]));
+  return (await presentReturns(rows)).flatMap((item) => {
+    const order = byId.get(item.order_id);
+    if (!order) return [];
+    const address = order.billing_address as Record<string, unknown> | null;
+    const name = [address?.['first_name'], address?.['last_name']]
+      .filter((part): part is string => typeof part === 'string' && part !== '')
+      .join(' ');
+    return [
+      {
+        ...item,
+        channel_id: encodePublicId('chn', order.channel_id),
+        customer: {
+          id: order.customer_id === null ? null : encodePublicId('cus', order.customer_id),
+          name: name === '' ? null : name,
+          email: order.customer_email,
+        },
+      },
+    ];
+  });
 }
 
 export async function presentReturn(row: ReturnRow): Promise<Return> {
@@ -365,14 +520,6 @@ export async function eligibilityOf(
     });
 }
 
-/** The refundable value of `quantity` units of a line (§8.12.1 share of its total). */
-async function valueOf(line: LineRow, quantity: number, currency: string): Promise<bigint> {
-  const places = await currencyDecimals(currency);
-  const n = line.quantity - line.quantity_cancelled;
-  if (n <= 0) return 0n;
-  return ratioOf(units(line.total_price_gross_amount), BigInt(quantity), BigInt(n), places);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Handlers
 
@@ -389,6 +536,9 @@ const RETURN_FILTERS = {
   status: ['eq', 'neq', 'in', 'nin'],
   return_method: ['eq', 'in'],
   requested_at: ['lt', 'lte', 'gt', 'gte', 'between'],
+  channel_id: ['eq', 'in'],
+  warehouse_id: ['eq', 'in'],
+  overdue: ['eq'],
 } as const;
 const RETURN_FILTER_COLUMNS: FilterColumns = {
   id: { expr: sql`r.id`, type: 'uuid', prefix: 'ret' },
@@ -400,11 +550,16 @@ const RETURN_FILTER_COLUMNS: FilterColumns = {
   status: { expr: sql`r.status`, type: 'text' },
   return_method: { expr: sql`r.return_method`, type: 'text' },
   requested_at: { expr: sql`r.requested_at`, type: 'timestamp' },
+  channel_id: { expr: sql`o.channel_id`, type: 'uuid', prefix: 'chn' },
+  warehouse_id: { expr: sql`r.return_warehouse_id`, type: 'uuid', prefix: 'wh' },
+  /** §12.5: still open more than 7 days after the request. */
+  overdue: {
+    expr: sql`(r.status in ('requested', 'approved', 'in_transit', 'received') and r.requested_at < now() - interval '7 days')`,
+    type: 'boolean',
+  },
 };
 
 export function returnHandlers(deps: OrderDependencies) {
-  const refunds = refundHandlers(deps);
-
   const stateTransition = (row: ReturnRow, to: string) =>
     new ApiError({ code: 'STATE_TRANSITION', field: 'id', details: { from: row.status, to } });
 
@@ -795,7 +950,7 @@ export function returnHandlers(deps: OrderDependencies) {
       .orderBy(schema.returnReason.sort, schema.returnReason.code)
       .limit(500);
     return {
-      items: rows.map(presentReason),
+      items: await presentReasons(rows),
       page_info: {
         has_next_page: false,
         end_cursor: null,
@@ -826,9 +981,9 @@ export function returnHandlers(deps: OrderDependencies) {
       action: 'create',
       resource: { type: 'return_reason', id: reason.id, display: reason.code },
       before: null,
-      after: presentReason(reason),
+      after: presentReason(reason, []),
     });
-    return presentReason(reason);
+    return presentReason(reason, []);
   }) satisfies OperationHandler<typeof returnReasonCreate>;
 
   const reasonUpdate = (async (input, context) => {
@@ -851,11 +1006,54 @@ export function returnHandlers(deps: OrderDependencies) {
       operation: 'return_reason.update',
       action: 'update',
       resource: { type: 'return_reason', id: reason.id, display: reason.code },
-      before: presentReason(current),
-      after: presentReason(reason),
+      before: presentReason(current, []),
+      after: presentReason(reason, []),
     });
-    return presentReason(reason);
+    return presentReason(reason, await reasonTranslationsOf([reason.id]));
   }) satisfies OperationHandler<typeof returnReasonUpdate>;
+
+  /** §5.10: one locale of a reason; a translation without texts is removed. */
+  const reasonTranslate = (async (input, context) => {
+    const current = await findReason(input.id);
+    const locales = new DbCategoryLocales();
+    if (!(await locales.isTranslatable(input.locale))) {
+      throw invalid('locale', 'locale_not_enabled');
+    }
+    const table = schema.returnReasonTranslation;
+    const [before] = (await reasonTranslationsOf([current.id])).filter(
+      (entry) => entry.locale === input.locale,
+    );
+    const name = input.name === undefined ? (before?.name ?? null) : input.name;
+    const written = input.description === undefined ? before?.description : input.description;
+    const description = written === undefined || written === '' ? null : written;
+    if (name === null && description === null) {
+      await db
+        .delete(table)
+        .where(and(eq(table.return_reason_id, current.id), eq(table.locale, input.locale)));
+    } else {
+      const values = {
+        name,
+        description,
+        ...(input.status === undefined ? {} : { status: input.status }),
+        ...(input.translated_by === undefined ? {} : { translated_by: input.translated_by }),
+        source_hash: reasonSourceHash(current),
+        updated_at: deps.now(),
+      };
+      await db
+        .insert(table)
+        .values({ return_reason_id: current.id, locale: input.locale, ...values })
+        .onConflictDoUpdate({ target: [table.return_reason_id, table.locale], set: values });
+    }
+    await writeAudit(deps.audit, context, {
+      operation: 'return_reason.translate',
+      action: 'update',
+      resource: { type: 'return_reason', id: current.id, display: current.code },
+      before: { name: before?.name ?? null, description: before?.description ?? null },
+      after: { name, description },
+      context: { locale: input.locale },
+    });
+    return presentReason(current, await reasonTranslationsOf([current.id]));
+  }) satisfies OperationHandler<typeof returnReasonTranslate>;
 
   const reasonDelete = (async (input, context) => {
     const current = await findReason(input.id);
@@ -871,7 +1069,7 @@ export function returnHandlers(deps: OrderDependencies) {
       operation: 'return_reason.delete',
       action: 'delete',
       resource: { type: 'return_reason', id: current.id, display: current.code },
-      before: presentReason(current),
+      before: presentReason(current, []),
       after: null,
     });
     return { id: rrsId(current.id) };
@@ -891,27 +1089,45 @@ export function returnHandlers(deps: OrderDependencies) {
       ? (await findOrder(deps, context, environment.id, input.order_id, { field: 'order_id' })).id
       : null;
     const warehouse = input.warehouse_id ? (uuidOf('wh', input.warehouse_id) ?? '') : null;
-    const reason = input.reason_id ? (uuidOf('rrs', input.reason_id) ?? '') : null;
+    const customer = input.customer_id ? (uuidOf('cus', input.customer_id) ?? newId()) : null;
+    const reasons = (input.reason_id ?? []).map((ref) => uuidOf('rrs', ref) ?? newId());
+    const resolutions = input.resolution ?? [];
+    const allowed = await deps.channels.allowed(context);
     const cursorQuery = {
       op: 'return.list',
-      filter: { order, warehouse, reason, status: input.status ?? null, where: resolved.filter },
+      filter: {
+        order,
+        customer,
+        warehouse,
+        reasons,
+        resolutions,
+        status: input.status ?? null,
+        where: resolved.filter,
+      },
       sort: resolved.sort,
     };
     const after = resolved.after ? context.cursors.verify(resolved.after, cursorQuery) : undefined;
-    const found = await db.execute<{ id: string; requested_at: Date }>(sql`
-      select r.id, r.requested_at from order_return r
-      where ${predicateToSql(resolved.filter, RETURN_FILTER_COLUMNS)}
+    const oneOf = (values: readonly string[]) =>
+      sql.join(
+        values.map((value) => sql`${value}`),
+        sql`, `,
+      );
+    const conditions = sql`${predicateToSql(resolved.filter, RETURN_FILTER_COLUMNS)}
+        ${allowed === null ? sql`` : allowed.size === 0 ? sql`and false` : sql`and o.channel_id in (${oneOf([...allowed])})`}
+        ${customer !== null ? sql`and o.customer_id = ${customer}` : sql``}
         ${order !== null ? sql`and r.order_id = ${order}` : sql``}
         ${warehouse !== null ? sql`and r.return_warehouse_id = ${warehouse}` : sql``}
-        ${reason !== null ? sql`and exists (select 1 from order_return_line l where l.return_id = r.id and l.reason_id = ${reason})` : sql``}
+        ${reasons.length > 0 ? sql`and exists (select 1 from order_return_line l where l.return_id = r.id and l.reason_id in (${oneOf(reasons)}))` : sql``}
+        ${resolutions.length > 0 ? sql`and exists (select 1 from order_return_line l where l.return_id = r.id and l.resolution in (${oneOf(resolutions)}))` : sql``}
         ${
           input.status && input.status.length > 0
-            ? sql`and r.status in (${sql.join(
-                input.status.map((s) => sql`${s}`),
-                sql`, `,
-              )})`
+            ? sql`and r.status in (${oneOf(input.status)})`
             : sql``
-        }
+        }`;
+    const source = sql`from order_return r join sales_order o on o.id = r.order_id`;
+    const found = await db.execute<{ id: string; requested_at: Date }>(sql`
+      select r.id, r.requested_at ${source}
+      where ${conditions}
         ${after ? sql`and ${keysetWhere(resolved.sort, after, RETURN_SORT)}` : sql``}
       order by ${orderBy(resolved.sort, RETURN_SORT)}
       limit ${resolved.first + 1}`);
@@ -922,9 +1138,17 @@ export function returnHandlers(deps: OrderDependencies) {
         ? []
         : await db.select().from(schema.orderReturn).where(inArray(schema.orderReturn.id, ids));
     const byId = new Map(rows.map((row) => [row.id, row]));
+    let total: number | undefined;
+    if (resolved.includeTotal) {
+      const counted = await db.execute<{ n: number }>(
+        sql`select count(*)::int as n ${source} where ${conditions}`,
+      );
+      total = counted.rows[0]?.n ?? 0;
+    }
     return {
-      items: await presentReturns(ids.flatMap((id) => byId.get(id) ?? [])),
+      items: await withCustomers(ids.flatMap((id) => byId.get(id) ?? [])),
       page_info: page.page_info,
+      ...(total === undefined ? {} : { total_count: total }),
     };
   }) satisfies OperationHandler<typeof returnList>;
 
@@ -1047,7 +1271,10 @@ export function returnHandlers(deps: OrderDependencies) {
         const comment = entry.comment?.trim() ?? '';
         if (
           (found.requires_comment && comment.length === 0) ||
-          (found.requires_photo && (entry.photo_asset_ids ?? []).length === 0)
+          // A shopper cannot upload a photo yet (F09 storefront uploads): they describe the problem.
+          (found.requires_photo &&
+            (entry.photo_asset_ids ?? []).length === 0 &&
+            (requestedBy !== 'customer' || comment.length === 0))
         ) {
           throw orderError('RETURN_REASON_DETAILS_REQUIRED', `${field}.reason_code`, {
             requires_comment: found.requires_comment,
@@ -1256,6 +1483,105 @@ export function returnHandlers(deps: OrderDependencies) {
     );
   }) satisfies OperationHandler<typeof returnMarkInTransit>;
 
+  /** §9.6: the resolution of lines and what happens with the goods, until completion. */
+  const updateLines = (async (input, context) => {
+    const { order, row } = await lockReturn(context, input.id);
+    if (!OPEN.has(row.status)) throw stateTransition(row, row.status);
+    const settings = await loadOrderSettings(order.channel_id);
+    const lines = await linesOf(row.id);
+    const orderLines = await db
+      .select({ id: schema.orderLine.id, product_id: schema.orderLine.product_id })
+      .from(schema.orderLine)
+      .where(eq(schema.orderLine.order_id, order.id));
+    const productOf = new Map(orderLines.map((line) => [line.id, line.product_id]));
+    const seen = new Set<string>();
+    const exchanges: Parameters<typeof assertExchanges>[1] = [];
+    const changes: { line: ReturnLineRow; set: Partial<ReturnLineRow> }[] = [];
+    for (const [index, entry] of input.lines.entries()) {
+      const field = `lines.${String(index)}`;
+      const id = uuidOf('rtl', entry.return_line_id);
+      const line = lines.find((candidate) => candidate.id === id);
+      if (!line) throw notFound(`${field}.return_line_id`);
+      if (seen.has(line.id)) throw invalid(`${field}.return_line_id`, 'duplicate_line');
+      seen.add(line.id);
+      const set: Partial<ReturnLineRow> = {};
+      if (
+        entry.restock_decision !== undefined &&
+        entry.restock_decision !== line.restock_decision
+      ) {
+        // The units already inspected are back on hand (or not): the decision was carried out.
+        if (line.quantity_received > 0) {
+          throw invalid(`${field}.restock_decision`, 'already_received');
+        }
+        set.restock_decision = entry.restock_decision;
+      }
+      const resolution = entry.resolution ?? line.resolution;
+      if (resolution !== line.resolution) {
+        if (resolution !== 'none' && !settings.allowed_return_resolutions.includes(resolution)) {
+          throw orderError('RESOLUTION_NOT_ALLOWED', `${field}.resolution`);
+        }
+        if (resolution === 'store_credit' && order.customer_id === null) {
+          throw orderError('STORE_CREDIT_REQUIRES_CUSTOMER', `${field}.resolution`);
+        }
+        set.resolution = resolution;
+      }
+      if (resolution === 'exchange') {
+        const variantId =
+          entry.exchange_variant_id === undefined
+            ? line.exchange_variant_id
+            : (uuidOf('var', entry.exchange_variant_id) ?? null);
+        if (variantId === null) throw invalid(`${field}.exchange_variant_id`, 'required');
+        const quantity =
+          entry.exchange_quantity ??
+          line.exchange_quantity ??
+          (row.status === 'requested' ? line.quantity_requested : line.quantity_approved);
+        exchanges.push({
+          field: `${field}.exchange_variant_id`,
+          productId: productOf.get(line.order_line_id) ?? null,
+          variantId,
+          quantity,
+        });
+        set.exchange_variant_id = variantId;
+        set.exchange_quantity = quantity;
+      } else if (entry.exchange_variant_id !== undefined || entry.exchange_quantity !== undefined) {
+        throw invalid(`${field}.exchange_variant_id`, 'not_an_exchange');
+      } else if (line.exchange_variant_id !== null) {
+        set.exchange_variant_id = null;
+        set.exchange_quantity = null;
+      }
+      changes.push({ line, set });
+    }
+    await assertExchanges(order, exchanges);
+    for (const { line, set } of changes) {
+      if (Object.keys(set).length === 0) continue;
+      await db
+        .update(schema.orderReturnLine)
+        .set({ ...set, updated_at: deps.now() })
+        .where(eq(schema.orderReturnLine.id, line.id));
+    }
+    const updated = await update(row, {});
+    const shown = (line: ReturnLineRow, set: Partial<ReturnLineRow> = {}) => ({
+      return_line_id: rtlId(line.id),
+      resolution: set.resolution ?? line.resolution,
+      restock_decision: set.restock_decision ?? line.restock_decision,
+    });
+    await writeAudit(deps.audit, context, {
+      operation: 'return.update_lines',
+      action: 'update',
+      resource: { type: 'order_return', id: row.id, display: row.number },
+      before: { lines: changes.map(({ line }) => shown(line)) },
+      after: { lines: changes.map(({ line, set }) => shown(line, set)) },
+      context: { order_id: order.id },
+    });
+    return presentReturn(updated);
+  }) satisfies OperationHandler<typeof returnUpdateLines>;
+
+  const preview = (async (input, context) => {
+    const { order, row } = await lockReturn(context, input.id);
+    if (!OPEN.has(row.status)) throw stateTransition(row, 'completed');
+    return previewResolution(deps, order, row, await linesOf(row.id));
+  }) satisfies OperationHandler<typeof returnPreviewResolution>;
+
   /** BR-F18-55: inspected units, F10 restock, returned quantities on the order. */
   const receive = (async (input, context) => {
     const { order, row } = await lockReturn(context, input.id);
@@ -1281,6 +1607,7 @@ export function returnHandlers(deps: OrderDependencies) {
       }
       const decision =
         item.restock_decision ??
+        line.restock_decision ??
         (line.reason_id ? reasons.get(line.reason_id)?.default_restock_decision : undefined) ??
         'restock';
       const warehouseId =
@@ -1399,128 +1726,68 @@ export function returnHandlers(deps: OrderDependencies) {
     const lines = await linesOf(row.id);
     const unitsOf = (line: ReturnLineRow) =>
       keepItem ? line.quantity_approved : line.quantity_received;
-    // One refund line per order line: a return may hold several lines of one order line.
-    const perOrderLine = (resolution: string) => {
-      const units = new Map<string, number>();
-      for (const line of lines) {
-        if (line.resolution !== resolution || unitsOf(line) === 0) continue;
-        units.set(line.order_line_id, (units.get(line.order_line_id) ?? 0) + unitsOf(line));
-      }
-      return [...units].map(([id, quantity]) => ({ order_line_id: orlId(id), quantity }));
-    };
-    const refundLines = perOrderLine('refund');
-    const creditLines = perOrderLine('store_credit');
-    if (creditLines.length > 0) {
+    const plan = await planResolution(row, lines, unitsOf);
+    if (plan.storeCredit) {
       if (order.customer_id === null) throw orderError('STORE_CREDIT_REQUIRES_CUSTOMER', 'id');
       requireMethodPermission(context, 'store_credit');
     }
-    const allFees = row.fees_waived
-      ? 0n
-      : units(row.restocking_fee_amount) + units(row.return_shipping_fee_amount);
-    // F18.12: with store credit or exchange lines the fees go on the refund first and what is
-    // left on the next resolution (BR-F18-57); a resolution the fees use up entirely is not made.
-    const exchangeLines = exchangeLinesOf(lines, unitsOf);
-    const orderLineOf = async (id: string) =>
-      (await db.select().from(schema.orderLine).where(eq(schema.orderLine.id, id)))[0] as LineRow;
-    const valueByResolution = async (resolution: string) => {
-      let total = 0n;
-      for (const line of lines) {
-        if (line.resolution !== resolution || unitsOf(line) === 0) continue;
-        const orderLine = await orderLineOf(line.order_line_id);
-        total += await valueOf(orderLine, unitsOf(line), row.currency);
-      }
-      return total;
-    };
-    const shared = exchangeLines.length > 0 || creditLines.length > 0;
-    let fees = allFees;
-    let refundValue = 0n;
-    if (shared) {
-      refundValue = await valueByResolution('refund');
-      fees = allFees < refundValue ? allFees : refundValue;
-    }
-    const refundUsedUp = shared && refundValue - fees <= 0n;
-    if (refundLines.length > 0 && !refundUsedUp) {
-      const refund = await refunds.create(
-        {
-          order_id: ordId(order.id),
-          lines: refundLines,
-          include_shipping: false,
-          ...(fees > 0n ? { fees: toNumeric(fees) } : {}),
-          method: 'original_payment',
-          split_mode: 'latest_first',
-          reason: row.number,
-          reason_code: 'return',
-          reason_customer_visible: false,
-          notify_customer: true,
-          execute: true,
-          idempotency_key: `return:${row.id}`,
-        },
+    const settle = async (
+      method: 'original_payment' | 'manual' | 'store_credit',
+      computed: ComputedRefund,
+      idempotencyKey: string,
+    ) => {
+      const refund = await grant(
+        deps,
         context,
+        order,
+        computed,
+        {
+          method,
+          reason: row.number,
+          reasonCode: 'return',
+          reasonCustomerVisible: false,
+          notifyCustomer: true,
+          manualReference: null,
+          idempotencyKey,
+          settlement: false,
+          returnId: row.id,
+        },
+        // Staff execute a manual refund once the money is handed over.
+        method !== 'manual',
       );
-      const refundId = uuidOf('rfd', refund.id);
-      if (refundId) {
-        await db
-          .update(schema.orderRefund)
-          .set({ return_id: row.id })
-          .where(eq(schema.orderRefund.id, refundId));
+      await writeAudit(deps.audit, context, {
+        operation: 'order_refund.create',
+        action: 'create',
+        resource: { type: 'order_refund', id: refund.id, display: rfdId(refund.id) },
+        after: { status: refund.status, amount: refund.amount, method: refund.method },
+        context: { order_id: order.id, return_id: row.id },
+      });
+    };
+    // A resolution the fees use up entirely is not made (BR-F18-57).
+    if (plan.refund && plan.refund.value > plan.refund.fees) {
+      const refunds = await computeReturnRefunds(deps, order, plan.refund);
+      for (const [index, refund] of refunds.entries()) {
+        const key = index === 0 ? `return:${row.id}` : `return:${row.id}:${refund.method}`;
+        await settle(refund.method, refund.computed, key);
       }
     }
-    let feesLeft = allFees - fees;
-    if (creditLines.length > 0) {
-      const creditValue = await valueByResolution('store_credit');
-      const creditFees = feesLeft < creditValue ? feesLeft : creditValue;
-      feesLeft -= creditFees;
-      if (creditValue - creditFees > 0n) {
-        // AC-F18-22: the refund of method store_credit carries the bonus (refunds.ts) and its
-        // F13 credit is amount + bonus with source `return_resolution`.
-        const computed = await computeRefund(deps, order, {
-          lines: creditLines,
-          include_shipping: false,
-          ...(creditFees > 0n ? { fees: toNumeric(creditFees) } : {}),
-          method: 'store_credit',
-          split_mode: 'latest_first',
-        });
-        const credited = await grant(
-          deps,
-          context,
-          order,
-          computed,
-          {
-            method: 'store_credit',
-            reason: row.number,
-            reasonCode: 'return',
-            reasonCustomerVisible: false,
-            notifyCustomer: true,
-            manualReference: null,
-            idempotencyKey: `return:${row.id}:store_credit`,
-            settlement: false,
-            returnId: row.id,
-          },
-          true,
-        );
-        // As `order_refund.create` records it (the refund path goes through that operation).
-        await writeAudit(deps.audit, context, {
-          operation: 'order_refund.create',
-          action: 'create',
-          resource: { type: 'order_refund', id: credited.id, display: rfdId(credited.id) },
-          after: { status: credited.status, amount: credited.amount, method: credited.method },
-          context: { order_id: order.id, return_id: row.id },
-        });
-      }
+    if (plan.storeCredit && plan.storeCredit.value > plan.storeCredit.fees) {
+      // AC-F18-22: the refund of method store_credit carries the bonus (refunds.ts) and its
+      // F13 credit is amount + bonus with source `return_resolution`.
+      const input = refundInput(plan.storeCredit, 'store_credit');
+      const computed = await computeRefund(deps, order, input);
+      await settle('store_credit', computed, `return:${row.id}:store_credit`);
     }
     let exchangeOrderId: string | null = null;
-    if (exchangeLines.length > 0) {
-      const returned = lines.flatMap((line) =>
-        exchangeLines.some((entry) => entry.returnLineId === line.id)
-          ? [{ returnLineId: line.id, orderLineId: line.order_line_id, quantity: unitsOf(line) }]
-          : [],
+    if (plan.exchange) {
+      exchangeOrderId = await settleExchange(
+        context,
+        order,
+        row,
+        plan.exchange.wanted,
+        plan.exchange.returned,
+        plan.exchange.value - plan.exchange.fees,
       );
-      let value = 0n;
-      for (const entry of returned) {
-        value += await valueOf(await orderLineOf(entry.orderLineId), entry.quantity, row.currency);
-      }
-      const credit = value - (feesLeft < value ? feesLeft : value);
-      exchangeOrderId = await settleExchange(context, order, row, exchangeLines, returned, credit);
     }
     if (keepItem) {
       for (const line of lines) {
@@ -1571,6 +1838,7 @@ export function returnHandlers(deps: OrderDependencies) {
     reasonList,
     reasonCreate,
     reasonUpdate,
+    reasonTranslate,
     reasonDelete,
     list,
     get,
@@ -1579,6 +1847,8 @@ export function returnHandlers(deps: OrderDependencies) {
     approve,
     reject,
     markInTransit,
+    updateLines,
+    preview,
     receive,
     complete,
     cancel,

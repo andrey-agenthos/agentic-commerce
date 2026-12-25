@@ -801,6 +801,28 @@ const COPY: Record<string, PerLocale<Copy>> = {
       'Molimo pošaljite artikle nazad prema uputstvima ispod.',
     ],
   },
+  'order.return_deadline': {
+    en: [
+      `Send back your return for order ${N}`,
+      'Your return is waiting',
+      'Please send the items back by {{ trigger.return.return_deadline_at | date }}. After that date the return is cancelled.',
+    ],
+    bs: [
+      `Pošaljite artikle za povrat narudžbe ${N}`,
+      'Vaš povrat čeka',
+      'Molimo pošaljite artikle nazad do {{ trigger.return.return_deadline_at | date }}. Nakon tog datuma povrat se otkazuje.',
+    ],
+    hr: [
+      `Pošaljite artikle za povrat narudžbe ${N}`,
+      'Vaš povrat čeka',
+      'Molimo pošaljite artikle natrag do {{ trigger.return.return_deadline_at | date }}. Nakon tog datuma povrat se otkazuje.',
+    ],
+    sr: [
+      `Pošaljite artikle za povraćaj porudžbine ${N}`,
+      'Vaš povraćaj čeka',
+      'Molimo pošaljite artikle nazad do {{ trigger.return.return_deadline_at | date }}. Nakon tog datuma povraćaj se otkazuje.',
+    ],
+  },
   'order.return_received': {
     en: [
       `We received your return for order ${N}`,

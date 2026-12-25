@@ -659,6 +659,7 @@ describe('create a return from the order (F18.11, §12.5)', () => {
     default_restock_decision: 'restock',
     is_customer_selectable: true,
     is_active: true,
+    translations: [],
     sort: 0,
     version: 1,
   };

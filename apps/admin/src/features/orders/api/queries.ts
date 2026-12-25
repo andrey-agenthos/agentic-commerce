@@ -7,6 +7,7 @@ import {
   orderTimeline,
   returnGet,
   returnReasonList,
+  warehouseList,
 } from '@commerce/contracts';
 import { operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
 import { queryOptions } from '@tanstack/react-query';
@@ -62,5 +63,12 @@ export function draftQuery(client: ApiClientOptions, environmentId: string, id: 
 export function orderEditQuery(client: ApiClientOptions, environmentId: string, id: string) {
   return queryOptions(
     operationQueryOptions({ ...client, environmentId }, orderEditGet, { edit_id: id }),
+  );
+}
+
+/** The warehouses goods can come back to. */
+export function returnWarehousesQuery(client: ApiClientOptions, environmentId: string) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, warehouseList, { first: 100 }),
   );
 }

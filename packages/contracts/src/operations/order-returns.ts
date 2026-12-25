@@ -9,6 +9,12 @@ import { registry } from './registry.js';
 const Reference = z.string().min(1).max(300);
 const Timestamp = z.iso.datetime({ offset: true });
 const Decimal = z.string();
+/** A list of plain values; a query string sends it comma-separated. */
+const queryList = <T extends z.ZodType>(items: T, max: number) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' ? value.split(',') : value),
+    z.array(items).max(max),
+  );
 
 export const RETURN_STATUS_VALUES = [
   'requested',
@@ -59,6 +65,16 @@ export const RETURN_NOT_ALLOWED_REASONS = [
 // ---------------------------------------------------------------------------------------------
 // Return reasons (§5.9)
 
+export const ReturnReasonTranslationSchema = z.object({
+  locale: z.string(),
+  name: z.string().nullable(),
+  description: z.string().nullable(),
+  translated_by: z.enum(['human', 'machine']),
+  status: z.enum(['draft', 'published']),
+  /** The default-language text changed since. */
+  is_outdated: z.boolean(),
+});
+
 export const ReturnReasonSchema = z.object({
   id: z.string(),
   code: z.string(),
@@ -72,6 +88,7 @@ export const ReturnReasonSchema = z.object({
   is_customer_selectable: z.boolean(),
   is_active: z.boolean(),
   sort: z.number().int(),
+  translations: z.array(ReturnReasonTranslationSchema),
   version: z.number().int(),
 });
 export type ReturnReason = z.infer<typeof ReturnReasonSchema>;
@@ -139,14 +156,38 @@ export const returnReasonDelete = registry.define({
   destructive: true,
 });
 
+export const returnReasonTranslate = registry.define({
+  name: 'return_reason.translate',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Translate a return reason',
+  summary:
+    'Sets the name and description of a reason in one enabled locale; omitted fields stay, null clears. A translation left without texts is removed. Shoppers see the published translation of the order’s locale.',
+  input: z.object({
+    id: Reference,
+    locale: z.string().min(2).max(35),
+    name: z.string().trim().min(1).max(100).nullable().optional(),
+    description: z.string().trim().max(500).nullable().optional(),
+    status: z.enum(['draft', 'published']).optional(),
+    translated_by: z.enum(['human', 'machine']).optional(),
+  }),
+  output: ReturnReasonSchema,
+  permissions: ['returns:settings'],
+  idempotent: true,
+});
+
 // ---------------------------------------------------------------------------------------------
 // Returns (§5.7, §5.8)
 
 export const ReturnLineSchema = z.object({
   id: z.string(),
   order_line_id: z.string(),
+  product_id: z.string().nullable(),
   product_name: z.string(),
+  variant_name: z.string().nullable(),
   sku: z.string().nullable(),
+  /** Photos the customer or staff added (F09 assets). */
+  photo_asset_ids: z.array(z.string()),
   quantity_requested: z.number().int(),
   quantity_approved: z.number().int(),
   quantity_received: z.number().int(),
@@ -227,20 +268,34 @@ export const ReturnEligibilitySchema = z.object({
   whole_bundle_line_id: z.string().nullable().optional(),
 });
 
+/** A row of the returns list: the return and whose order it is. */
+export const ReturnListItemSchema = ReturnSchema.extend({
+  channel_id: z.string(),
+  customer: z.object({
+    /** Null for a guest order. */
+    id: z.string().nullable(),
+    name: z.string().nullable(),
+    email: z.string().nullable(),
+  }),
+});
+export type ReturnListItem = z.infer<typeof ReturnListItemSchema>;
+
 export const returnList = registry.define({
   name: 'return.list',
   surface: 'admin',
   kind: 'list',
   title: 'List returns',
   summary:
-    'Returns, newest request first. Filter by `status`, `order_id`, `warehouse_id` and `reason_id`, or with `filter` on `number`, `status`, `return_method` and `requested_at`.',
+    'Returns, newest request first. Filter by `status`, `order_id`, `customer_id`, `warehouse_id`, `reason_id` and `resolution` (any line), or with `filter` on `number`, `status`, `return_method`, `requested_at`, `channel_id`, `warehouse_id` and `overdue` (open and requested more than 7 days ago).',
   input: listInput({
-    status: z.array(z.enum(RETURN_STATUS_VALUES)).max(7).optional(),
+    status: queryList(z.enum(RETURN_STATUS_VALUES), 7).optional(),
     order_id: Reference.optional(),
+    customer_id: Reference.optional(),
     warehouse_id: Reference.optional(),
-    reason_id: Reference.optional(),
+    reason_id: queryList(Reference, 100).optional(),
+    resolution: queryList(z.enum(RETURN_LINE_RESOLUTION_VALUES), 4).optional(),
   }),
-  output: listOutput(ReturnSchema),
+  output: listOutput(ReturnListItemSchema),
   permissions: ['returns:read'],
 });
 
@@ -389,6 +444,94 @@ export const returnCancel = registry.define({
   permissions: ['returns:write'],
 });
 
+export const returnUpdateLines = registry.define({
+  name: 'return.update_lines',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Change how a return is resolved',
+  summary:
+    'Changes the resolution of lines (refund, store credit, exchange with its variant and quantity, none) and their restock decision, until the return is completed. RESOLUTION_NOT_ALLOWED when the channel does not offer the resolution or the exchange variant is of another product or not sold; STORE_CREDIT_REQUIRES_CUSTOMER for a guest order. The restock decision can change until units of the line are received.',
+  input: z.object({
+    id: Reference,
+    lines: z
+      .array(
+        z.object({
+          return_line_id: Reference,
+          resolution: z.enum(RETURN_LINE_RESOLUTION_VALUES).optional(),
+          exchange_variant_id: Reference.optional(),
+          exchange_quantity: z.number().int().min(1).max(100_000).optional(),
+          restock_decision: z.enum(RESTOCK_DECISION_VALUES).optional(),
+        }),
+      )
+      .min(1)
+      .max(250),
+  }),
+  output: ReturnSchema,
+  permissions: ['returns:write'],
+});
+
+export const RETURN_PREVIEW_PROBLEMS = [
+  'nothing_to_refund',
+  'amount_not_available',
+  'customer_required',
+  'exchange_unavailable',
+  'not_refundable',
+] as const;
+
+export const ReturnResolutionPreviewSchema = z.object({
+  currency: z.string(),
+  /** Which units the figures count: received ones, else the approved, else the requested. */
+  basis: z.enum(['received', 'approved', 'requested']),
+  refunds: z.array(
+    z.object({
+      /** `manual`: a payment taken outside the store (cash on delivery); staff pay it back. */
+      method: z.enum(['original_payment', 'manual']),
+      amount: Decimal,
+      fees: Decimal,
+      lines: z.array(
+        z.object({ order_line_id: z.string(), quantity: z.number().int(), amount: Decimal }),
+      ),
+    }),
+  ),
+  store_credit: z.object({ amount: Decimal, bonus: Decimal, fees: Decimal }).nullable(),
+  exchange: z
+    .object({
+      lines: z.array(
+        z.object({
+          return_line_id: z.string(),
+          variant_id: z.string(),
+          product_name: z.string(),
+          variant_name: z.string().nullable(),
+          quantity: z.number().int(),
+          total: Decimal,
+        }),
+      ),
+      /** What the exchange order costs. */
+      total: Decimal,
+      /** The returned value after the fees left for it. */
+      credit: Decimal,
+      /** `total − credit`: positive is due from the customer, negative goes back to them. */
+      difference: Decimal,
+      fees: Decimal,
+    })
+    .nullable(),
+  /** What `return.complete` would refuse, before anyone presses it. */
+  problems: z.array(z.enum(RETURN_PREVIEW_PROBLEMS)),
+});
+export type ReturnResolutionPreview = z.infer<typeof ReturnResolutionPreviewSchema>;
+
+export const returnPreviewResolution = registry.define({
+  name: 'return.preview_resolution',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Preview the resolution of a return',
+  summary:
+    'What completing the return does, without doing it: the refund to the original payment, the store credit with its bonus and the exchange order with the price difference, each after its share of the fees. Counts the received units, else the approved, else the requested ones. STATE_TRANSITION for a completed, rejected or cancelled return.',
+  input: z.object({ id: Reference }),
+  output: ReturnResolutionPreviewSchema,
+  permissions: ['returns:read'],
+});
+
 // ---------------------------------------------------------------------------------------------
 // Events (§10)
 
@@ -424,8 +567,11 @@ const SAMPLE_RETURN = {
     {
       id: 'rtl_2KqX7mQ2nWc9RtYb1KzLpE',
       order_line_id: 'orl_2KqX7mQ2nWc9RtYb1KzLpE',
+      product_id: 'prd_2KqX7mQ2nWc9RtYb1KzLpE',
       product_name: 'Linen shirt',
+      variant_name: 'M',
       sku: 'LS-M',
+      photo_asset_ids: [],
       quantity_requested: 1,
       quantity_approved: 0,
       quantity_received: 0,
@@ -490,4 +636,8 @@ export const orderReturnCompleted = returnEvent(
 export const orderReturnCancelled = returnEvent(
   'order.return.cancelled',
   'A return was cancelled.',
+);
+export const orderReturnDeadlineApproaching = returnEvent(
+  'order.return.deadline_approaching',
+  'The customer has 3 days left to send an approved return back; it is cancelled after `return_deadline_at`.',
 );
