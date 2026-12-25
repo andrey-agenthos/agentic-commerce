@@ -58,17 +58,23 @@ export function fillerScore(relationScore: number, price: number, targetMin: num
   return 0.6 * clamp01(relationScore) + 0.4 * closeness;
 }
 
-/** Days a spare part lasts when its product has no `replenish_days` attribute. */
+/** Days a spare part lasts without a `replenish_days` attribute and a repurchase interval. */
 export const DEFAULT_REPLENISH_DAYS = 30;
 
 /**
  * §8.8.2 `buy_again`: `min(1, days_since_purchase / expected_cycle_days)`, the cycle from the
- * target's `replenish_days` attribute, else `DEFAULT_REPLENISH_DAYS`.
+ * target's `replenish_days` attribute, else its median repurchase interval, else
+ * `DEFAULT_REPLENISH_DAYS`.
  */
 export function buyAgainScore(purchasedAt: Date, now: Date, cycleDays: number | null): number {
   const days = Math.max(0, (now.getTime() - purchasedAt.getTime()) / 86_400_000);
   const cycle = cycleDays !== null && cycleDays > 0 ? cycleDays : DEFAULT_REPLENISH_DAYS;
   return clamp01(days / cycle);
+}
+
+/** §8.8.2 raw score of a bestseller: `1 − rank / (k + 1)`, `rank` from 1. */
+export function bestsellerScore(rank: number, count: number): number {
+  return clamp01(1 - rank / (count + 1));
 }
 
 /** The `replenish_days` of a product (first variant that has it), from F13 catalogue facts. */

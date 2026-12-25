@@ -93,6 +93,68 @@ export class DatabaseMerchandisingProducts implements MerchandisingProducts {
     return new Map(rows.map((row) => [row.id, new Date(row.at)]));
   }
 
+  async ratings(
+    environmentId: string,
+    productIds: readonly string[],
+  ): Promise<Map<string, number>> {
+    if (productIds.length === 0) return new Map();
+    const rows = await db
+      .select({ id: schema.product.id, rating: schema.product.rating_average })
+      .from(schema.product)
+      .where(
+        sql`${schema.product.environment_id} = ${environmentId}
+          and ${inArray(schema.product.id, [...productIds])}
+          and ${schema.product.rating_average} is not null`,
+      );
+    return new Map(rows.map((row) => [row.id, Number(row.rating)]));
+  }
+
+  async margins(
+    environmentId: string,
+    productIds: readonly string[],
+    channelId: string | null,
+  ): Promise<Map<string, number>> {
+    if (productIds.length === 0) return new Map();
+    const listing = schema.variantChannelListing;
+    const price = sql`least(${listing.price_amount}, ${listing.discounted_price_amount})`;
+    const rows = await db
+      .select({
+        id: schema.productVariant.product_id,
+        margin: sql<number>`(min((${price} - ${listing.cost_amount}) / ${price}) * 100)::float8`,
+      })
+      .from(listing)
+      .innerJoin(schema.productVariant, sql`${schema.productVariant.id} = ${listing.variant_id}`)
+      .where(
+        sql`${listing.environment_id} = ${environmentId}
+          and ${inArray(schema.productVariant.product_id, [...productIds])}
+          and ${schema.productVariant.deleted_at} is null
+          and ${listing.cost_amount} is not null and ${price} > 0
+          ${channelId === null ? sql`` : sql`and ${listing.channel_id} = ${channelId}::uuid`}`,
+      )
+      .groupBy(schema.productVariant.product_id);
+    return new Map(rows.map((row) => [row.id, row.margin]));
+  }
+
+  async inCategories(
+    environmentId: string,
+    categoryIds: readonly string[],
+    limit: number,
+  ): Promise<string[]> {
+    if (categoryIds.length === 0) return [];
+    const rows = await db
+      .select({ id: schema.product.id })
+      .from(schema.product)
+      .where(
+        sql`${schema.product.environment_id} = ${environmentId}
+          and ${inArray(schema.product.primary_category_id, [...categoryIds])}
+          and ${schema.product.first_published_at} is not null
+          and ${schema.product.deleted_at} is null`,
+      )
+      .orderBy(schema.product.id)
+      .limit(limit);
+    return rows.map((row) => row.id);
+  }
+
   async kinds(
     environmentId: string,
     ids: readonly string[],

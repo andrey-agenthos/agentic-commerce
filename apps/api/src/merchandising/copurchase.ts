@@ -92,6 +92,49 @@ export function orderItems(order: StoredOrder): string[] {
   return [...items];
 }
 
+/** A product needs this many repeat purchases before its median counts. */
+export const MIN_REPURCHASE_INTERVALS = 5;
+
+/**
+ * §8.8.2 the median repurchase interval per product: the days between consecutive orders of one
+ * customer that hold it (at least a day apart), for products with enough intervals.
+ */
+export function repurchaseIntervals(
+  orders: readonly StoredOrder[],
+): { productId: string; medianDays: number; intervals: number }[] {
+  const bought = new Map<string, number[]>();
+  for (const order of orders) {
+    if (order.customer_key === null) continue;
+    for (const productId of orderItems(order)) {
+      const key = `${productId}|${order.customer_key}`;
+      const times = bought.get(key) ?? [];
+      times.push(new Date(order.placed_at).getTime());
+      bought.set(key, times);
+    }
+  }
+  const days = new Map<string, number[]>();
+  for (const [key, times] of bought) {
+    const productId = key.slice(0, key.indexOf('|'));
+    times.sort((a, b) => a - b);
+    let last: number | undefined;
+    for (const time of times) {
+      if (last !== undefined) {
+        if (time - last < DAY_MS) continue;
+        days.set(productId, [...(days.get(productId) ?? []), (time - last) / DAY_MS]);
+      }
+      last = time;
+    }
+  }
+  return [...days].flatMap(([productId, list]) => {
+    if (list.length < MIN_REPURCHASE_INTERVALS) return [];
+    list.sort((a, b) => a - b);
+    const middle = Math.floor(list.length / 2);
+    const upper = list[middle] ?? 0;
+    const median = list.length % 2 === 1 ? upper : ((list[middle - 1] ?? upper) + upper) / 2;
+    return [{ productId, medianDays: Math.max(1, Math.round(median)), intervals: list.length }];
+  });
+}
+
 export type Basket = { items: string[]; at: Date };
 
 /**

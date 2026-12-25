@@ -26,6 +26,7 @@ import {
   type RecommendationComparison,
   type RecommendationFilterReason,
   type RecommendationProgress,
+  type RecommendationReasonCode,
   type RecommendationResponse,
   type RecommendationSource,
   type RelationTypeValue,
@@ -44,6 +45,7 @@ import { resolveStorefrontChannel, type StorefrontChannel } from '../storefront/
 import { bundleOfferCards, itemBundleOffers, type OfferTools } from './bundle-offers.js';
 import { F18MerchandisingPurchases, freeShippingOf, simulateLines } from './commerce-links.js';
 import {
+  bestsellerScore,
   buyAgainScore,
   cartNudgesOf,
   cents,
@@ -76,7 +78,6 @@ import {
   sourceMatches,
   stepWeight,
   type DiversityDecision,
-  type ReasonCode,
 } from './recommend-rank.js';
 
 // F11 §8.8 read path (slice F11.7): `recommendations.get`, `recommendations.get_batch` and the
@@ -135,6 +136,11 @@ const COMPLEMENT = new Set<string>(COMPLEMENT_RELATION_TYPES);
 /** §8.13: at most this many candidates per request. */
 const CANDIDATE_CAP = 500;
 const LIST_PAGE = 100;
+/** §8.8.2 products of the anchors' categories whose complements name the complementary ones. */
+const SIBLING_CAP = 500;
+const COMPLEMENT_CATEGORY_CAP = 10;
+/** §8.11.3 a bestseller filler's relation score, scaled so that a related filler goes first. */
+const FILLER_BESTSELLER_SHARE = 0.5;
 /** §8.8.5: anchor attribute matching looks at this many eligible candidates. */
 const VARIANT_MATCH_CAP = 100;
 
@@ -229,7 +235,7 @@ async function placementOf(
       status: 'active',
       relation_types: defaults.relation_types,
       strategy: lenient(PlacementStrategySchema, {
-        steps: defaults.steps.map((step) => ({ source: step.source, weight: step.weight })),
+        steps: defaults.steps.map((step) => ({ ...step })),
       }),
       filters: lenient(PlacementFiltersSchema, {}),
       diversity: lenient(PlacementDiversitySchema, {}),
@@ -394,7 +400,8 @@ type Candidate = {
   productId: string;
   signals: Map<RecommendationSource, number>;
   rows: RelationRow[];
-  best: RelationRow;
+  /** Its best edge; null for a bestseller without one. */
+  best: RelationRow | null;
   pinned: boolean;
   manualRank: number | null;
   /** Target variants of its edges, those made for the anchor's variant first. */
@@ -681,6 +688,21 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
       );
     }
 
+    // §8.8.3 `exclude_purchased_within_days` (also `personalize.exclude_purchased_days`): what the
+    // signed-in customer bought within that time, except spare parts and add-ons.
+    const personalDays = strategy.personalize?.['exclude_purchased_days'];
+    const purchasedDays = Math.max(
+      filters.exclude_purchased_within_days ?? 0,
+      typeof personalDays === 'number' ? personalDays : 0,
+    );
+    const purchased = new Set<string>();
+    if (purchasedDays > 0 && input.purchases !== null) {
+      const since = Date.now() - purchasedDays * 86_400_000;
+      for (const entry of await input.purchases()) {
+        if (entry.purchasedAt.getTime() >= since) purchased.add(entry.productId);
+      }
+    }
+
     const candidates = new Map<string, Candidate>();
     const evaluations = new Map<string, Evaluation>();
     const checkStock = filters.in_stock !== 'ignore';
@@ -690,6 +712,19 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
     // ids), evaluated on the candidate's live variants: excluded when any variant matches the
     // exclude selector, kept only when some variant matches the include selector.
     const bySelector = new Set<string>();
+    const belowMargin = new Set<string>();
+    /** §8.8.3 `margin_floor_percent`; a product without a cost passes unless `require_cost`. */
+    const applyMargins = async (ids: readonly string[]) => {
+      const { margin_floor_percent: floor, require_cost: required } = filters;
+      if ((floor === null && !required) || ids.length === 0) return;
+      const margins = await deps.products.margins(environmentId, ids, channel.id);
+      for (const id of ids) {
+        const margin = margins.get(id);
+        if (margin === undefined ? required : floor !== null && margin < floor) {
+          belowMargin.add(id);
+        }
+      }
+    };
     const applySelectors = async (ids: readonly string[]) => {
       const { exclude_selector: exclude, include_selector: include } = filters;
       if ((exclude === null && include === null) || ids.length === 0) return;
@@ -719,6 +754,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
       const summaries = await summariesOf(channel, todo, context);
       const visible = todo.filter((id) => summaries.has(id));
       await applySelectors(visible);
+      await applyMargins(visible);
       const variants =
         visible.length === 0
           ? new Map<string, string[]>()
@@ -736,7 +772,9 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
           id,
           bySelector.has(id)
             ? { ok: false, reason: 'selector' }
-            : check(summaries.get(id), variants.get(id) ?? []),
+            : belowMargin.has(id)
+              ? { ok: false, reason: 'margin' }
+              : check(summaries.get(id), variants.get(id) ?? []),
         );
       }
     };
@@ -826,16 +864,136 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
       for (const variant of targets.length === 0 ? [] : await deps.catalogue.forProducts(targets)) {
         facts.set(variant.product_id, [...(facts.get(variant.product_id) ?? []), variant]);
       }
+      const intervals = new Map(
+        targets.length === 0
+          ? []
+          : (
+              await db
+                .select()
+                .from(schema.productRepurchase)
+                .where(sql`environment_id = ${environmentId} and product_id in (${uuids(targets)})`)
+            ).map((row) => [row.product_id, row.median_days]),
+      );
       const now = new Date();
       for (const row of found) {
         const at = purchasedAt.get(row.source_product_id);
         if (at === undefined) continue;
-        const cycle = replenishDays(facts.get(row.target_product_id) ?? []);
+        const cycle =
+          replenishDays(facts.get(row.target_product_id) ?? []) ??
+          intervals.get(row.target_product_id) ??
+          null;
         const list = out.get(row.source_product_id) ?? [];
         list.push({ row, raw: buyAgainScore(at, now, cycle) });
         out.set(row.source_product_id, list);
       }
       return out;
+    };
+
+    /** The leaf categories a bestsellers source reads: the anchors' own, or those that go with them. */
+    const bestsellerCategories = async (complementary: boolean): Promise<string[]> => {
+      const own = [
+        ...new Set(
+          [...(await deps.products.kinds(environmentId, [...anchorIds])).values()].flatMap(
+            (kind) => kind.category_id ?? [],
+          ),
+        ),
+      ];
+      if (!complementary || own.length === 0) return own;
+      // The categories the complements of the anchors' category siblings are in, the strongest first.
+      const siblings = await deps.products.inCategories(environmentId, own, SIBLING_CAP);
+      const linked = await db.execute<{ id: string; score: number }>(sql`
+        select target_product_id::text as id, sum(score)::float8 as score from product_relation
+        where environment_id = ${environmentId} and status = 'active'
+          and source_product_id in (${uuids([...anchorIds, ...siblings])})
+          and relation_type in (${sql.join(
+            [...COMPLEMENT].map((type) => sql`${type}`),
+            sql`, `,
+          )})
+        group by target_product_id order by 2 desc, 1 limit ${CANDIDATE_CAP}`);
+      const kinds = await deps.products.kinds(
+        environmentId,
+        linked.rows.map((row) => row.id),
+      );
+      const totals = new Map<string, number>();
+      for (const row of linked.rows) {
+        const category = kinds.get(row.id)?.category_id ?? null;
+        if (category === null || own.includes(category)) continue;
+        totals.set(category, (totals.get(category) ?? 0) + row.score);
+      }
+      return [...totals.entries()]
+        .sort((a, b) => b[1] - a[1] || byId(a[0], b[0]))
+        .slice(0, COMPLEMENT_CATEGORY_CAP)
+        .map(([id]) => id);
+    };
+
+    /**
+     * §8.8.2 bestsellers of the last 30 days as candidates: F07's `best_selling` order in the
+     * categories, kept to the products that sold (F22). `share` scales their raw score.
+     */
+    const collectBestsellers = async (
+      source: RecommendationSource,
+      complementary: boolean,
+      cap: number,
+      share = 1,
+    ) => {
+      const categories = await bestsellerCategories(complementary);
+      if (categories.length === 0) return 0;
+      const page = await invoke(
+        handlers,
+        storefrontProductList,
+        {
+          channel: channel.slug,
+          locale: channel.locale,
+          first: Math.min(cap, LIST_PAGE),
+          sort: 'best_selling',
+          filter: {
+            categories: { ids: categories.map((id) => encodePublicId('cat', id)) },
+            ...(priceWindow === null
+              ? {}
+              : { price: { gte: decimal(priceWindow.min), lte: decimal(priceWindow.max) } }),
+          },
+        },
+        context,
+      );
+      const listed = page.items.flatMap((product) => decodePublicId('prd', product.id) ?? []);
+      const sales = await deps.sales.recent(listed, channel.id);
+      const sold = listed.filter((id) => sales.has(id));
+      let touched = 0;
+      for (const [index, id] of sold.entries()) {
+        const reason = excluded.has(id)
+          ? 'excluded'
+          : anchorIds.has(id)
+            ? 'anchor'
+            : filters.exclude_in_cart && cart.has(id)
+              ? 'in_cart'
+              : [...anchorIds].some((anchor) => suppressed.has(`${anchor}:${id}`))
+                ? 'substitute_in_cart'
+                : purchased.has(id)
+                  ? 'purchased'
+                  : null;
+        if (reason !== null) {
+          drop(id, reason);
+          continue;
+        }
+        let candidate = candidates.get(id);
+        if (candidate === undefined) {
+          if (candidates.size >= CANDIDATE_CAP) break;
+          candidate = {
+            productId: id,
+            signals: new Map(),
+            rows: [],
+            best: null,
+            pinned: false,
+            manualRank: null,
+            relationVariants: [],
+          };
+          candidates.set(id, candidate);
+        }
+        touched += 1;
+        const signal = share * bestsellerScore(index + 1, sold.length);
+        if (signal > (candidate.signals.get(source) ?? -1)) candidate.signals.set(source, signal);
+      }
+      return touched;
     };
 
     const collect = async (step: PlacementStrategy['steps'][number], cap: number) => {
@@ -896,6 +1054,14 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
             continue;
           }
           if (
+            purchased.has(target) &&
+            row.relation_type !== 'spare_part' &&
+            row.relation_type !== 'add_on'
+          ) {
+            drop(target, 'purchased', row);
+            continue;
+          }
+          if (
             COMPLEMENT.has(row.relation_type) &&
             suppressed.has(`${row.source_product_id}:${target}`)
           ) {
@@ -932,6 +1098,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
           }
           const best = candidate.best;
           if (
+            best === null ||
             (row.origin === 'manual' && best.origin !== 'manual') ||
             ((row.origin === 'manual') === (best.origin === 'manual') &&
               Number(row.score) > Number(best.score))
@@ -970,7 +1137,10 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
         report(0, 'no_customer');
         continue;
       }
-      if (!RELATION_SOURCES.has(step.source)) {
+      const bestsellers =
+        step.source === 'bestsellers_in_category' ||
+        step.source === 'bestsellers_in_complementary_categories';
+      if (!bestsellers && !RELATION_SOURCES.has(step.source)) {
         report(0, 'source_not_available');
         continue;
       }
@@ -982,7 +1152,19 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
         report(0, 'fallback_not_needed');
         continue;
       }
-      report(await collect(step, (step.max ?? maxItems) * strategy.overfetch), null);
+      const cap = (step.max ?? maxItems) * strategy.overfetch;
+      let count = bestsellers
+        ? await collectBestsellers(
+            step.source,
+            step.source === 'bestsellers_in_complementary_categories',
+            cap,
+          )
+        : await collect(step, cap);
+      // §8.11.3: with too few related fillers, bestsellers of the complementary categories.
+      if (step.source === 'threshold_fillers' && (await eligibleCount()) < maxItems) {
+        count += await collectBestsellers(step.source, true, cap, FILLER_BESTSELLER_SHARE);
+      }
+      report(count, null);
       if (
         strategy.mode === 'chain_fill' &&
         (await eligibleCount()) >= maxItems * strategy.overfetch
@@ -1004,7 +1186,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
           sum += (weightOf.get(source) ?? 0) * signal;
         }
         const base = sum / totalWeight;
-        const performance = Number(candidate.best.performance_factor);
+        const performance = Number(candidate.best?.performance_factor ?? 1);
         return { candidate, base, performance, score: base * performance };
       })
       .sort((a, b) =>
@@ -1091,7 +1273,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
         withVariant.map((anchor) => [anchor.productId, valuesOf(anchor.variantId as string)]),
       );
       for (const productId of head) {
-        const source = candidates.get(productId)?.best.source_product_id;
+        const source = candidates.get(productId)?.best?.source_product_id;
         const wanted = source === undefined ? undefined : anchorValues.get(source);
         if (wanted === undefined || wanted.size === 0) continue;
         const scores = new Map<string, number>();
@@ -1150,7 +1332,10 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
 
     /** §8.9.3 render_reason: the store's label, else the F26 source, with its parameters. */
     const reasonOf = (candidate: Candidate): Item['reason'] => {
-      const found = chooseReason(candidate.rows, candidate.pinned);
+      const found =
+        candidate.best === null
+          ? { code: 'bestseller' as const, row: null }
+          : chooseReason(candidate.rows, candidate.pinned);
       if (found === null) return null;
       const params: Record<string, string | number> = {};
       for (const [name, value] of Object.entries(found.row?.reason_params ?? {})) {
@@ -1162,15 +1347,17 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
         params['anchor_name'] = anchor.name;
         if (anchor.category !== null) params['anchor_type'] = anchor.category.name;
       }
-      let code: ReasonCode = found.code;
+      let code: RecommendationReasonCode = found.code;
       const orders = params['orders'];
       if (typeof orders === 'number') {
         const rounded = Math.floor(orders / 10) * 10;
         if (code === 'frequently_bought_together' && rounded < 20) delete params['orders'];
         else params['orders'] = rounded;
       }
-      const descriptors = REASON_LABELS as Partial<Record<ReasonCode, MessageDescriptor>>;
-      const labelFor = (reason: ReasonCode) => {
+      const descriptors = REASON_LABELS as Partial<
+        Record<RecommendationReasonCode, MessageDescriptor>
+      >;
+      const labelFor = (reason: RecommendationReasonCode) => {
         const own =
           settings.reasonLabels[reason]?.[channel.locale] ??
           settings.reasonLabels[reason]?.[channel.defaultLocale];
@@ -1209,6 +1396,8 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
       ...(filters.exclude_in_cart ? ['exclude_in_cart'] : []),
       ...(filters.exclude_anchor_product ? ['exclude_anchor_product'] : []),
       ...(priceWindow === null ? [] : ['threshold_price']),
+      ...(purchasedDays === 0 || input.purchases === null ? [] : ['purchased']),
+      ...(filters.margin_floor_percent === null && !filters.require_cost ? [] : ['margin']),
     ];
 
     // F11.16 §8.11.3 the filler reason "Add {missing} for {reward}" and the progress bar.
@@ -1236,12 +1425,12 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
     // F11.16 §8.9.2 upgrades: price, attribute and rating differences against the anchor.
     const upsells = chosen
       .map(({ item }) => item)
-      .filter((entry) => entry.candidate.best.relation_type === 'upsell');
+      .filter((entry) => entry.candidate.best?.relation_type === 'upsell');
     const comparisonFacts = new Map<string, CatalogueVariant[]>();
     if (upsells.length > 0) {
       const wanted = new Set<string>([
         ...upsells.map((entry) => entry.candidate.productId),
-        ...upsells.map((entry) => entry.candidate.best.source_product_id),
+        ...upsells.flatMap((entry) => entry.candidate.best?.source_product_id ?? []),
       ]);
       for (const variant of await deps.catalogue.forProducts([...wanted])) {
         comparisonFacts.set(variant.product_id, [
@@ -1250,8 +1439,11 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
         ]);
       }
     }
-    const comparisonOf = (entry: (typeof shown)[number]): RecommendationComparison => {
-      const anchorId = entry.candidate.best.source_product_id;
+    const comparisonOf = (
+      entry: (typeof shown)[number],
+      row: RelationRow,
+    ): RecommendationComparison => {
+      const anchorId = row.source_product_id;
       const anchor = anchorSummaries.get(anchorId);
       const anchorPrice = anchor === undefined ? null : priceOf(anchor);
       const targetPrice = priceOf(entry.summary);
@@ -1278,8 +1470,7 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
       };
     };
     /** F11.16 §8.9.1 an add-on attaches to the cart line of the anchor it was suggested for. */
-    const attachmentOf = (entry: (typeof shown)[number]) => {
-      const row = entry.candidate.best;
+    const attachmentOf = (row: RelationRow) => {
       const anchor = anchors.find((own) => own.productId === row.source_product_id);
       return {
         anchor_product_id: encodePublicId('prd', row.source_product_id),
@@ -1312,21 +1503,24 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
         kind: 'product',
         product: entry.summary,
         variant_id: encodePublicId('var', entry.choice.variantId),
-        relation: {
-          type: row.relation_type,
-          origin: row.origin,
-          relation_id: encodePublicId('rel', row.id),
-        },
+        relation:
+          row === null
+            ? null
+            : {
+                type: row.relation_type,
+                origin: row.origin,
+                relation_id: encodePublicId('rel', row.id),
+              },
         reason: placement.include_reason_labels
           ? priceWindow !== null && candidate.signals.has('threshold_fillers')
             ? fillerReason()
             : reasonOf(candidate)
           : null,
-        suggested_quantity: row.suggested_quantity,
+        suggested_quantity: row?.suggested_quantity ?? null,
         score: round(entry.score),
         ...(top === undefined ? {} : { source: top.source }),
-        ...(row.relation_type === 'upsell' ? { comparison: comparisonOf(entry) } : {}),
-        ...(row.relation_type === 'add_on' ? { attachment: attachmentOf(entry) } : {}),
+        ...(row?.relation_type === 'upsell' ? { comparison: comparisonOf(entry, row) } : {}),
+        ...(row?.relation_type === 'add_on' ? { attachment: attachmentOf(row) } : {}),
         explain: input.explain
           ? {
               signals: Object.fromEntries(

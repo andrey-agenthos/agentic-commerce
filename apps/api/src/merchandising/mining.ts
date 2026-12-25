@@ -14,6 +14,7 @@ import {
   ORIGIN_WEIGHT_DEFAULTS,
   pairScore,
   pairStats,
+  repurchaseIntervals,
   seasonalFactor,
   substitutionIndex,
   topPerAntecedent,
@@ -221,6 +222,7 @@ export async function computeMining(
 ): Promise<{
   statRows: StatInsert[];
   candidates: Candidate[];
+  repurchase: ReturnType<typeof repurchaseIntervals>;
   counts: Pick<MiningStats, 'orders' | 'baskets' | 'sessions' | 'pairs'>;
 }> {
   const cp = settings.copurchase;
@@ -455,6 +457,7 @@ export async function computeMining(
   return {
     statRows,
     candidates: top,
+    repurchase: repurchaseIntervals(orders),
     counts: {
       orders: orders.length,
       baskets: baskets.length,
@@ -468,6 +471,23 @@ async function replaceStats(rows: readonly StatInsert[]): Promise<void> {
   await db.execute(sql`delete from copurchase_stat`);
   for (let i = 0; i < rows.length; i += INSERT_BATCH) {
     await db.insert(schema.copurchaseStat).values(rows.slice(i, i + INSERT_BATCH));
+  }
+}
+
+async function replaceRepurchase(
+  rows: ReturnType<typeof repurchaseIntervals>,
+  now: Date,
+): Promise<void> {
+  await db.execute(sql`delete from product_repurchase`);
+  for (let i = 0; i < rows.length; i += INSERT_BATCH) {
+    await db.insert(schema.productRepurchase).values(
+      rows.slice(i, i + INSERT_BATCH).map((row) => ({
+        product_id: row.productId,
+        median_days: row.medianDays,
+        intervals: row.intervals,
+        computed_at: now,
+      })),
+    );
   }
 }
 
@@ -688,6 +708,7 @@ async function mine(
   const settings = await loadMiningSettings();
   const mined = await computeMining(deps, environmentId, settings, now);
   await replaceStats(mined.statRows);
+  await replaceRepurchase(mined.repurchase, now);
   const { changes, evidence, skippedRejected } = await materialize(
     run,
     mined.candidates,

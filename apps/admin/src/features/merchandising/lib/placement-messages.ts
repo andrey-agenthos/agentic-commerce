@@ -194,6 +194,20 @@ export const placementMessages = {
       minRatio: m('editor.filters.min_ratio', 'Min ratio'),
       maxRatio: m('editor.filters.max_ratio', 'Max ratio'),
       minRating: m('editor.filters.min_rating', 'Min rating'),
+      excludePurchased: m(
+        'editor.filters.exclude_purchased',
+        'Leave out products bought in the last (days)',
+      ),
+      excludePurchasedHint: m(
+        'editor.filters.exclude_purchased_hint',
+        'For signed-in customers. Spare parts and add-ons still show.',
+      ),
+      marginFloor: m('editor.filters.margin_floor', 'Min margin (%)'),
+      marginFloorHint: m(
+        'editor.filters.margin_floor_hint',
+        'Counted from the price and cost in the channel.',
+      ),
+      requireCost: m('editor.filters.require_cost', 'Leave out products without a cost'),
       kinds: m('editor.filters.kinds', 'Product kinds'),
       allKinds: m('editor.filters.all_kinds', 'All kinds'),
       kind: {
@@ -378,6 +392,8 @@ export const placementMessages = {
       price_band: m('preview.filter.price_band', 'outside the price band'),
       absolute_price: m('preview.filter.absolute_price', 'outside the price range'),
       min_rating: m('preview.filter.min_rating', 'rating too low'),
+      purchased: m('preview.filter.purchased', 'bought recently'),
+      margin: m('preview.filter.margin', 'margin too low'),
       selector: m('preview.filter.selector', 'excluded by the product filter'),
       diversity: m('preview.filter.diversity', 'category or brand cap'),
       threshold_price: m('preview.filter.threshold_price', 'priced outside the threshold gap'),

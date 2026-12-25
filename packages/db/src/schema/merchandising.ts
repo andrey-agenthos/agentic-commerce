@@ -824,5 +824,26 @@ export const copurchaseOrder = pgTable(
   ],
 );
 
+/**
+ * F11 §8.8.2 the median days between two purchases of a product by one customer, for `buy_again`:
+ * recomputed by every co-purchase mining run from `copurchase_order`.
+ */
+export const productRepurchase = pgTable(
+  'product_repurchase',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    product_id: uuid('product_id').notNull(),
+    median_days: integer('median_days').notNull(),
+    /** Intervals the median is taken from. */
+    intervals: integer('intervals').notNull(),
+    computed_at: timestamptz('computed_at').notNull(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ name: 'product_repurchase_pk', columns: [t.environment_id, t.product_id] }),
+    check('product_repurchase_values', sql`${t.median_days} >= 1 and ${t.intervals} >= 1`),
+  ],
+);
+
 export type CopurchaseStatRow = typeof copurchaseStat.$inferSelect;
 export type CopurchaseOrderRow = typeof copurchaseOrder.$inferSelect;

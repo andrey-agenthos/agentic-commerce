@@ -224,6 +224,7 @@ Layer 6 (ops):               F21 (after F06) ; F22 ; F23 ; F24 (connectors after
 | `relation_rule_run` | E | `mjr` | Execution log of rule materialization, generalized to every F11 job (F11 §5.3); `mjr` is the public id of `merchandising_job.*` |
 | `copurchase_stat` | E | — | Pair statistics from orders and sessions (support, confidence, lift, window; `signal`, `level`, classification; F11 §5.4) |
 | `copurchase_order` | E | — | Working store of co-purchase mining: order lines and corrections from F18 events, customer as a hash (F11.6) |
+| `product_repurchase` | E | — | Median days between two purchases of a product by one customer, for `buy_again` (F11.16) |
 | `product_embedding` | E | — | Vector embeddings for similarity/complementarity (model, vector) |
 | `bundle_component` | E | `bco` | For products of `product_type.kind = bundle`: bundle variant → component variant(s), qty, optional, choice group |
 | `bundle_choice_group` | E | `bcg` | "Pick any 2 shirts from collection X" groups for mix-and-match bundles |
