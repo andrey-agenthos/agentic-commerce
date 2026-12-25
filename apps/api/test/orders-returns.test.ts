@@ -223,7 +223,9 @@ describe('returns (F18.11)', () => {
       await post('/return', {
         order_id: order.id,
         lines: [
-          { order_line_id: order.lines[0], quantity: 2, resolution: 'store_credit' },
+          // Two return lines of one order line make one store credit refund line.
+          { order_line_id: order.lines[0], quantity: 1, resolution: 'store_credit' },
+          { order_line_id: order.lines[0], quantity: 1, resolution: 'store_credit' },
           { order_line_id: order.lines[0], quantity: 1, resolution: 'refund' },
         ],
         approve_now: true,

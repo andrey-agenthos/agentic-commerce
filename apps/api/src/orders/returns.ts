@@ -37,6 +37,7 @@ import {
 } from './exchanges.js';
 import { allocateNumber } from './numbering.js';
 import type { OrderDependencies } from './ports.js';
+import { rfdId } from './present.js';
 import {
   computeRefund,
   grant,
@@ -1331,16 +1332,17 @@ export function returnHandlers(deps: OrderDependencies) {
     const lines = await linesOf(row.id);
     const unitsOf = (line: ReturnLineRow) =>
       keepItem ? line.quantity_approved : line.quantity_received;
-    const refundLines = lines
-      .filter((line) => line.resolution === 'refund')
-      .map((line) => ({
-        order_line_id: orlId(line.order_line_id),
-        quantity: unitsOf(line),
-      }))
-      .filter((line) => line.quantity > 0);
-    const creditLines = lines
-      .filter((line) => line.resolution === 'store_credit' && unitsOf(line) > 0)
-      .map((line) => ({ order_line_id: orlId(line.order_line_id), quantity: unitsOf(line) }));
+    // One refund line per order line: a return may hold several lines of one order line.
+    const perOrderLine = (resolution: string) => {
+      const units = new Map<string, number>();
+      for (const line of lines) {
+        if (line.resolution !== resolution || unitsOf(line) === 0) continue;
+        units.set(line.order_line_id, (units.get(line.order_line_id) ?? 0) + unitsOf(line));
+      }
+      return [...units].map(([id, quantity]) => ({ order_line_id: orlId(id), quantity }));
+    };
+    const refundLines = perOrderLine('refund');
+    const creditLines = perOrderLine('store_credit');
     if (creditLines.length > 0) {
       if (order.customer_id === null) throw orderError('STORE_CREDIT_REQUIRES_CUSTOMER', 'id');
       requireMethodPermission(context, 'store_credit');
@@ -1411,7 +1413,7 @@ export function returnHandlers(deps: OrderDependencies) {
           method: 'store_credit',
           split_mode: 'latest_first',
         });
-        await grant(
+        const credited = await grant(
           deps,
           context,
           order,
@@ -1429,6 +1431,14 @@ export function returnHandlers(deps: OrderDependencies) {
           },
           true,
         );
+        // As `order_refund.create` records it (the refund path goes through that operation).
+        await writeAudit(deps.audit, context, {
+          operation: 'order_refund.create',
+          action: 'create',
+          resource: { type: 'order_refund', id: credited.id, display: rfdId(credited.id) },
+          after: { status: credited.status, amount: credited.amount, method: credited.method },
+          context: { order_id: order.id, return_id: row.id },
+        });
       }
     }
     let exchangeOrderId: string | null = null;
