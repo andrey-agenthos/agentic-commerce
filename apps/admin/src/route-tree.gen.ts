@@ -54,6 +54,7 @@ import { Route as OOrgSlugStoresIndexRouteImport } from './routes/o.$orgSlug.sto
 import { Route as OOrgSlugStoresStoreSlugRouteImport } from './routes/o.$orgSlug.stores.$storeSlug'
 import { Route as OOrgSlugStoresNewRouteImport } from './routes/o.$orgSlug.stores.new'
 import { Route as OrgSlugStoreSlugEnvSlugAccountNotificationsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.account.notifications'
+import { Route as OrgSlugStoreSlugEnvSlugAnalyticsSearchRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.analytics.search'
 import { Route as OrgSlugStoreSlugEnvSlugAttributesIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.attributes.index'
 import { Route as OrgSlugStoreSlugEnvSlugAttributesAttributeIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.attributes.$attributeId'
 import { Route as OrgSlugStoreSlugEnvSlugAttributesGroupsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.attributes.groups'
@@ -412,6 +413,12 @@ const OrgSlugStoreSlugEnvSlugAccountNotificationsRoute =
   OrgSlugStoreSlugEnvSlugAccountNotificationsRouteImport.update({
     id: '/account/notifications',
     path: '/account/notifications',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugAnalyticsSearchRoute =
+  OrgSlugStoreSlugEnvSlugAnalyticsSearchRouteImport.update({
+    id: '/analytics/search',
+    path: '/analytics/search',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
 const OrgSlugStoreSlugEnvSlugAttributesIndexRoute =
@@ -1221,6 +1228,7 @@ export interface FileRoutesByFullPath {
   '/o/$orgSlug/security/': typeof OOrgSlugSecurityIndexRoute
   '/o/$orgSlug/stores/': typeof OOrgSlugStoresIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/account/notifications': typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
+  '/$orgSlug/$storeSlug/$envSlug/analytics/search': typeof OrgSlugStoreSlugEnvSlugAnalyticsSearchRoute
   '/$orgSlug/$storeSlug/$envSlug/attributes/$attributeId': typeof OrgSlugStoreSlugEnvSlugAttributesAttributeIdRoute
   '/$orgSlug/$storeSlug/$envSlug/attributes/groups': typeof OrgSlugStoreSlugEnvSlugAttributesGroupsRoute
   '/$orgSlug/$storeSlug/$envSlug/attributes/new': typeof OrgSlugStoreSlugEnvSlugAttributesNewRoute
@@ -1389,6 +1397,7 @@ export interface FileRoutesByTo {
   '/o/$orgSlug/security': typeof OOrgSlugSecurityIndexRoute
   '/o/$orgSlug/stores': typeof OOrgSlugStoresIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/account/notifications': typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
+  '/$orgSlug/$storeSlug/$envSlug/analytics/search': typeof OrgSlugStoreSlugEnvSlugAnalyticsSearchRoute
   '/$orgSlug/$storeSlug/$envSlug/attributes/$attributeId': typeof OrgSlugStoreSlugEnvSlugAttributesAttributeIdRoute
   '/$orgSlug/$storeSlug/$envSlug/attributes/groups': typeof OrgSlugStoreSlugEnvSlugAttributesGroupsRoute
   '/$orgSlug/$storeSlug/$envSlug/attributes/new': typeof OrgSlugStoreSlugEnvSlugAttributesNewRoute
@@ -1562,6 +1571,7 @@ export interface FileRoutesById {
   '/o/$orgSlug/security/': typeof OOrgSlugSecurityIndexRoute
   '/o/$orgSlug/stores/': typeof OOrgSlugStoresIndexRoute
   '/$orgSlug/$storeSlug/$envSlug/account/notifications': typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
+  '/$orgSlug/$storeSlug/$envSlug/analytics/search': typeof OrgSlugStoreSlugEnvSlugAnalyticsSearchRoute
   '/$orgSlug/$storeSlug/$envSlug/attributes/$attributeId': typeof OrgSlugStoreSlugEnvSlugAttributesAttributeIdRoute
   '/$orgSlug/$storeSlug/$envSlug/attributes/groups': typeof OrgSlugStoreSlugEnvSlugAttributesGroupsRoute
   '/$orgSlug/$storeSlug/$envSlug/attributes/new': typeof OrgSlugStoreSlugEnvSlugAttributesNewRoute
@@ -1736,6 +1746,7 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/security/'
     | '/o/$orgSlug/stores/'
     | '/$orgSlug/$storeSlug/$envSlug/account/notifications'
+    | '/$orgSlug/$storeSlug/$envSlug/analytics/search'
     | '/$orgSlug/$storeSlug/$envSlug/attributes/$attributeId'
     | '/$orgSlug/$storeSlug/$envSlug/attributes/groups'
     | '/$orgSlug/$storeSlug/$envSlug/attributes/new'
@@ -1904,6 +1915,7 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/security'
     | '/o/$orgSlug/stores'
     | '/$orgSlug/$storeSlug/$envSlug/account/notifications'
+    | '/$orgSlug/$storeSlug/$envSlug/analytics/search'
     | '/$orgSlug/$storeSlug/$envSlug/attributes/$attributeId'
     | '/$orgSlug/$storeSlug/$envSlug/attributes/groups'
     | '/$orgSlug/$storeSlug/$envSlug/attributes/new'
@@ -2076,6 +2088,7 @@ export interface FileRouteTypes {
     | '/o/$orgSlug/security/'
     | '/o/$orgSlug/stores/'
     | '/$orgSlug/$storeSlug/$envSlug/account/notifications'
+    | '/$orgSlug/$storeSlug/$envSlug/analytics/search'
     | '/$orgSlug/$storeSlug/$envSlug/attributes/$attributeId'
     | '/$orgSlug/$storeSlug/$envSlug/attributes/groups'
     | '/$orgSlug/$storeSlug/$envSlug/attributes/new'
@@ -2532,6 +2545,13 @@ declare module '@tanstack/react-router' {
       path: '/account/notifications'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/account/notifications'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/analytics/search': {
+      id: '/$orgSlug/$storeSlug/$envSlug/analytics/search'
+      path: '/analytics/search'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/analytics/search'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugAnalyticsSearchRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
     '/$orgSlug/$storeSlug/$envSlug/attributes/': {
@@ -3624,6 +3644,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugSettingsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRouteWithChildren
   OrgSlugStoreSlugEnvSlugIndexRoute: typeof OrgSlugStoreSlugEnvSlugIndexRoute
   OrgSlugStoreSlugEnvSlugAccountNotificationsRoute: typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
+  OrgSlugStoreSlugEnvSlugAnalyticsSearchRoute: typeof OrgSlugStoreSlugEnvSlugAnalyticsSearchRoute
   OrgSlugStoreSlugEnvSlugAttributesAttributeIdRoute: typeof OrgSlugStoreSlugEnvSlugAttributesAttributeIdRoute
   OrgSlugStoreSlugEnvSlugAttributesGroupsRoute: typeof OrgSlugStoreSlugEnvSlugAttributesGroupsRoute
   OrgSlugStoreSlugEnvSlugAttributesNewRoute: typeof OrgSlugStoreSlugEnvSlugAttributesNewRoute
@@ -3724,6 +3745,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
     OrgSlugStoreSlugEnvSlugIndexRoute: OrgSlugStoreSlugEnvSlugIndexRoute,
     OrgSlugStoreSlugEnvSlugAccountNotificationsRoute:
       OrgSlugStoreSlugEnvSlugAccountNotificationsRoute,
+    OrgSlugStoreSlugEnvSlugAnalyticsSearchRoute:
+      OrgSlugStoreSlugEnvSlugAnalyticsSearchRoute,
     OrgSlugStoreSlugEnvSlugAttributesAttributeIdRoute:
       OrgSlugStoreSlugEnvSlugAttributesAttributeIdRoute,
     OrgSlugStoreSlugEnvSlugAttributesGroupsRoute:

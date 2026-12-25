@@ -123,6 +123,7 @@ beforeAll(async () => {
       .where(sql`${schema.channel.id} = ${channel.uuid}`),
   );
   admin = await app.seedKey([
+    'analytics:read',
     'categories:read',
     'categories:write',
     'channels:read',
@@ -298,6 +299,62 @@ describe('F22.10 rollup and popular queries', () => {
         where query_normalized = ${popular} and source = 'search'`),
     );
     expect(rows.rows).toEqual([{ searches: 4, unique_sessions: 3, zero_result_searches: 0 }]);
+  });
+
+  it('summarizes searches, top and zero-result queries for the analytics page (§12.7)', async () => {
+    const missing = `${word}qqzz`;
+    await search({ q: missing, visitor_id: 'vis-z' });
+    await search({ q: missing, visitor_id: 'vis-y' });
+    await searchQueryLog.flush();
+    await rollupSearchQueries({ timezone: storeTimezone });
+    type Stat = {
+      query: string;
+      searches: number;
+      zero_result_searches: number;
+      suggested_actions: string[];
+    };
+    const summary = (body: Json) =>
+      post('/search-analytics/summary', body) as Promise<{
+        status: number;
+        body: {
+          from: string;
+          to: string;
+          totals: {
+            searches: number;
+            zero_result_searches: number;
+            zero_result_rate: number | null;
+            ctr: number | null;
+          };
+          previous: { searches: number };
+          top_queries: Stat[];
+          zero_result_queries: Stat[];
+          low_ctr_queries: Stat[];
+        };
+      }>;
+    const result = await summary({ channel: channel.id, limit: 50 });
+    expect(result.status).toBe(200);
+    const { body } = result;
+    expect(body.totals.searches).toBeGreaterThanOrEqual(6);
+    expect(body.totals.zero_result_searches).toBeGreaterThanOrEqual(2);
+    expect(body.totals.ctr).toBeNull();
+    expect(body.previous.searches).toBe(0);
+    expect(body.top_queries.find((entry) => entry.query === popular)).toMatchObject({
+      searches: 4,
+      zero_result_searches: 0,
+    });
+    expect(body.zero_result_queries.find((entry) => entry.query === missing)).toMatchObject({
+      searches: 2,
+      zero_result_searches: 2,
+      suggested_actions: ['add_synonym', 'add_redirect'],
+    });
+    expect(body.zero_result_queries.some((entry) => entry.query === popular)).toBe(false);
+    expect(body.low_ctr_queries).toEqual([]);
+    // A range of a past month has nothing; a range over 92 days or backwards is refused.
+    expect((await summary({ from: '2020-01-01', to: '2020-01-31' })).body.totals.searches).toBe(0);
+    expect((await summary({ from: '2020-01-01', to: '2020-12-31' })).status).toBe(422);
+    expect((await summary({ from: '2020-02-01', to: '2020-01-01' })).status).toBe(422);
+    const reader = await app.seedKey(['search_settings:read']);
+    expect((await app.call(reader, 'POST', '/search-analytics/summary', {})).status).toBe(403);
   });
 
   it('suggests a popular query on a word start, never one with personal data (AC-F22-17)', async () => {

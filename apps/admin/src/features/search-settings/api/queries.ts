@@ -2,6 +2,7 @@ import { operationQueryOptions, type ApiClientOptions } from '@commerce/api-clie
 import {
   categoryGet,
   categoryTree,
+  searchAnalyticsSummary,
   searchIndexList,
   searchMerchandisingRuleGet,
   searchMerchandisingRuleList,
@@ -63,4 +64,13 @@ export function categoryTreeQuery(api: ApiClientOptions) {
 
 export function categoryQuery(api: ApiClientOptions, id: string) {
   return operationQueryOptions(api, categoryGet, { id });
+}
+
+/** F22 §12.7: the summary of the last `days` (store time), of one channel or all. */
+export function searchAnalyticsQuery(api: ApiClientOptions, days: number, channel: string | null) {
+  return operationQueryOptions(api, searchAnalyticsSummary, {
+    days,
+    limit: 50,
+    ...(channel === null ? {} : { channel }),
+  });
 }
