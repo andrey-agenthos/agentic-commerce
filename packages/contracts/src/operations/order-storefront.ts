@@ -56,7 +56,10 @@ export const StorefrontOrderSchema = z.object({
       quantity_cancelled: z.number().int(),
       quantity_fulfilled: z.number().int(),
       unit_price: Decimal,
+      /** After the line's share of the order discounts (`order_discount_allocated`). */
       total_price: Decimal,
+      /** The line's share of the order-level discounts; the line before them is the sum. */
+      order_discount_allocated: Decimal,
       /** A bundle component names its bundle's line (F11.14); the bundle line is the sum of them. */
       bundle_parent_line_id: z.string().nullable(),
     }),

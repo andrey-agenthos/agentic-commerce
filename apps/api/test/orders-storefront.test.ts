@@ -24,7 +24,12 @@ type StorefrontOrder = {
   customer_email: string | null;
   shipping_address: Json | null;
   full_details: boolean;
-  lines: { quantity: number; quantity_cancelled: number }[];
+  lines: {
+    quantity: number;
+    quantity_cancelled: number;
+    total_price: string;
+    order_discount_allocated: string;
+  }[];
   available_actions: { cancel: boolean; cancel_until: string | null };
   totals: { total: { gross: string } };
   discounts: { name: string; source: string; amount: string }[];
@@ -188,12 +193,15 @@ describe('what was paid how (F18 §9.11, the order confirmation)', () => {
           currency: 'BAM',
         },
       ]);
+      await db.execute(sql`update order_line set order_discount_allocated_amount = 5
+        where order_id = ${id}::uuid`);
       await db.execute(sql`update sales_order
         set store_credit_tender_amount = 20, amount_due = total_gross_amount - 20
         where id = ${id}::uuid`);
     });
     const seen = ok<StorefrontOrder>(await t.sf(`/orders/by-token/${order.token}`));
     expect(seen.discounts).toEqual([{ name: 'Olymp Klub', source: 'loyalty', amount: '5.00' }]);
+    expect(Number(seen.lines[0]?.order_discount_allocated)).toBe(5);
     expect(Number(seen.payment.store_credit_tender)).toBe(20);
     expect(Number(seen.payment.gift_card_tender)).toBe(0);
     expect(Number(seen.payment.amount_due)).toBe(Number(seen.totals.total.gross) - 20);
