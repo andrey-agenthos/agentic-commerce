@@ -24,7 +24,7 @@ type Row = schema.MerchandisingSettingsRow;
 export function effectiveSettings(row: Row | undefined): EffectiveMerchandisingSettings {
   const d = DEFAULT_MERCHANDISING_SETTINGS;
   return {
-    reason_labels: (row?.reason_labels ?? {}),
+    reason_labels: row?.reason_labels ?? {},
     origin_weights: withDefaults(d.origin_weights, row?.origin_weights),
     copurchase: withDefaults(d.copurchase, row?.copurchase),
     coview: withDefaults(d.coview, row?.coview),
