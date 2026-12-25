@@ -686,7 +686,7 @@ export function brandHandlers(deps: BrandDependencies) {
         before: row,
         context: { force: input.force === true, products_cleared: cleared.length },
       });
-      await emit(context, 'brand.deleted', row.id, snapshot);
+      await emit(context, 'brand.deleted', row.id, { ...snapshot, merged_into_id: null });
       return { deleted: true as const, products_cleared: cleared.length };
     }) satisfies OperationHandler<typeof brandDelete>,
 
@@ -718,7 +718,10 @@ export function brandHandlers(deps: BrandDependencies) {
           before: source,
           context: { merged_into: target.id },
         });
-        await emit(context, 'brand.deleted', source.id, snapshot);
+        await emit(context, 'brand.deleted', source.id, {
+          ...snapshot,
+          merged_into_id: brd(target.id),
+        });
       }
       await recountBrands(environment.id, [target.id]);
       const fresh = await findBrand(environment.id, brd(target.id));

@@ -1,4 +1,6 @@
 import {
+  SEO_DELETED_ENTITY_BEHAVIORS,
+  SEO_DELETED_ENTITY_KINDS,
   SEO_STRUCTURED_DATA_KEYS,
   SEO_VERIFICATION_KEYS,
   SITEMAP_CHANGEFREQ_VALUES,
@@ -178,6 +180,33 @@ export function SeoUrlsTab({ control, disabled }: SeoTabProps) {
             help={t(m.urls.autoRedirectHint)}
             disabled={disabled}
           />
+        </SettingsRow>
+      </SettingsSection>
+      <SettingsSection title={t(m.urls.deleted)} description={t(m.urls.deletedHint)}>
+        <SettingsRow columns={2}>
+          {SEO_DELETED_ENTITY_KINDS.map((kind) => (
+            <Controller
+              key={kind}
+              control={control}
+              name={`deleted.${kind}`}
+              render={({ field }) => (
+                <SettingsField id={`seo-deleted-${kind}`} label={t(m.urls.deletedKinds[kind])}>
+                  {(props) => (
+                    <Select
+                      {...props}
+                      value={field.value}
+                      onValueChange={field.onChange}
+                      disabled={disabled}
+                      options={SEO_DELETED_ENTITY_BEHAVIORS.map((value) => ({
+                        value,
+                        label: t(m.urls.deletedBehaviors[value]),
+                      }))}
+                    />
+                  )}
+                </SettingsField>
+              )}
+            />
+          ))}
         </SettingsRow>
       </SettingsSection>
     </>

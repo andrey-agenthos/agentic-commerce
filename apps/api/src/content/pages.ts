@@ -13,8 +13,8 @@ import { assignedRows, presentAssignment, presentRoles } from './page-type-attri
 
 // F21 page types and pages (slice F21.3, MVP part): lookups, paths, computed state, presentation.
 
-type PageRow = schema.PageRow;
-type PageTypeRow = schema.PageTypeRow;
+export type PageRow = schema.PageRow;
+export type PageTypeRow = schema.PageTypeRow;
 type TranslationRow = schema.PageTranslationRow;
 
 export const ptp = (id: string) => encodePublicId('ptp', id);

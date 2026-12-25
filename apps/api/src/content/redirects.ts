@@ -159,6 +159,11 @@ export async function lookupRedirect(
     locale: string | null;
     /** A first path segment that is a locale prefix (path-prefix strategy). */
     isLocale: (segment: string) => Promise<boolean>;
+    /**
+     * `path` is the default form of the requested URL (`urls.canonical`), not a URL a visitor
+     * asked for: the rules of a changed URL pattern (BR-F21-53) do not apply to it.
+     */
+    canonical?: boolean;
   },
   resolve: EntityPathResolver,
   trace: LookupTrace = [],
@@ -259,7 +264,11 @@ export async function lookupRedirect(
       and ${scoped(scope.channelId, scope.locale)}
     order by priority, char_length(source_path_normalized) desc limit 500`);
   for (const type of ['pattern', 'prefix'] as const) {
-    const ofType = rules.rows.filter((row) => row.match_type === type);
+    const ofType = rules.rows.filter(
+      (row) =>
+        row.match_type === type &&
+        !(scope.canonical && type === 'pattern' && row.origin === 'auto_path_change'),
+    );
     if (type === 'pattern') {
       ofType.sort(
         (a, b) =>

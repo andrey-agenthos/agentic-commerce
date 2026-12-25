@@ -253,7 +253,48 @@ describe('SEO settings (F21.4)', () => {
     expect((await meta(`type=product&id=${runner}`)).canonical).toBe(
       'https://shop.example.com/p/runner',
     );
+
+    // BR-F21-53: the rule the worker writes for this change (url_redirect_auto).
+    const [rule] = await app.inEnvironment(() =>
+      db
+        .insert(schema.urlRedirect)
+        .values({
+          environment_id: app.env.id,
+          match_type: 'pattern',
+          source_path: '/products/:slug',
+          source_path_normalized: '/products/:slug',
+          target_type: 'path',
+          target_path: '/p/:slug',
+          origin: 'auto_path_change',
+        })
+        .returning(),
+    );
+    const lookup = async (path: string) =>
+      (await store(`/redirect?path=${encodeURIComponent(path)}&channel=${pl.id}`)).body['redirect'];
+    expect(await lookup('/products/runner')).toMatchObject({ status: 301, location: '/p/runner' });
+    expect(await lookup('/p/runner')).toBeNull();
+    await app.inEnvironment(() =>
+      db.delete(schema.urlRedirect).where(sql`${schema.urlRedirect.id} = ${rule?.id}`),
+    );
     await patch({ url_patterns: { product: '/products/{slug}' }, confirm_url_change: true });
+  });
+
+  it('changes what the URL of a deleted entity does, kind by kind (BR-F21-45)', async () => {
+    const before = (await app.call(editor, 'GET', '/seo-settings')).body;
+    expect(before['deleted_entity_behavior']).toEqual({
+      product: 'redirect_parent',
+      category: 'redirect_parent',
+      collection: 'gone',
+      brand: 'gone',
+      page: 'gone',
+    });
+    const changed = await patch({ deleted_entity_behavior: { brand: 'redirect_home' } });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    expect(changed.body['deleted_entity_behavior']).toMatchObject({
+      product: 'redirect_parent',
+      brand: 'redirect_home',
+    });
+    expect((await patch({ deleted_entity_behavior: { brand: 'nowhere' } })).status).toBe(422);
   });
 });
 

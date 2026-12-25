@@ -53,6 +53,16 @@ beforeAll(async () => {
   pl = await app.seedChannel('PL', 'PLN');
   de = await app.seedChannel('DE', 'EUR');
   await app.inEnvironment(async () => {
+    // F05 store settings exist in every provisioned environment (channel.get reads them).
+    await db
+      .insert(schema.storeSettings)
+      .values({
+        environment_id: app.env.id,
+        store_name: 'Shop',
+        default_country: 'PL',
+        timezone: 'Europe/Warsaw',
+      })
+      .onConflictDoNothing();
     await db
       .update(schema.channel)
       .set({ status: 'active' })
@@ -413,5 +423,155 @@ describe('pages (F21 §9.2)', () => {
     const restored = await app.call(publisher, 'POST', `/page/${a.id}/restore`, {});
     expect(restored.status, JSON.stringify(restored.body)).toBe(200);
     expect(restored.body).toMatchObject({ status: 'draft', deleted_at: null });
+  });
+});
+
+describe('redirects of pages (F21.6: BR-F21-04, -05, -10, -43–45)', () => {
+  const make = async (type: string, title: string, extra: Json = {}) => {
+    const made = await app.call(publisher, 'POST', '/page', {
+      page_type_id: type,
+      title,
+      status: 'published',
+      published_at: at(-hour),
+      ...extra,
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    return made.body as PageBody;
+  };
+  const change = async (id: string, body: Json) => {
+    const found = await app.call(publisher, 'PATCH', id, body);
+    expect(found.status, JSON.stringify(found.body)).toBe(200);
+  };
+  const remove = async (url: string, body?: Json) => {
+    const found = await app.call(publisher, 'DELETE', url, body);
+    expect(found.status, JSON.stringify(found.body)).toBeLessThan(300);
+  };
+  const lookup = async (path: string, locale?: string) => {
+    const found = await store(
+      `/redirect?path=${encodeURIComponent(path)}&channel=${pl.id}${locale ? `&locale=${locale}` : ''}`,
+    );
+    expect(found.status, JSON.stringify(found.body)).toBe(200);
+    const redirect = found.body['redirect'] as { status: number; location: string | null } | null;
+    return redirect && [redirect.status, redirect.location];
+  };
+  const behave = (page: string) =>
+    app.inEnvironment(() =>
+      db
+        .insert(schema.seoSettings)
+        .values({ environment_id: app.env.id, deleted_entity_behavior: { page } as never })
+        .onConflictDoUpdate({
+          target: schema.seoSettings.environment_id,
+          set: { deleted_entity_behavior: { page } },
+        }),
+    );
+
+  it('follows a renamed page and the pages under it, and takes a path back', async () => {
+    const type = await pageType({
+      name: uniqueName('Coaching'),
+      url_prefix: 'coaching',
+      is_hierarchical: true,
+      nested_urls: true,
+    });
+    const parent = await make(type.id, 'Training');
+    await make(type.id, 'Squat', { parent_page_id: parent.id });
+    await change(`/page/${parent.id}`, { slug: 'workouts' });
+    expect(await lookup('/coaching/training')).toEqual([301, '/coaching/workouts']);
+    expect(await lookup('/coaching/training/squat')).toEqual([301, '/coaching/workouts/squat']);
+    await change(`/page/${parent.id}`, { slug: 'training' });
+    expect(await lookup('/coaching/training')).toBeNull();
+    expect(await lookup('/coaching/workouts')).toEqual([301, '/coaching/training']);
+
+    // A draft was never public.
+    const draft = await make(type.id, 'Draft', { status: 'draft', published_at: null });
+    await change(`/page/${draft.id}`, { slug: 'other-draft' });
+    expect(await lookup('/coaching/draft')).toBeNull();
+
+    await change(`/page-type/${type.id}`, { nested_urls: false });
+    expect(await lookup('/coaching/training/squat')).toEqual([301, '/coaching/squat']);
+  });
+
+  it('follows a changed translated slug in its locale', async () => {
+    const type = await pageType({ name: uniqueName('Blog'), url_prefix: 'blog-sr' });
+    const post = await make(type.id, 'Protein');
+    const translate = async (slug: string) => {
+      const found = await app.call(publisher, 'POST', `/page/${post.id}/translate`, {
+        locale: 'sr',
+        slug,
+      });
+      expect(found.status, JSON.stringify(found.body)).toBeLessThan(300);
+    };
+    await translate('proteini');
+    await translate('proteini-vodic');
+    expect(await lookup('/blog-sr/proteini', 'sr')).toEqual([301, '/sr/blog-sr/proteini-vodic']);
+  });
+
+  it('applies deleted_entity_behavior.page and keeps the rules of the merchant', async () => {
+    const type = await pageType({
+      name: uniqueName('Help'),
+      url_prefix: 'support',
+      is_hierarchical: true,
+      nested_urls: true,
+    });
+    const gone = await make(type.id, 'Gone');
+    await remove(`/page/${gone.id}`);
+    expect(await lookup('/support/gone')).toEqual([410, null]);
+    // Back from the trash: published again, its path answers itself.
+    await app.call(publisher, 'POST', `/page/${gone.id}/restore`, {});
+    const published = await app.call(publisher, 'POST', `/page/${gone.id}/publish`, {});
+    expect(published.status, JSON.stringify(published.body)).toBe(200);
+    expect(await lookup('/support/gone')).toBeNull();
+
+    await behave('redirect_parent');
+    const parent = await make(type.id, 'Parcels');
+    const child = await make(type.id, 'Sending back', { parent_page_id: parent.id });
+    await change(`/page/${child.id}`, { slug: 'returning' });
+    await remove(`/page/${child.id}`);
+    expect(await lookup('/support/parcels/returning')).toEqual([301, '/support/parcels']);
+    expect(await lookup('/support/parcels/sending-back')).toEqual([301, '/support/parcels']);
+
+    await app.inEnvironment(() =>
+      db.insert(schema.urlRedirect).values({
+        environment_id: app.env.id,
+        source_path: '/support/parcels',
+        source_path_normalized: '/support/parcels',
+        target_type: 'path',
+        target_path: '/contact',
+      }),
+    );
+    await remove(`/page/${parent.id}`);
+    expect(await lookup('/support/parcels')).toEqual([301, '/contact']);
+
+    await behave('none');
+    const quiet = await make(type.id, 'Quiet');
+    await remove(`/page/${quiet.id}`);
+    expect(await lookup('/support/quiet')).toBeNull();
+  });
+
+  it('moves a type to another prefix with one rule, and back', async () => {
+    const type = await pageType({ name: uniqueName('News'), url_prefix: 'news' });
+    await make(type.id, 'Opening');
+    await change(`/page-type/${type.id}`, { url_prefix: 'novosti' });
+    expect(await lookup('/news/opening')).toEqual([301, '/novosti/opening']);
+    await change(`/page-type/${type.id}`, { url_prefix: 'news' });
+    expect(await lookup('/news/opening')).toBeNull();
+    expect(await lookup('/novosti/opening')).toEqual([301, '/news/opening']);
+
+    // Without a prefix before, each page gets its own rule.
+    await make(info.id, 'Imprint page');
+    await change(`/page-type/${info.id}`, { url_prefix: 'legal' });
+    expect(await lookup('/imprint-page')).toEqual([301, '/legal/imprint-page']);
+    expect(await lookup('/something-else')).toBeNull();
+  });
+
+  it('answers for pages whose type loses its URLs or is deleted', async () => {
+    await behave('gone');
+    const type = await pageType({ name: uniqueName('Events'), url_prefix: 'events' });
+    await make(type.id, 'Marathon');
+    await change(`/page-type/${type.id}`, { is_routable: false, confirm_url_loss: true });
+    expect(await lookup('/events/marathon')).toEqual([410, null]);
+    await change(`/page-type/${type.id}`, { is_routable: true, url_prefix: 'events' });
+    expect(await lookup('/events/marathon')).toBeNull();
+    await remove(`/page-type/${type.id}`, { delete_pages: true });
+    expect(await lookup('/events/marathon')).toEqual([410, null]);
   });
 });

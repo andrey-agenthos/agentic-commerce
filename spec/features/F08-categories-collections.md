@@ -631,7 +631,7 @@ erDiagram
 | BR-F08-09 | Membership in a descendant implies listing in ancestors when `include_descendants = true`. Merchants should not additionally assign ancestor categories; the dashboard shows an info hint "Product already appears in {ancestor} via {child}" but it is allowed. |
 | BR-F08-10 | Category delete requires a children strategy (`move_to_parent` default, or `delete_subtree`) and a products strategy for products whose **primary** category is in the deleted set (`reassign_to_parent` default, `reassign_to` a given category outside the deleted set, or `clear`). Additional memberships and pins of deleted categories are removed. |
 | BR-F08-11 | Category delete is blocked with `DEPENDENCY` when any category in the deleted set is referenced by an **active or scheduled** F13 promotion/voucher or an active F11 relation rule, unless `force = true` and the caller also holds `discounts:write` (F13 references are then removed and the promotions are re-validated). Menu items (F21) are never blocking: they are removed by F21 on `category.deleted`. |
-| BR-F08-12 | Slug or slug_path changes of a **visible** category create `url_redirect` rows (F21) old→new (301) for default and localized paths unless `create_redirects = false` in the request. Deleting a visible category creates redirects to the target category of the products strategy (or the parent; or none if root and `clear`). |
+| BR-F08-12 | Slug or slug_path changes of a **visible** category create `url_redirect` rows (F21) old→new (301) for default and localized paths unless `create_redirects = false` in the request. Deleting a visible category creates redirects to the category picked with `reassign_to`, else per `seo_settings.deleted_entity_behavior.category` (F21 BR-F21-45; default: the parent, or the home page for a root category). |
 | BR-F08-13 | All tree-structure mutations (create with parent, move, delete, reorder) for one environment are serialized with an advisory lock `catalog_tree:{environment_id}`; lock wait ≤ 5 s else `CONFLICT` (retryable). |
 | BR-F08-14 | Max 10 000 categories per environment (plan-dependent, F03 entitlement `catalog.categories.max`), max 1 000 children per parent. |
 | BR-F08-15 | `default_sort = NULL` inherits from nearest ancestor with a value; root fallback `best_selling`. `manual` is not a valid category sort (pins provide manual control). |
@@ -1403,7 +1403,7 @@ Envelope per 01 §9. `*.updated` carry `data.changes`. Bulk ops emit one event p
 | `collection.published` / `collection.unpublished` | visibility transition per channel (incl. scheduler) | `{collection, channel_id, published_at, unpublish_at, reason: manual\|scheduled\|listing_removed}` |
 | `collection.products_changed` | manual add/remove, pins/exclusions, materialization diff | `{collection_id, kind, added[≤1000], removed[≤1000], added_count, removed_count, channel_ids, source: manual\|materialization\|incremental, truncated}` |
 | `collection.materialization_failed` | full run → failed | `{collection_id, error, attempts}` (W only + staff notification F25) |
-| `brand.created` / `brand.updated` / `brand.deleted` | CRUD | snapshot |
+| `brand.created` / `brand.updated` / `brand.deleted` | CRUD | snapshot; `brand.deleted` also `merged_into_id` (the target of a merge, else null) |
 | `brand.merged` | merge | `{target_id, source_ids, products_repointed}` |
 | `tag.created` / `tag.updated` / `tag.deleted` | CRUD | snapshot (`updated` with `changes.is_public` triggers reindex) |
 | `tag.merged` | merge | `{target_id, source_ids}` |

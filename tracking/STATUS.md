@@ -486,7 +486,7 @@ On main and usable, without the parts listed here.
 | Slice | Still missing |
 |---|---|
 | F21.3 Pages core | Attribute values of pages, preview tokens |
-| F21.6 Route resolution & auto redirects | Redirects on delete for categories, collections, brands and pages (products are done), URL pattern change job, edge export |
+| F21.6 Route resolution & auto redirects | Edge export |
 | F21.9 Sitemaps & robots | Settings per channel in the dashboard |
 | F21.10 SEO audit | Nightly run, export, products and menus, checks per channel and language |
 | F21.11 Storefront content APIs | Filters by attribute values |

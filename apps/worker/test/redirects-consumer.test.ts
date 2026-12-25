@@ -314,3 +314,166 @@ describe('redirects of a deleted product (AC-F21-17, BR-F21-45)', () => {
     expect(of('/products/never-public')).toBeUndefined();
   });
 });
+
+describe('redirects of deleted categories, collections and brands (BR-F21-45)', () => {
+  const pointingAt = (type: 'category' | 'collection' | 'brand', id: string, path: string) =>
+    inEnv(() =>
+      db.insert(schema.urlRedirect).values({
+        environment_id: envId,
+        source_path: path,
+        source_path_normalized: path,
+        target_type: 'entity',
+        target_entity_type: type,
+        target_entity_id: id,
+      }),
+    );
+  const of = async (path: string) =>
+    (await redirects()).find((row) => row.source_path_normalized === path);
+
+  it('re-targets rules at a deleted category to its living parent or the chosen one', async () => {
+    const parent = newId();
+    await inEnv(() =>
+      db.insert(schema.category).values({
+        id: parent,
+        environment_id: envId,
+        name: 'Oprema',
+        slug: 'oprema',
+        slug_path: 'oprema',
+        path: `/${parent}/`,
+        depth: 0,
+      }),
+    );
+    const deletedCategory = (id: string, data: Record<string, unknown>) =>
+      envelope(
+        'category.deleted',
+        { type: 'category', id: encodePublicId('cat', id) },
+        { slug: 'bucice', slug_path: 'oprema/tegovi/bucice', is_visible: true, ...data },
+        null,
+      );
+    const first = newId();
+    await pointingAt('category', first, '/old-dumbbells');
+    await handle(deletedCategory(first, { products_strategy: 'clear', target_category_id: null }));
+    expect(await of('/old-dumbbells')).toMatchObject({
+      target_entity_type: 'category',
+      target_entity_id: parent,
+    });
+    // The path itself is F08's (BR-F08-12).
+    expect(await of('/c/oprema/tegovi/bucice')).toBeUndefined();
+
+    const second = newId();
+    const chosen = newId();
+    await pointingAt('category', second, '/older-dumbbells');
+    await handle(
+      deletedCategory(second, {
+        products_strategy: 'reassign_to',
+        target_category_id: encodePublicId('cat', chosen),
+      }),
+    );
+    expect(await of('/older-dumbbells')).toMatchObject({ target_entity_id: chosen });
+  });
+
+  it('answers 410 for a deleted public collection, nothing for one never published', async () => {
+    const deletedCollection = (slug: string, published: boolean) =>
+      envelope(
+        'collection.deleted',
+        { type: 'collection', id: encodePublicId('col', newId()) },
+        { slug, channel_listings: [{ is_published: published, published_at: null }] },
+        null,
+      );
+    await handle(deletedCollection('black-friday', true));
+    await handle(deletedCollection('internal', false));
+    expect(await of('/collections/black-friday')).toMatchObject({
+      target_type: 'none',
+      status_code: 410,
+      origin: 'auto_delete',
+    });
+    expect(await of('/collections/internal')).toBeUndefined();
+  });
+
+  it('sends a merged brand to the brand it was merged into', async () => {
+    const source = newId();
+    const target = newId();
+    await pointingAt('brand', source, '/old-olimp');
+    await handle(
+      envelope(
+        'brand.deleted',
+        { type: 'brand', id: encodePublicId('brd', source) },
+        { slug: 'olimp-labs', is_visible: true, merged_into_id: encodePublicId('brd', target) },
+        null,
+      ),
+    );
+    for (const path of ['/brands/olimp-labs', '/old-olimp']) {
+      expect(await of(path)).toMatchObject({
+        target_entity_type: 'brand',
+        target_entity_id: target,
+        status_code: 301,
+      });
+    }
+  });
+});
+
+describe('redirects of a changed URL pattern (BR-F21-53)', () => {
+  const change = (before: Record<string, string>, after: Record<string, string>) =>
+    handle(
+      envelope(
+        'seo_settings.updated',
+        { type: 'seo_settings', id: encodePublicId('env', envId) },
+        {},
+        { url_patterns: [before, after] },
+      ),
+    );
+  const rules = async () => (await redirects()).filter((row) => row.match_type === 'pattern');
+
+  it('writes one rule, points earlier rules at the newest URL and clears the way back', async () => {
+    await change({ product: '/products/{slug}' }, { product: '/p/{slug}' });
+    await change({ product: '/products/{slug}' }, { product: '/p/{slug}' });
+    expect(await rules()).toHaveLength(1);
+    await change({ product: '/p/{slug}' }, { product: '/artikal/{slug}' });
+    expect(
+      (await rules()).map((row) => [row.source_path, row.target_path, row.is_enabled]),
+    ).toEqual([
+      ['/products/:slug', '/artikal/:slug', true],
+      ['/p/:slug', '/artikal/:slug', true],
+    ]);
+    await change({ product: '/artikal/{slug}' }, { product: '/products/{slug}' });
+    expect(
+      (await rules()).map((row) => [row.source_path, row.target_path, row.is_enabled]),
+    ).toEqual([
+      ['/products/:slug', '/artikal/:slug', false],
+      ['/p/:slug', '/products/:slug', true],
+      ['/artikal/:slug', '/products/:slug', true],
+    ]);
+  });
+
+  it('redirects each public entity when a rule cannot express the change', async () => {
+    const visible = newId();
+    const hidden = newId();
+    await inEnv(() =>
+      db.insert(schema.brand).values([
+        { id: visible, environment_id: envId, name: 'Scitec', slug: 'scitec' },
+        { id: hidden, environment_id: envId, name: 'Hidden', slug: 'hidden', is_visible: false },
+      ]),
+    );
+    const before = { brand: '/brands/{slug}' };
+    const after = { brand: '/brands/{slug}-{id}' };
+    await change(before, after);
+    await change(before, after);
+    const rows = (await redirects()).filter((row) => row.origin_entity_type === 'brand');
+    expect(rows.filter((row) => row.origin_entity_id === visible)).toMatchObject([
+      {
+        match_type: 'exact',
+        source_path_normalized: '/brands/scitec',
+        target_entity_id: visible,
+        origin: 'auto_path_change',
+      },
+    ]);
+    expect(rows.filter((row) => row.origin_entity_id === hidden)).toHaveLength(0);
+  });
+
+  it('writes nothing while automatic redirects are off', async () => {
+    await inEnv(() => db.update(schema.seoSettings).set({ auto_redirect_on_slug_change: false }));
+    const before = (await redirects()).length;
+    await change({ collection: '/collections/{slug}' }, { collection: '/k/{slug}' });
+    expect(await redirects()).toHaveLength(before);
+  });
+});

@@ -35,6 +35,12 @@ import type { OperationContext, OperationHandler } from '../gateway/handlers.js'
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { normalizeRichText } from '../rich-text/rich-text.js';
 import {
+  pathsUnder,
+  reclaimPages,
+  redirectLostPages,
+  redirectMovedPages,
+} from './page-redirects.js';
+import {
   findPage,
   findPageType,
   MAX_PAGE_DEPTH,
@@ -325,6 +331,9 @@ export function pageHandlers(deps: ContentDependencies) {
         published_at: new Date(after.published_at ?? now).toISOString(),
         path: pagePath(type, await slugChain(after)),
       });
+      // BR-F21-43: its path may still redirect, e.g. from when the page was in the trash.
+      const own = (await pathsUnder(after.environment_id, after.id)).get(after.id) ?? [];
+      await reclaimPages(context, new Map([[after.id, own]]));
     }
     if (wasLive && !isLive && after.deleted_at === null) {
       await emit(context, 'page.unpublished', after.id, {
@@ -408,6 +417,8 @@ export function pageHandlers(deps: ContentDependencies) {
       }
       changes.slug = input.slug;
     }
+    const moves = changes.slug !== undefined || changes.path_ids !== undefined;
+    const before = moves ? await pathsUnder(environment.id, current.id) : null;
     const updated = await write(current, changes, context);
     const diff = diffFields(current, updated, PAGE_CHANGE_FIELDS);
     await writeAudit(deps.audit, context, {
@@ -420,6 +431,15 @@ export function pageHandlers(deps: ContentDependencies) {
     await emit(context, 'page.updated', updated.id, await pageSnapshot(updated), diff);
     await publicationEvents(current, updated, context, now);
     if (changes.path_ids !== undefined) await moveChildren(updated);
+    if (before !== null) {
+      await redirectMovedPages(
+        context,
+        deps,
+        before,
+        await pathsUnder(environment.id, current.id),
+        changes.path_ids === undefined ? 'auto_slug_change' : 'auto_path_change',
+      );
+    }
     return (await presentPages([updated], warnings, now))[0];
   }
 
@@ -638,6 +658,9 @@ export function pageHandlers(deps: ContentDependencies) {
         });
       }
       const wasLive = pageState(current, now) === 'published';
+      const located = await pathsUnder(environment.id, current.id);
+      // The pages under it stay where they are.
+      for (const id of located.keys()) if (id !== current.id) located.delete(id);
       const [trashed] = await db
         .update(schema.page)
         .set({
@@ -665,6 +688,10 @@ export function pageHandlers(deps: ContentDependencies) {
         page_id: pag(trashed.id),
         slug: trashed.slug,
         page_type_id: ptp(trashed.page_type_id),
+      });
+      await redirectLostPages(context, deps, located, {
+        parentId: current.parent_page_id,
+        deleted: true,
       });
       return { trashed: true as const, affected: { child_pages: childPages } };
     }) satisfies OperationHandler<typeof pageDelete>,
@@ -745,6 +772,7 @@ export function pageHandlers(deps: ContentDependencies) {
         updated_by_type: context.principal.actor.type,
         updated_by_id: context.principal.actor.id,
       };
+      const before = fields.includes('slug') ? await pathsUnder(environment.id, current.id) : null;
       let row: schema.PageTranslationRow | undefined;
       try {
         [row] = await db
@@ -780,6 +808,10 @@ export function pageHandlers(deps: ContentDependencies) {
         locale: input.locale,
         fields,
       });
+      if (before !== null) {
+        const after = await pathsUnder(environment.id, current.id);
+        await redirectMovedPages(context, deps, before, after, 'auto_slug_change');
+      }
       return {
         locale: row.locale,
         title: row.title,

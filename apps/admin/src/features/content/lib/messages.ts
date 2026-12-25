@@ -472,14 +472,32 @@ export const contentMessages = {
       confirmTitle: m('seo.urls.confirm_title', 'Change product and category URLs?'),
       confirmBody: m(
         'seo.urls.confirm_body',
-        'Published URLs change at once ({types}). Links and search results that use the old URLs stop working until redirects exist.',
+        'Published URLs change at once ({types}). Old URLs redirect to the new ones a moment later, unless you turned these redirects off.',
       ),
       confirm: m('seo.urls.confirm', 'Change URLs'),
-      autoRedirect: m('seo.urls.auto_redirect', 'Redirect old URLs when a slug changes'),
+      autoRedirect: m('seo.urls.auto_redirect', 'Redirect old URLs when an address changes'),
       autoRedirectHint: m(
         'seo.urls.auto_redirect_hint',
-        'A published product, collection or brand whose slug changes keeps its old URL as a permanent redirect.',
+        'Applies to published products, categories, collections, brands and pages, and to changed URL patterns.',
       ),
+      deleted: m('seo.urls.deleted', 'When something is deleted'),
+      deletedHint: m(
+        'seo.urls.deleted_hint',
+        'Where the old address leads. The level above is the main category of a product, the parent of a category or page, and the home page for the rest.',
+      ),
+      deletedKinds: {
+        product: m('seo.urls.deleted.product', 'Deleted products'),
+        category: m('seo.urls.deleted.category', 'Deleted categories'),
+        collection: m('seo.urls.deleted.collection', 'Deleted collections'),
+        brand: m('seo.urls.deleted.brand', 'Deleted brands'),
+        page: m('seo.urls.deleted.page', 'Deleted pages'),
+      },
+      deletedBehaviors: {
+        redirect_parent: m('seo.urls.deleted.redirect_parent', 'Go to the level above'),
+        redirect_home: m('seo.urls.deleted.redirect_home', 'Go to the home page'),
+        gone: m('seo.urls.deleted.gone', 'Tell search engines it is gone (410)'),
+        none: m('seo.urls.deleted.none', 'Do nothing (page not found)'),
+      },
     },
     robots: {
       text: m('seo.robots.text', 'robots.txt'),

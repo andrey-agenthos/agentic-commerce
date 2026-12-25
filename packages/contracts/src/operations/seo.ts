@@ -26,6 +26,19 @@ export const SEO_URL_PATTERN_KEYS = [
   'search',
   'variant_param',
 ] as const;
+export const SEO_DELETED_ENTITY_KINDS = [
+  'product',
+  'category',
+  'collection',
+  'brand',
+  'page',
+] as const;
+export const SEO_DELETED_ENTITY_BEHAVIORS = [
+  'redirect_parent',
+  'redirect_home',
+  'gone',
+  'none',
+] as const;
 export const SEO_STRUCTURED_DATA_KEYS = [
   'product',
   'category',
@@ -155,6 +168,11 @@ const SeoSettingsFields = {
   ),
   sitemap_config: SitemapConfigSchema,
   auto_redirect_on_slug_change: z.boolean(),
+  /** What the URL of a deleted entity does (BR-F21-45). */
+  deleted_entity_behavior: z.partialRecord(
+    z.enum(SEO_DELETED_ENTITY_KINDS),
+    z.enum(SEO_DELETED_ENTITY_BEHAVIORS),
+  ),
 };
 
 export const SeoSettingsSchema = z.object({
@@ -183,6 +201,7 @@ export const SAMPLE_SEO_SETTINGS: SeoSettings = {
   robots_txt: {},
   sitemap_config: {},
   auto_redirect_on_slug_change: true,
+  deleted_entity_behavior: { product: 'redirect_parent', page: 'gone' },
   updated_at: null,
   version: 1,
 };
@@ -206,7 +225,7 @@ export const seoSettingsUpdate = registry.define({
   kind: 'action',
   title: 'Update SEO settings',
   summary:
-    'Changes SEO settings; jsonb fields are replaced per top-level key (`robots_txt` and `sitemap_config` as a whole). Changing a product, category, collection or brand URL pattern needs `confirm_url_change`.',
+    'Changes SEO settings; jsonb fields are replaced per top-level key (`robots_txt` and `sitemap_config` as a whole). Changing a product, category, collection or brand URL pattern needs `confirm_url_change`; the old URLs then redirect to the new ones (BR-F21-53, in the background).',
   input: z.object(SeoSettingsFields).partial().extend({
     confirm_url_change: z.boolean().optional(),
     expected_version: z.number().int().optional(),

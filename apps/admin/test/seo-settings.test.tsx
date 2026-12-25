@@ -98,6 +98,18 @@ describe('SEO settings form', () => {
 });
 
 describe('Settings › SEO', () => {
+  it('saves where the address of a deleted brand leads (BR-F21-45)', async () => {
+    const calls: Call[] = [];
+    render('?tab=urls', ['seo:read', 'seo:write'], calls);
+    await userEvent.click(await screen.findByLabelText('Deleted brands'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Go to the home page' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('SEO settings saved.');
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toMatchObject({
+      deleted_entity_behavior: { product: 'redirect_parent', brand: 'redirect_home' },
+    });
+  });
+
   it('saves the default meta description and the verification tag', async () => {
     const calls: Call[] = [];
     render('', ['seo:read', 'seo:write'], calls);

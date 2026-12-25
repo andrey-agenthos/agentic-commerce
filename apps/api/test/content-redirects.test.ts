@@ -15,6 +15,7 @@ import { errorOf, startCatalogApp, type CatalogApp, type Json } from './support/
 let app: CatalogApp;
 let editor: string;
 let reader: string;
+let deleter: string;
 let pk: string;
 let pl: { uuid: string; id: string };
 let shoes: { id: string; slug: string };
@@ -65,6 +66,7 @@ beforeAll(async () => {
     'pages:read',
   ]);
   reader = await app.seedKey(['seo:read']);
+  deleter = await app.seedKey(['categories:read', 'categories:delete']);
   const generated = generateToken('publishable', 'live');
   await runInScope({ kind: 'organization', organizationId: app.orgId }, () =>
     db.insert(schema.apiKey).values({
@@ -474,6 +476,39 @@ describe('redirects (F21 §9.4, §9.6)', () => {
     expect((await app.call(editor, 'GET', `/url-redirect/${id}`)).status).toBe(404);
     const deletions = await app.eventsOf('url_redirect.deleted');
     expect(deletions.filter((event) => JSON.stringify(event).includes(id)).length).toBe(1);
+  });
+
+  it('follows deleted_entity_behavior for a deleted category without a chosen one (BR-F21-45)', async () => {
+    const make = async (name: string, extra: Json = {}) =>
+      (await post('/category', { name, slug: name.toLowerCase(), ...extra })).body as {
+        id: string;
+        slug_path: string;
+      };
+    const remove = (id: string, body: Json = {}) =>
+      app.call(deleter, 'DELETE', `/category/${id}`, body);
+    const behave = async (category: string) => {
+      const changed = await patch('/seo-settings', { deleted_entity_behavior: { category } });
+      expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    };
+    const root = await make('Discontinued');
+    expect((await remove(root.id)).status).toBeLessThan(300);
+    expect(await lookup('/c/discontinued')).toMatchObject({ status: 301, location: '/' });
+
+    await behave('gone');
+    const child = await make('Sale', { parent_id: shoes.id });
+    expect((await remove(child.id)).status).toBeLessThan(300);
+    expect(await lookup(`/c/${child.slug_path}`)).toMatchObject({ status: 410, location: null });
+    // The category picked for its products wins.
+    const moved = await make('Outlet');
+    const reassign = { products_strategy: 'reassign_to', reassign_to_id: shoes.id };
+    expect((await remove(moved.id, reassign)).status).toBeLessThan(300);
+    expect(await lookup('/c/outlet')).toMatchObject({ status: 301, location: '/c/shoes' });
+
+    await behave('none');
+    const quiet = await make('Quiet');
+    expect((await remove(quiet.id)).status).toBeLessThan(300);
+    expect(await lookup('/c/quiet')).toBeNull();
+    await behave('redirect_parent');
   });
 
   it('follows the channel URL templates of the shop (/kategorija/…, locale prefixes)', async () => {
