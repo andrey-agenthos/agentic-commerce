@@ -80,12 +80,12 @@ export function AddCountDialog({
             search={variantSearch(client)}
           />
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex w-28 flex-col gap-1">
           <label htmlFor={fieldId}>{t(m.counting.addQuantity)}</label>
           <Input
             id={fieldId}
             inputMode="numeric"
-            className="num w-28"
+            className="num"
             value={text}
             onChange={(event) => {
               setText(event.target.value);

@@ -205,6 +205,17 @@ export function TransferDialog({ transfer, initial, onClose, onSaved }: Transfer
               </p>
             ) : null}
           </div>
+        </div>
+        {linesEditable ? (
+          <TransferLinesEditor
+            client={client}
+            lines={lines}
+            onChange={setLines}
+            stock={stock}
+            sourceName={warehouseName(sourceId)}
+          />
+        ) : null}
+        <div className="grid gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-1">
             <label htmlFor={`${id}-expected`}>{t(m.form.expected)}</label>
             <DatePicker id={`${id}-expected`} value={expected} onChange={setExpected} />
@@ -242,15 +253,6 @@ export function TransferDialog({ transfer, initial, onClose, onSaved }: Transfer
             />
           </div>
         </div>
-        {linesEditable ? (
-          <TransferLinesEditor
-            client={client}
-            lines={lines}
-            onChange={setLines}
-            stock={stock}
-            sourceName={warehouseName(sourceId)}
-          />
-        ) : null}
         {problem ? (
           <p role="alert" className="text-bad-fg">
             {problem}

@@ -36,26 +36,28 @@ export function CountInput({
       >
         <Minus aria-hidden="true" className="size-4" />
       </Button>
-      <Input
-        // eslint-disable-next-line jsx-a11y/no-autofocus -- FE-48: the scan that opens this field asks for its count
-        autoFocus={takeFocus}
-        inputMode="numeric"
-        autoComplete="off"
-        className="num w-20 text-center"
-        aria-label={t(m.counting.countOf, { name })}
-        value={text ?? (value === null ? '' : String(value))}
-        onChange={(event) => {
-          setText(event.target.value);
-          const quantity = wholeNumber(event.target.value);
-          if (quantity !== undefined) onCount(quantity);
-        }}
-        onFocus={(event) => {
-          event.target.select();
-        }}
-        onBlur={() => {
-          setText(null);
-        }}
-      />
+      <div className="w-20">
+        <Input
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- FE-48: the scan that opens this field asks for its count
+          autoFocus={takeFocus}
+          inputMode="numeric"
+          autoComplete="off"
+          className="num text-center"
+          aria-label={t(m.counting.countOf, { name })}
+          value={text ?? (value === null ? '' : String(value))}
+          onChange={(event) => {
+            setText(event.target.value);
+            const quantity = wholeNumber(event.target.value);
+            if (quantity !== undefined) onCount(quantity);
+          }}
+          onFocus={(event) => {
+            event.target.select();
+          }}
+          onBlur={() => {
+            setText(null);
+          }}
+        />
+      </div>
       <Button
         size="icon"
         aria-label={t(m.counting.more, { name })}

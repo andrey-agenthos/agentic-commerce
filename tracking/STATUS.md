@@ -437,8 +437,8 @@ Spec: [F10 §16](../spec/features/F10-inventory-warehouses.md#16-build-slices)
 
 | Slice | Still missing | Waits for |
 |---|---|---|
-| F10.9 Transfers | Dashboard screens | — |
-| F10.10 Stocktakes | Dashboard screens | — |
+| F10.9 Transfers | Operations and screens are built. Missing: packing slip PDF (`stock_transfer.packing_slip`); carrier list from shipping instead of free text; who did each step in the detail; bulk cancel of drafts and list export | PDF rendering (F09) for the packing slip; F23.7 for the export |
+| F10.10 Stocktakes | Operations and screens are built (counting, review, CSV of the differences). Missing: printable count sheet (`stocktake.export_count_sheet`); assigned counters with notices; scope by category, brand or ABC class; camera scanning; note per line; value of the differences; counts that survive a closed tab | PDF rendering (F09) for the count sheet |
 | F10.11 Availability events | Dashboard home widgets | — |
 
 ### F11 Recommendations, bundles, upsell: partly built

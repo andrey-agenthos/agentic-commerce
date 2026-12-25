@@ -99,7 +99,13 @@ export function StocktakeCounting({
 }) {
   const t = useT();
   const id = useId();
-  const [filter, setFilter] = useState<Filter>('pending');
+  const [filter, setFilter] = useState<Filter>(() =>
+    take.lines.some((line) => line.status === 'recount_requested')
+      ? 'recount_requested'
+      : 'pending',
+  );
+  /** Lines counted under this filter stay in view, so a row never leaves while it is typed in. */
+  const [touched, setTouched] = useState<readonly string[]>([]);
   const [search, setSearch] = useState('');
   const [shown, setShown] = useState(PAGE);
   const [mode, setMode] = useState<'set' | 'add'>('set');
@@ -115,7 +121,7 @@ export function StocktakeCounting({
     line.status === key;
   const lines = take.lines.filter(
     (line) =>
-      inFilter(line, filter) &&
+      (inFilter(line, filter) || touched.includes(line.id)) &&
       (wanted === '' ||
         [line.name, line.sku, line.bin_location].some((text) =>
           text?.toLowerCase().includes(wanted),
@@ -223,6 +229,7 @@ export function StocktakeCounting({
           value={filter}
           onValueChange={(value) => {
             setFilter(value as Filter);
+            setTouched([]);
             setShown(PAGE);
           }}
         >
@@ -234,17 +241,18 @@ export function StocktakeCounting({
             ))}
           </TabsList>
         </Tabs>
-        <Input
-          type="search"
-          className="w-56"
-          aria-label={t(m.counting.search)}
-          placeholder={t(m.counting.search)}
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value);
-            setShown(PAGE);
-          }}
-        />
+        <div className="w-56">
+          <Input
+            type="search"
+            aria-label={t(m.counting.search)}
+            placeholder={t(m.counting.search)}
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setShown(PAGE);
+            }}
+          />
+        </div>
       </div>
       {lines.length === 0 ? (
         <p className="text-muted-fg text-sm">{t(m.counting.none)}</p>
@@ -258,7 +266,16 @@ export function StocktakeCounting({
               {group.lines.map((line) => (
                 <li key={line.id}>
                   {canCount ? (
-                    <CountLine line={line} counts={counts} />
+                    <CountLine
+                      line={line}
+                      counts={{
+                        ...counts,
+                        count: (variantId, entry) => {
+                          if (!touched.includes(line.id)) setTouched([...touched, line.id]);
+                          counts.count(variantId, entry);
+                        },
+                      }}
+                    />
                   ) : (
                     <div className="flex items-center justify-between gap-3 py-2">
                       <span>{line.name}</span>
