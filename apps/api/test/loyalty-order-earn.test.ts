@@ -32,7 +32,7 @@ const member = () =>
   );
 
 function order(
-  lines: { net: string; quantity?: number; refunded?: number }[],
+  lines: { net: string; quantity?: number; refunded?: number; bundle?: number; kind?: string }[],
   extra: Partial<Record<string, unknown>> = {},
 ): Order {
   const id = encodePublicId('ord', newId());
@@ -46,7 +46,8 @@ function order(
       id: `orl_${String(index)}`,
       is_gift: false,
       is_gift_card: false,
-      product_type_kind: 'physical',
+      product_type_kind: line.kind ?? 'physical',
+      bundle_parent_line_id: line.bundle === undefined ? null : `orl_${String(line.bundle)}`,
       total_price: { net: line.net, gross: line.net },
       quantity: line.quantity ?? 1,
       quantity_refunded: line.refunded ?? 0,
@@ -245,5 +246,19 @@ describe('F20.3 purchase points', () => {
       ],
     } as unknown as Order);
     expect((await member()).balance_pending - before).toBe(900);
+  });
+
+  it('counts a bundle once: its components, not the parent line that repeats their sum', async () => {
+    const before = await member();
+    const bundle = order([
+      { net: '100.00', kind: 'bundle' },
+      { net: '60.00', bundle: 0 },
+      { net: '40.00', bundle: 0 },
+      { net: '10.00' },
+    ]);
+    await apply('paid', 'paid', bundle);
+    expect((await member()).balance_pending - before.balance_pending).toBe(110);
+    await apply('cancelled', 'cancelled', bundle);
+    expect((await member()).balance_pending).toBe(before.balance_pending);
   });
 });

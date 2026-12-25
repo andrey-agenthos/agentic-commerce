@@ -1727,6 +1727,14 @@ The three §9.7 composites are registry operations (contracts `operations/loyalt
 - **`loyalty_member.explain_balance`** (tool `loyalty_member_explain_balance`, POST `/loyalty/member/explain-balance`, `loyalty:read`, read-only). By `id` or `customer_id`: the member, tier, spendable points (0 while in debt), open lots, pending points by availability day, available points by expiry day, debt and the last 20 ledger entries, each with `explanation { code, params }` (`earn.<rule_type>`, `earn_reversal.<source>`, `redeem`, `redeem_reversal`, `expire`, `adjust.<reason_code>`, `import`, `debt_settlement`) instead of server text; the dashboard or agent words the code.
 - Not built: `loyalty.import` / `loyalty.export` (F23 has no import/export job infrastructure yet; AC-F20-24 waits for it), the async simulation job, and the wizard's switch to the backend templates.
 
+### Shop answers and bundles, as built
+
+Added while the shop pages were built (W3.52):
+
+- **`checkout.loyalty_quote` `earn_points`:** the points the checkout would bring if it were paid now, by the same calculation as the order (purchase and first order rules, tier, caps, budgets, tenders that do not earn). Also for a shopper who is not signed in or not a member: then those of a member without a tier. Null when the program is not active, the channel does not earn or the member is not active. F15 passes the presented checkout and its product kinds to F20's port (`CheckoutLoyalty.earnPoints`); the number of the shopper's orders comes from F18's `orders/loyalty-links.ts`.
+- **`storefront_referral.me` `welcome`:** what the shopper got for using a friend's code themselves: `status`, `reward` and `voucher_code` (their personal code, which was answered only once before). Null when they used none, and for a referral rejected as `fraud` or `manual`.
+- **Bundles earn once:** a bundle's parent line of an order repeats the sum of its component lines (F18 bundle money contract). Earning, reversal and the referral minimum count the component lines only; before, a bundle brought its points twice. With `bundle` in `earn_excluded_product_kinds` the components do not earn either. Points already given are not changed.
+
 ### F20.14 as built (part 2: bulk points, simulation)
 
 - **`loyalty_points.adjust_bulk`** (POST `/loyalty/points/adjust-bulk`, `loyalty:adjust_points`): `items` (1–100) of the shape of `loyalty_points.adjust`. Every item runs in its own savepoint; the answer lists per item `index`, `ok`, `ledger_entry_id`, `balance_after` or `error { code, field, reason }`, and `succeeded` / `failed`. An item refused leaves the others in place. Above 100 members the dashboard sends several calls.

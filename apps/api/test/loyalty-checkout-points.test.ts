@@ -190,6 +190,22 @@ describe('F20.9 points at checkout', () => {
       spendable_points: 2500,
       applied_points: 0,
     });
+    // What the order would bring: a point per 1.00 of the net price.
+    const net = (value: Json) =>
+      (value as unknown as { lines: { total: { net: string } }[] }).lines.reduce(
+        (sum, line) => sum + Number(line.total.net),
+        0,
+      );
+    expect(quote).toMatchObject({ earn_points: Math.floor(net(checkout)) });
+    expect(net(checkout)).toBeGreaterThan(0);
+
+    // A guest sees what a member would get; the points paid with bring none.
+    const guest = await t.create({ lines: [{ variant_id: variantOf(jacket), quantity: 1 }] });
+    expect(ok(await t.sf(`/checkout/${guest.id}/loyalty`))).toMatchObject({
+      eligible: false,
+      reason: 'not_signed_in',
+      earn_points: Math.floor(net(guest)),
+    });
 
     expect(
       errorCode(

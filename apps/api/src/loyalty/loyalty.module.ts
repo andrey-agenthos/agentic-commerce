@@ -130,7 +130,11 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
       providers: [
         { provide: LOYALTY_DEPENDENCIES, useValue: resolveLoyaltyDependencies(options) },
         // F20.9: F15 binds its points-at-checkout port to this at start-up.
-        { provide: CHECKOUT_LOYALTY, useValue: new LoyaltyCheckoutService() },
+        {
+          provide: CHECKOUT_LOYALTY,
+          inject: [LOYALTY_DEPENDENCIES],
+          useFactory: (deps: LoyaltyDependencies) => new LoyaltyCheckoutService(deps),
+        },
         // F20.11: F14 binds its referral code at registration to this at start-up.
         {
           provide: SIGNUP_REFERRALS,

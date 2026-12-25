@@ -40,6 +40,14 @@ export async function orderTotalsByMembership(members: SQL, from: Date, until: D
   };
 }
 
+/** How many orders a customer placed and did not cancel (their next one is this + 1). */
+export async function placedOrderCount(customerId: string): Promise<number> {
+  const rows = await db.execute<{ orders: number }>(sql`
+    select count(*)::int as orders from sales_order o
+    where o.customer_id = ${customerId}::uuid and o.placed_at is not null and o.status <> 'cancelled'`);
+  return rows.rows[0]?.orders ?? 0;
+}
+
 /**
  * Orders influenced, by `key` and currency, each order once per key. `awards` selects `key`,
  * `order_id` (the order itself) or, when that is null, `customer_id` and `awarded_at`: the orders

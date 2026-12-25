@@ -390,6 +390,7 @@ type Me = {
   invites: { enabled: boolean; remaining_today: number };
   stats: { signups: number };
   referrals: { reward_code: string | null }[];
+  welcome: { status: string; reward: Json; voucher_code: string | null } | null;
 };
 const meOf = async (shopper: Shopper) =>
   ok<Me>(await sf(`/referrals/me?channel=${channelId}`, shopper.token, undefined, 'GET'));
@@ -540,6 +541,11 @@ describe('F20.11 codes and referrals by staff', () => {
     const friend = await register('tea@example.com', 'Tea');
     const applied = ok<{ referee_voucher_code: string }>(await apply(friend, annaCode));
     expect(applied.referee_voucher_code).toBeTruthy();
+    // The friend finds the code again on their own page.
+    expect((await meOf(friend)).welcome).toMatchObject({
+      reward: { type: 'voucher', validity_days: 30 },
+      voucher_code: applied.referee_voucher_code,
+    });
     const referral = await referralOf(friend.id);
     expect(referral.referee_voucher_code_id).toMatch(/^vcc_/);
     const rejected = ok<Referral & { referee_voucher_revoked: boolean }>(
@@ -549,6 +555,7 @@ describe('F20.11 codes and referrals by staff', () => {
       }),
     );
     expect(rejected).toMatchObject({ rejected_reason: 'fraud', referee_voucher_revoked: true });
+    expect((await meOf(friend)).welcome).toBeNull();
     const codes = ok<{ items: { code: string; is_active: boolean }[] }>(
       await call('GET', `/voucher/${template.id}/codes`),
     );

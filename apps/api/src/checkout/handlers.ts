@@ -1041,6 +1041,22 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     const decimals = await currencyDecimals(row.currency);
     const money = (units: bigint) => formatDecimal(roundCurrency(units, 1n, decimals), decimals);
     const applied = await appliedLoyalty(row.id);
+    const now = deps.now();
+    const ctx = await pricingContextOf(row, decimals, now);
+    const lines = await linesOf(row.id);
+    const variants = await deps.catalog.variants(
+      row.channel_id,
+      [...new Set(lines.flatMap((line) => line.variant_id ?? []))],
+      now,
+      row.customer_id,
+    );
+    const earnPoints = await deps.loyalty.earnPoints(
+      ctx,
+      await presentCheckout(row, lines),
+      new Map(
+        [...variants].map(([id, variant]) => [encodePublicId('var', id), variant.productKind]),
+      ),
+    );
     const shopper = context.customer;
     if (!shopper || row.customer_id !== shopper.customerId) {
       return {
@@ -1054,11 +1070,10 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         spendable_points: 0,
         applied_points: 0,
         discount_amount: money(0n),
+        earn_points: earnPoints,
         rewards: [],
       };
     }
-    const now = deps.now();
-    const ctx = await pricingContextOf(row, decimals, now);
     const quote = await deps.loyalty.quote(ctx, await loyaltyDiscountable(deps, row, now));
     const offers = await deps.loyalty.rewardOffers(
       ctx,
@@ -1076,6 +1091,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       spendable_points: quote.spendable,
       applied_points: applied.points,
       discount_amount: money(applied.amount),
+      earn_points: earnPoints,
       rewards: offers.map((offer) => ({
         ...offer.reward,
         applied: offer.applied,

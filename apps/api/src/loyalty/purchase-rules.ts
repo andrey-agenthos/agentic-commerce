@@ -27,6 +27,17 @@ export type Line = {
 };
 type NumberCondition = { op?: string; value?: unknown };
 
+/**
+ * The lines whose money counts: a bundle's parent line repeats the sum of its component lines
+ * (F18 "bundle money contract"), so adding both would count a bundle twice.
+ */
+export function moneyLines<T extends { id: string; bundle_parent_line_id: string | null }>(
+  lines: readonly T[],
+): T[] {
+  const parents = new Set(lines.flatMap((line) => line.bundle_parent_line_id ?? []));
+  return lines.filter((line) => !parents.has(line.id));
+}
+
 function lineValues(key: string, line: Line): (string | null | undefined)[] | null {
   switch (key) {
     case 'product_ids':

@@ -48,6 +48,7 @@ import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/inde
 import { recentDeliveryAddresses } from '../orders/referral-links.js';
 import { creditPoints, lle } from './points.js';
 import type { ComparableAddress, LoyaltyCustomer, LoyaltyDependencies } from './ports.js';
+import { moneyLines } from './purchase-rules.js';
 import { localeOf, localizedOne } from './texts.js';
 import { evaluateUpgrade } from './tiers.js';
 
@@ -726,7 +727,7 @@ async function qualifyAndReward(
 
 /** Merchandise of an order, net after discounts (§5.11 `min_order_by_currency`), in minor units. */
 function merchandiseMinor(order: Order): number {
-  return order.lines
+  return moneyLines(order.lines)
     .filter((line) => !line.is_gift_card)
     .reduce((sum, line) => sum + Math.round(Number(line.total_price.net) * 100), 0);
 }
@@ -859,7 +860,7 @@ export async function referralOrderWork(
     return;
   }
   // §8.12: refunded down to nothing, or below the minimum.
-  const remaining = order.lines
+  const remaining = moneyLines(order.lines)
     .filter((line) => !line.is_gift_card && line.quantity > line.quantity_cancelled)
     .reduce(
       (sum, line) =>
@@ -1760,6 +1761,18 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
       const left = program.allow_invites_by_email
         ? await invitesLeft(customerId, new Date())
         : null;
+      // Their own use of a friend's code; one refused as abuse says nothing about a reward.
+      const [own] = await db
+        .select()
+        .from(schema.referral)
+        .where(
+          and(
+            eq(schema.referral.referee_customer_id, customerId),
+            sql`coalesce(${schema.referral.rejected_reason}, '') not in ('fraud', 'manual')`,
+          ),
+        )
+        .orderBy(sql`${schema.referral.created_at} desc`)
+        .limit(1);
       const [earned] = await db
         .select({ points: sql<number>`coalesce(sum(l.points), 0)::int` })
         .from(sql`loyalty_points_ledger l`)
@@ -1788,6 +1801,16 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
           created_at: row.created_at.toISOString(),
           reward_code: row.referrer_voucher_code,
         })),
+        welcome: own
+          ? {
+              status: own.status,
+              reward: rewardSummary(
+                own.referee_reward_snapshot ?? { type: 'none' },
+                channel.currency,
+              ),
+              voucher_code: own.referee_voucher_code,
+            }
+          : null,
       };
     }) satisfies OperationHandler<typeof storefrontReferralMe>,
 
