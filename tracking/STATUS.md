@@ -463,10 +463,10 @@ On main and usable, without the parts listed here.
 
 | Slice | Still missing |
 |---|---|
-| F18.4 Draft orders | Payment link (F16), proforma, "No shipping required" |
+| F18.4 Draft orders | Payment link (F16), "No shipping required" |
 | F18.10 Order editing | Payment link or saved card for the difference (F16), staff delivery price in the edit |
 | F18.11 Returns | Return labels (F17), carrier arrival, photos added at receipt |
-| F18.13 Invoices & credit notes | PDF of internal invoices, uploading an invoice, invoice editor |
+| F18.13 Invoices & credit notes | Invoicing connectors (F24) |
 
 ### F19 Campaigns and automations: partly built
 

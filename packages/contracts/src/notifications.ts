@@ -330,7 +330,7 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   customer(
     'order.invoice_available',
     'orders',
-    ['order.invoice.issued'],
+    ['order.invoice.sent'],
     { email: true },
     'order',
     'sample_order',

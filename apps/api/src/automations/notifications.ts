@@ -776,11 +776,16 @@ export async function requestsFor(
         if (!(paid - placed > 60_000)) continue;
       }
       if (entry.audience === 'customer') {
-        if (!notifyCustomer || !recipient) continue;
+        // F18 §8.16: an invoice goes where it was sent, which may be another address.
+        const to =
+          entry.key === 'order.invoice_available' && typeof data['sent_to'] === 'string'
+            ? { email: data['sent_to'] }
+            : recipient;
+        if (!notifyCustomer || !to) continue;
         out.push({
           ...base,
           key: entry.key,
-          recipient,
+          recipient: to,
           data: objects,
           // BR-F19-105: the order's language.
           locale: order.customer_locale ?? null,

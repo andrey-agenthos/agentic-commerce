@@ -83,6 +83,8 @@ export const jobs: ScheduledJob[] = [
   { name: 'content.seo_audit', everyMs: 15 * MINUTE_MS },
   // F18.14 §8.14: unpaid order reminders, expiry and overdue alerts, draft expiry, expired-order cleanup; processed by the API (`OrdersModule`).
   { name: 'orders.unpaid', everyMs: MINUTE_MS },
+  // F18.13 §8.16: PDFs of issued invoices, invoices waiting for their app and retries of failed ones; processed by the API (`OrdersModule`).
+  { name: 'orders.invoices', everyMs: 15 * 1000 },
   // F18.11 §7.3: reminds customers of the ship-by date of approved returns and cancels the ones past it; processed by the API (`OrdersModule`).
   { name: 'orders.return_deadlines', everyMs: 15 * MINUTE_MS },
   // F18.15 §8.15, BR-F18-18: risk assessment of new orders (≤ 30 s after placement); processed by the API (`OrdersModule`).

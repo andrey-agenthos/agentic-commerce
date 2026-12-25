@@ -3,6 +3,7 @@ import { eventRegistry } from '../events.js';
 import { listInput, listOutput } from '../list.js';
 import { AddressInputSchema } from './customer.js';
 import { DeliveryOptionSchema } from './delivery-options.js';
+import { OrderInvoiceSchema } from './order-invoice.js';
 import {
   OrderEventDataSchema,
   OrderSchema,
@@ -349,6 +350,20 @@ export const draftOrderCalculate = registry.define({
   output: DraftOrderSchema,
   permissions: ['draft_orders:read'],
   http: { method: 'POST', path: '/draft-order/{id}/calculate' },
+});
+
+export const draftOrderSendInvoice = registry.define({
+  name: 'draft_order.send_invoice',
+  surface: 'admin',
+  kind: 'create',
+  title: 'Send a proforma or invoice of a draft',
+  summary:
+    'Issues a proforma (or invoice) of the draft through the channel’s invoice provider, as `order_invoice.request` does for an order, and e-mails it to the draft’s customer. DRAFT_INCOMPLETE `{missing}` until the draft could be completed; INVOICE_PROVIDER_NOT_CONFIGURED without a provider; INVOICE_ALREADY_EXISTS for a second issued invoice. The document stays on the order when the draft is completed; later changes of the draft do not change it.',
+  input: z.object({ id: Reference, kind: z.enum(['proforma', 'invoice']).default('proforma') }),
+  output: OrderInvoiceSchema,
+  permissions: ['draft_orders:complete'],
+  externalEffects: true,
+  http: { method: 'POST', path: '/draft-order/{id}/send-invoice' },
 });
 
 export const draftOrderComplete = registry.define({

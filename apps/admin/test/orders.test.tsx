@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { wholeBundleQuantities, workLines } from '../src/features/orders';
 import { renderDashboard } from './dashboard-fixture';
-import { EVENT, json, ORDER, PAGE, SUMMARY } from './order-fixture';
+import { EVENT, json, ORDER, PAGE, SUMMARY, INVOICE } from './order-fixture';
 
 const BASE = '/demo/webshop/production';
 
@@ -819,38 +819,6 @@ describe('returns of a set (BR-F11-24)', () => {
 });
 
 describe('invoices card (F18.13, §12.2)', () => {
-  const INVOICE = {
-    id: 'oin_1',
-    order_id: 'ord_1',
-    kind: 'invoice',
-    number: 'F-2026-0042',
-    status: 'issued',
-    provider: 'internal',
-    app_id: null,
-    refund_id: null,
-    corrects_invoice_id: null,
-    issued_on: '2026-12-03',
-    sale_date: '2026-12-03',
-    due_on: null,
-    currency: 'BAM',
-    total_net_amount: '94.02',
-    total_tax_amount: '15.98',
-    total_gross_amount: '110.00',
-    content: null,
-    has_document: true,
-    external_url: null,
-    external_id: null,
-    error_message: null,
-    sent_at: null,
-    sent_to: null,
-    sent_count: 0,
-    voided_at: null,
-    void_reason: null,
-    available_actions: ['download', 'send', 'void'],
-    version: 1,
-    created_at: '2026-12-03T10:00:00.000Z',
-    updated_at: '2026-12-03T10:00:00.000Z',
-  };
   const CREDIT = {
     ...INVOICE,
     id: 'oin_2',
@@ -860,7 +828,11 @@ describe('invoices card (F18.13, §12.2)', () => {
     available_actions: ['download', 'send'],
   };
 
-  function renderInvoices(calls: { url: string; body?: string }[], permissions: string[]) {
+  function renderInvoices(
+    calls: { url: string; body?: string }[],
+    permissions: string[],
+    items: object[] = [INVOICE, CREDIT],
+  ) {
     return renderDashboard(`${BASE}/orders/ord_1`, {
       permissions,
       handle: (url, init) => {
@@ -870,8 +842,20 @@ describe('invoices card (F18.13, §12.2)', () => {
         if (url.startsWith('/env/api/order/ord_1')) return json(200, ORDER);
         if (url.startsWith('/env/api/order-invoice/oin_1/send'))
           return json(200, { ...INVOICE, sent_to: 'ana@example.com' });
-        if (url.startsWith('/env/api/order-invoice'))
-          return json(200, { items: [INVOICE, CREDIT], ...PAGE });
+        if (url.startsWith('/env/api/order-invoice/oin_1/download'))
+          return json(422, {
+            errors: [
+              {
+                code: 'ASSET_NOT_DELIVERABLE',
+                message: 'The asset cannot be delivered.',
+                message_key: 'errors.ASSET_NOT_DELIVERABLE',
+              },
+            ],
+            request_id: 'req_1',
+          });
+        if (url === '/env/api/order-invoice/oin_1') return json(200, INVOICE);
+        if (url.startsWith('/env/api/order-invoice/upload')) return json(201, INVOICE);
+        if (url.startsWith('/env/api/order-invoice')) return json(200, { items, ...PAGE });
         return undefined;
       },
     });
@@ -891,6 +875,71 @@ describe('invoices card (F18.13, §12.2)', () => {
     await userEvent.click(submit as HTMLButtonElement);
     const call = calls.find((entry) => entry.url.startsWith('/env/api/order-invoice/oin_1/send'));
     expect(JSON.parse(call?.body ?? '{}')).toMatchObject({ to_email: 'ana@example.com' });
+  });
+
+  it('adds an invoice issued elsewhere, by link', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderInvoices(calls, ['orders:read', 'orders:write']);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add existing invoice' }));
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
+    await userEvent.type(screen.getByLabelText('Number'), 'R-15/2026');
+    expect(save.disabled).toBe(true);
+    await userEvent.click(screen.getByRole('radio', { name: 'Web link' }));
+    await userEvent.type(
+      screen.getByLabelText('Link to the document'),
+      'https://books.example.com/15.pdf',
+    );
+    const total = screen.getByLabelText('Total with tax');
+    await userEvent.clear(total);
+    await userEvent.type(total, '110.00');
+    await userEvent.click(save);
+    const call = calls.find((entry) => entry.url.startsWith('/env/api/order-invoice/upload'));
+    expect(JSON.parse(call?.body ?? '{}')).toMatchObject({
+      order_id: 'ord_1',
+      kind: 'invoice',
+      number: 'R-15/2026',
+      total_gross_amount: '110.00',
+      external_url: 'https://books.example.com/15.pdf',
+    });
+  });
+
+  it('completes a document the invoice app did not finish', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderInvoices(
+      calls,
+      ['orders:read', 'orders:write'],
+      [
+        {
+          ...INVOICE,
+          number: null,
+          status: 'failed',
+          provider: 'app',
+          error_message: 'timeout',
+          has_document: false,
+          available_actions: ['retry', 'update'],
+        },
+      ],
+    );
+    expect(await screen.findByText('From the invoice app')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Enter manually' }));
+    await userEvent.type(screen.getByLabelText('Number'), 'APP-9');
+    await userEvent.click(screen.getByRole('radio', { name: 'Web link' }));
+    await userEvent.type(screen.getByLabelText('Link to the document'), 'https://app.example/9');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const call = calls.find((entry) => entry.body?.includes('APP-9'));
+    expect(call?.url).toBe('/env/api/order-invoice/oin_1');
+    expect(JSON.parse(call?.body ?? '{}')).toEqual({
+      status: 'issued',
+      number: 'APP-9',
+      external_url: 'https://app.example/9',
+    });
+  });
+
+  it('says that a new file is still being checked', async () => {
+    renderInvoices([], ['orders:read']);
+    const [button] = await screen.findAllByRole('button', { name: 'Download' });
+    await userEvent.click(button as HTMLElement);
+    expect((await screen.findByRole('alert')).textContent).toContain('not ready yet');
   });
 
   it('offers only Download without orders:write', async () => {

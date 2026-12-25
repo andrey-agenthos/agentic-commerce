@@ -1,3 +1,4 @@
+import { encodePublicId } from '@commerce/contracts';
 import { db, eq, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uniqueName, type Json } from './support/catalog-app.js';
@@ -33,6 +34,7 @@ type StorefrontOrder = {
   available_actions: { cancel: boolean; cancel_until: string | null };
   totals: { total: { gross: string } };
   discounts: { name: string; source: string; amount: string }[];
+  invoices: { id: string; kind: string; number: string; issued_on: string }[];
   payment: { amount_due: string; gift_card_tender: string; store_credit_tender: string };
 };
 type Completed = { order: { id: string; number: string; token: string } };
@@ -154,6 +156,51 @@ describe('order by link (AC-F18-37)', () => {
 
     const unknown = await t.sf(`/orders/by-token/${'x'.repeat(32)}`);
     expect(unknown.status).toBe(404);
+  });
+});
+
+describe('invoices of the order (F18.13)', () => {
+  it('lists documents with a file and gives them to the shopper only', async () => {
+    const order = await placed();
+    const environmentId = t.app.env.id;
+    const [invoice] = await t.app.inEnvironment(() =>
+      db
+        .insert(schema.orderInvoice)
+        .values(
+          (['issued', 'voided', 'issued'] as const).map((status, index) => ({
+            environment_id: environmentId,
+            order_id: raw('ord', order.id),
+            kind: index === 2 ? ('proforma' as const) : ('invoice' as const),
+            status,
+            number: `SF-${String(index)}`,
+            issued_on: '2026-12-25',
+            provider: 'external_url' as const,
+            currency: 'BAM',
+            // The proforma has no file yet.
+            external_url: index === 2 ? null : 'https://books.example.com/1.pdf',
+          })),
+        )
+        .returning(),
+    );
+    const id = encodePublicId('oin', invoice?.id ?? '');
+    const masked = ok<StorefrontOrder>(await t.sf(`/orders/by-token/${order.token}`));
+    expect(masked.invoices).toEqual([]);
+    const email = 'guest.order@example.com';
+    const full = ok<StorefrontOrder>(await t.sf(`/orders/by-token/${order.token}?email=${email}`));
+    expect(full.invoices).toEqual([
+      { id, kind: 'invoice', number: 'SF-0', issued_on: '2026-12-25' },
+    ]);
+
+    const download = (body: Json) => t.sf('/orders/invoice-download', { invoice_id: id, ...body });
+    expect(ok(await download({ token: order.token, email }))).toEqual({
+      url: 'https://books.example.com/1.pdf',
+      expires_at: null,
+    });
+    expect((await download({ token: order.token })).status).toBe(404);
+    const other = await placed();
+    expect((await download({ token: other.token, email })).status).toBe(404);
+    // Without the link it takes the signed-in customer of the order.
+    expect((await download({})).status).toBe(401);
   });
 });
 

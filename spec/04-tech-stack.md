@@ -260,6 +260,8 @@ Environments: production, staging, and Railway PR environments for previews (Pos
 
 **Decided for F30.3:** `apps/hosted-checkout` takes the same `next` 16.5.1, `react` and `react-dom` 19.3.1 as `apps/storefront` (§1 "Hosted checkout"), no other runtime dependency beyond `@commerce/contracts` and `@commerce/messages`; it lints with the 05 §9 React preset like the storefront.
 
+**Decided for F18.13:** `pdfkit` 0.21.0 (MIT, pure JavaScript, no browser and no native add-on) joins `apps/api` for the internal invoice renderer, with `@types/pdfkit` 0.17.7 as a devDependency and `@expo-google-fonts/noto-sans` 0.4.2 (the OFL Noto Sans TTF files; the PDF standard fonts have no č, ć, š, đ, ž or Cyrillic), whose used glyphs are embedded in each file. Recorded before the dependencies were added.
+
 **Decided earlier:** TanStack Table, Geist / Geist Mono, lucide-react, cmdk and class-variance-authority join the admin stack (§1, §3) so that the dashboards follow the accepted design in `design/admin-ui/`; recorded before the dependencies were added.
 
 | # | Question | Default if not decided | Needed by |

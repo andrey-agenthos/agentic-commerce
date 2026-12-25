@@ -17,6 +17,7 @@ import {
 } from '../components/draft-cards';
 import { DraftCustomer } from '../components/draft-customer';
 import { DraftDetails } from '../components/draft-details';
+import { OrderInvoices } from '../components/order-invoices';
 import { OrderTimeline } from '../components/order-timeline';
 import { draftMessages as m } from '../lib/draft-messages';
 
@@ -186,6 +187,14 @@ export function DraftPage() {
                 ))}
               </ul>
             </section>
+          ) : null}
+          {canReadOrders ? (
+            <OrderInvoices
+              client={client}
+              order={draft}
+              canWrite={canWriteOrders}
+              draft={can(dashboard.permissions, 'draft_orders:complete') ? draft : undefined}
+            />
           ) : null}
           <DraftCustomer editor={editor} />
           <DraftAddresses editor={editor} />

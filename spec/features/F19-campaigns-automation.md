@@ -2983,7 +2983,7 @@ Customer notifications are `message_class = transactional` unless marked (M). De
 | `order.return_approved` | `order.return.approved` | ✔ | email | Return label (attachment/link), instructions, deadline |
 | `order.return_deadline` | `order.return.deadline_approaching` | ✔ | email | Reminder to send the items back before the ship-by date |
 | `order.return_received` | `order.return.received` | ✔ | email | Received, inspection timeline |
-| `order.invoice_available` | F18 `order_invoice` issued | ✔ | email | Invoice PDF attached or link |
+| `order.invoice_available` | F18 `order.invoice.sent` (to its `sent_to`) | ✔ | email | Invoice PDF attached or link |
 | `gift_card.delivery` | `gift_card.issued` with recipient (scheduled send date respected) | ✔ | email | Card design image, amount, full code, sender name & message, redeem link, expiry |
 | `gift_card.purchased` | `gift_card.issued` (to buyer) | ✔ | email | Confirmation of scheduled delivery |
 | `stock.back_in_stock` | `variant.back_in_stock` + request resolver | ✔ | email, sms, push | Product, CTA (superseded by R14 when active) |

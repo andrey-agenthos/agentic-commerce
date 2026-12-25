@@ -291,6 +291,8 @@ export function unpaidOrders(deps: OrderDependencies) {
         select o.id from sales_order o
         where o.status = 'draft' and o.draft_expires_at <= ${at}::timestamptz
           and o.payment_link_sent_at is null
+          and not exists (select 1 from order_invoice i
+                          where i.order_id = o.id and i.kind = 'invoice' and i.number is not null)
         order by o.draft_expires_at limit ${BATCH}`),
       async (draft) => {
         await audit(tenancy, context, {

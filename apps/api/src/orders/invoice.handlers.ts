@@ -1,13 +1,12 @@
 import {
   ApiError,
   assetGet,
-  assetSignedUrl,
-  assetUploadInline,
   decodePublicId,
   encodePublicId,
   orderError,
   resolveList,
   type ListSpec,
+  type draftOrderSendInvoice,
   type orderInvoiceCreateCreditNote,
   type orderInvoiceDownload,
   type orderInvoiceGet,
@@ -24,8 +23,17 @@ import { environmentOf, notFound, writeAudit } from '../attributes/support.js';
 import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import { invoke } from '../gateway/invoke.js';
+import type { ServerMessages } from '../i18n/server-messages.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { parseDecimal, formatDecimal } from '../shipping/money.js';
+import { draftStateOf, findDraft, missingOf } from './drafts.js';
+import {
+  attachInternalPdf,
+  invoiceUrl,
+  recordInvoiceFile,
+  storeInvoiceFile,
+  withPrivateAssets,
+} from './invoice-files.js';
 import {
   afterIssued,
   assertNoIssuedInvoice,
@@ -51,8 +59,6 @@ import { findOrder, ordId as ord } from './support.js';
 // `requested` for the invoice job.
 
 type OrderRow = schema.SalesOrderRow;
-
-const DOWNLOAD_TTL_S = 15 * 60;
 
 const LIST_SPEC: ListSpec = {
   filters: {
@@ -80,27 +86,16 @@ const FILTER_COLUMNS: FilterColumns = {
 const transition = (row: InvoiceRow) =>
   new ApiError({ code: 'STATE_TRANSITION', details: { status: row.status } });
 
-/** Reads a private asset on the document's behalf (`orders:*` is enough, like F17 labels). */
-function withPrivateAssets(context: OperationContext): OperationContext {
-  return {
-    ...context,
-    principal: {
-      ...context.principal,
-      permissions: new Set([
-        ...context.principal.permissions,
-        'assets:read',
-        'assets:read_private',
-        'assets:write',
-      ]),
-    },
-  };
-}
-
-export function invoiceHandlers(deps: OrderDependencies, handlers: OperationHandlers) {
+export function invoiceHandlers(
+  deps: OrderDependencies,
+  handlers: OperationHandlers,
+  messages?: ServerMessages,
+) {
   /** The document and its order (locked; the order's channel scope applies). */
   async function findInvoice(
     context: OperationContext,
     reference: string,
+    draftPermission: 'read' | 'complete' = 'complete',
   ): Promise<{ row: InvoiceRow; order: OrderRow }> {
     const environment = environmentOf(context);
     const id = decodePublicId('oin', reference);
@@ -115,6 +110,8 @@ export function invoiceHandlers(deps: OrderDependencies, handlers: OperationHand
     if (!found) throw notFound('id');
     const order = await findOrder(deps, context, environment.id, ord(found.order_id), {
       lock: true,
+      // The proforma of a draft (`draft_order.send_invoice`) belongs to who works on drafts.
+      includeDrafts: context.principal.permissions.has(`draft_orders:${draftPermission}`),
     }).catch((error: unknown) => {
       if (error instanceof ApiError && error.items[0]?.code === 'NOT_FOUND') throw notFound('id');
       throw error;
@@ -130,32 +127,42 @@ export function invoiceHandlers(deps: OrderDependencies, handlers: OperationHand
   async function assetOf(context: OperationContext, reference: string, field: string) {
     const id = decodePublicId('ast', reference);
     if (id === undefined) throw notFound(field);
-    await invoke(handlers, assetGet, { id: reference }, withPrivateAssets(context)).catch(
-      (error: unknown) => {
-        if (error instanceof ApiError && error.items[0]?.code === 'NOT_FOUND') {
-          throw notFound(field);
-        }
-        throw error;
-      },
-    );
+    const asset = await invoke(
+      handlers,
+      assetGet,
+      { id: reference },
+      withPrivateAssets(context),
+    ).catch((error: unknown) => {
+      if (error instanceof ApiError && error.items[0]?.code === 'NOT_FOUND') {
+        throw notFound(field);
+      }
+      throw error;
+    });
+    // An invoice carries the buyer's address: never a file with a public URL.
+    if (asset.visibility !== 'private') {
+      throw new ApiError({ code: 'INVALID', field, details: { reason: 'not_private' } });
+    }
     return id;
   }
 
-  /** A PDF the provider sent inline becomes a private F09 asset. */
-  async function storePdf(context: OperationContext, row: InvoiceRow, base64: string) {
-    const uploaded = await invoke(
-      handlers,
-      assetUploadInline,
-      {
-        filename: `${(row.number ?? oin(row.id)).replaceAll(/[^A-Za-z0-9._-]/g, '-')}.pdf`,
-        content_base64: base64,
-        declared_mime_type: 'application/pdf',
-        intended_kind: 'document',
-        visibility: 'private',
-      },
-      withPrivateAssets(context),
-    );
-    return decodePublicId('ast', uploaded.asset.id) ?? null;
+  /**
+   * The PDF of a document with internal numbering. A failure keeps it `issued` without a file
+   * (BR-F18-71): the number is taken, the invoice job tries again.
+   */
+  async function withPdf(
+    row: InvoiceRow,
+    order: OrderRow,
+    context: OperationContext,
+  ): Promise<InvoiceRow> {
+    const now = deps.now();
+    try {
+      return await db.transaction(() =>
+        attachInternalPdf(handlers, messages, row, order, context, now),
+      );
+    } catch (error) {
+      console.error(`order_invoice ${row.id}: no PDF`, error);
+      return updateInvoice(row, { attempts: row.attempts + 1 }, context, now);
+    }
   }
 
   /**
@@ -171,8 +178,8 @@ export function invoiceHandlers(deps: OrderDependencies, handlers: OperationHand
     const now = deps.now();
     const settings = await loadOrderSettings(order.channel_id);
     if (row.provider === 'internal') {
-      const issued = await issueInternally(deps, row, order, context, now);
-      return afterIssued(issued, order, settings, context, now);
+      const numbered = await issueInternally(deps, row, order, context, now);
+      return afterIssued(await withPdf(numbered, order, context), order, settings, context, now);
     }
     const corrects =
       row.corrects_invoice_id === null
@@ -240,7 +247,10 @@ export function invoiceHandlers(deps: OrderDependencies, handlers: OperationHand
         now,
       );
     }
-    const assetId = answer.pdf_base64 ? await storePdf(context, row, answer.pdf_base64) : null;
+    const assetId = answer.pdf_base64
+      ? await storeInvoiceFile(handlers, context, row, answer.pdf_base64)
+      : null;
+    if (assetId !== null) await recordInvoiceFile(row, assetId);
     const issued = await updateInvoice(
       row,
       {
@@ -278,6 +288,38 @@ export function invoiceHandlers(deps: OrderDependencies, handlers: OperationHand
   }
 
   return {
+    /** The invoice job: the file of an issued document, or the provider again (invoice-job.ts). */
+    async resume(id: string, context: OperationContext): Promise<void> {
+      const found = await findInvoice(context, oin(id));
+      const { row, order } = found;
+      if (row.provider === 'internal') {
+        if (row.status === 'issued' && row.asset_id === null) await withPdf(row, order, context);
+        return;
+      }
+      if (row.status !== 'requested' && row.status !== 'failed') return;
+      const done = await handOver(row, order, context);
+      await audit(context, 'order_invoice.retry', 'update', done, row);
+    },
+
+    /** §9.5 `draft_order.send_invoice`: the document of a draft, e-mailed to its customer. */
+    sendDraftInvoice: (async (input, context) => {
+      const order = await findDraft(deps, context, input.id, { lock: true });
+      // As for the completion: without the delivery or the taxes the total is not the final one.
+      const missing = missingOf(order, draftStateOf(order));
+      if (missing.length > 0) throw orderError('DRAFT_INCOMPLETE', undefined, { missing });
+      const choice = providerOf(await loadOrderSettings(order.channel_id));
+      if (input.kind === 'invoice') await assertNoIssuedInvoice(order.id);
+      const now = deps.now();
+      const row = await createInvoiceRow(deps, order, { kind: input.kind, choice }, context, now);
+      let done = await handOver(row, order, context);
+      // Unless the channel's `auto_send_invoice` has sent it already.
+      if (done.status === 'issued' && done.sent_count === 0 && order.customer_email) {
+        done = await sendInvoice(done, order, order.customer_email, context, now);
+      }
+      await audit(context, 'draft_order.send_invoice', 'create', done);
+      return invoiceOutput(done, order);
+    }) satisfies OperationHandler<typeof draftOrderSendInvoice>,
+
     list: (async (input, context) => {
       const environment = environmentOf(context);
       const list = resolveList(input, LIST_SPEC);
@@ -297,6 +339,7 @@ export function invoiceHandlers(deps: OrderDependencies, handlers: OperationHand
       if (input.order_id !== undefined) {
         const order = await findOrder(deps, context, environment.id, input.order_id, {
           field: 'order_id',
+          includeDrafts: context.principal.permissions.has('draft_orders:read'),
         });
         conditions.push(sql`i.order_id = ${order.id}`);
       }
@@ -353,7 +396,7 @@ export function invoiceHandlers(deps: OrderDependencies, handlers: OperationHand
     }) satisfies OperationHandler<typeof orderInvoiceList>,
 
     get: (async (input, context) => {
-      const { row, order } = await findInvoice(context, input.id);
+      const { row, order } = await findInvoice(context, input.id, 'read');
       return invoiceOutput(row, order);
     }) satisfies OperationHandler<typeof orderInvoiceGet>,
 
@@ -465,6 +508,7 @@ export function invoiceHandlers(deps: OrderDependencies, handlers: OperationHand
           throw uniqueNumber(error);
         });
       const row = inserted as InvoiceRow;
+      if (assetId !== null) await recordInvoiceFile(row, assetId);
       await recordInvoiceStep('issued', row, order, context, now);
       await audit(context, 'order_invoice.upload', 'create', row);
       return invoiceOutput(row, order);
@@ -502,6 +546,7 @@ export function invoiceHandlers(deps: OrderDependencies, handlers: OperationHand
       ).catch((error: unknown) => {
         throw uniqueNumber(error);
       });
+      if (assetId !== undefined) await recordInvoiceFile(row, assetId);
       await audit(context, 'order_invoice.update', 'update', next, row);
       if (status === 'issued') {
         const done = await afterIssued(
@@ -554,27 +599,9 @@ export function invoiceHandlers(deps: OrderDependencies, handlers: OperationHand
     }) satisfies OperationHandler<typeof orderInvoiceVoid>,
 
     download: (async (input, context) => {
-      const { row } = await findInvoice(context, input.id);
-      if (row.asset_id !== null) {
-        const signed = await invoke(
-          handlers,
-          assetSignedUrl,
-          {
-            id: encodePublicId('ast', row.asset_id),
-            type: 'original',
-            ttl_s: DOWNLOAD_TTL_S,
-            download: true,
-          },
-          withPrivateAssets(context),
-        );
-        return {
-          url: signed.url,
-          expires_at:
-            signed.expires_at ??
-            new Date(deps.now().getTime() + DOWNLOAD_TTL_S * 1000).toISOString(),
-        };
-      }
-      if (row.external_url !== null) return { url: row.external_url, expires_at: null };
+      const { row } = await findInvoice(context, input.id, 'read');
+      const url = await invoiceUrl(handlers, context, row, deps.now());
+      if (url !== null) return url;
       throw notFound('id');
     }) satisfies OperationHandler<typeof orderInvoiceDownload>,
   };

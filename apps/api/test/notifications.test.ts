@@ -440,6 +440,23 @@ describe('dispatch of domain events (§8.16)', () => {
     expect(rows).toHaveLength(1);
   });
 
+  it('an invoice goes to the address it was sent to, also for a draft order', async () => {
+    const to = `books.${String(Date.now())}@example.com`;
+    // `order.get` does not know a draft: the event brings what the message needs.
+    const order = {
+      id: encodePublicId('ord', randomUUID()),
+      number: 'D-17',
+      customer_locale: 'bs',
+    };
+    const invoice = { id: encodePublicId('oin', randomUUID()), order_id: order.id };
+    await storeEvent('order.invoice.issued', invoice, plChannel.uuid);
+    await storeEvent('order.invoice.sent', { ...invoice, sent_to: to, order }, plChannel.uuid);
+    await drain();
+    const mine = sends.filter((s) => JSON.stringify(s.input['to']).includes(to));
+    expect(mine).toHaveLength(1);
+    expect((mine[0]?.input as { subject?: string }).subject).toBe('Račun za narudžbu #D-17');
+  });
+
   it('a delayed notification is scheduled, a disabled one is skipped', async () => {
     ok(
       await app.call(admin, 'PATCH', '/notification-setting', {

@@ -1,9 +1,10 @@
 // F18 §9.11 storefront order API (slice F18.16, partial): the shopper's view of an order by the
 // customer token or the order's public token, and self-cancellation within the channel's
 // `customer_cancel_window_minutes`. The order history list is F14's `customer.orders_list`.
-// Invoices, reorder, pay and returns self-service wait for F18.13/F18.11/F15 reorder.
+// Reorder and pay wait for F15/F16; the returns are in order-return-storefront.ts.
 // Handlers: apps/api/src/orders/storefront.handlers.ts.
 import { z } from 'zod';
+import { ORDER_INVOICE_KIND_VALUES } from './order-invoice.js';
 import {
   ORDER_CHARGE_STATUS_VALUES,
   ORDER_DELIVERY_TYPE_VALUES,
@@ -87,6 +88,20 @@ export const StorefrontOrderSchema = z.object({
     method_name: z.string().nullable(),
   }),
   shipment_status: z.enum(ORDER_SHIPMENT_STATUS_VALUES),
+  /**
+   * The issued invoices, proformas and credit notes that have a file, newest first; empty while
+   * the details are masked. `order.invoice_download` gives the file. The API always sends it.
+   */
+  invoices: z
+    .array(
+      z.object({
+        id: z.string(),
+        kind: z.enum(ORDER_INVOICE_KIND_VALUES),
+        number: z.string().nullable(),
+        issued_on: z.string().nullable(),
+      }),
+    )
+    .optional(),
   available_actions: z.object({
     cancel: z.boolean(),
     cancel_until: z.iso.datetime().nullable(),
@@ -119,6 +134,22 @@ export const orderGetByToken = registry.define({
     email: z.string().max(320).optional(),
   }),
   output: StorefrontOrderSchema,
+});
+
+export const orderInvoiceDownloadMine = registry.define({
+  ...STOREFRONT,
+  name: 'order.invoice_download',
+  kind: 'read_action',
+  http: { method: 'POST', path: '/orders/invoice-download' },
+  title: 'Download my invoice',
+  summary:
+    'A URL of an issued document of the shopper’s order: a signed URL of the PDF (15 minutes) or the provider’s URL. With the customer token, or with the order link `token` and the order’s `email`, because the document shows the buyer’s address. NOT_FOUND for a document of someone else, one that is not issued or has no file yet.',
+  input: z.object({
+    invoice_id: z.string().min(1).max(100),
+    token: z.string().min(16).max(200).optional(),
+    email: z.string().max(320).optional(),
+  }),
+  output: z.object({ url: z.string(), expires_at: z.iso.datetime().nullable() }),
 });
 
 export const orderCancelMine = registry.define({

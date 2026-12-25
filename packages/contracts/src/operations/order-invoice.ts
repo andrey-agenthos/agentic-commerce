@@ -121,7 +121,7 @@ export const orderInvoiceRequest = registry.define({
   kind: 'create',
   title: 'Request an invoice',
   summary:
-    'Issues an invoice or proforma through the channel’s invoice provider (§8.16): the internal numbering issues it at once with the next number of the F05 format; an invoice app answers through `invoice.generate` (or later with `order_invoice.update`); a failed attempt is `failed` and can be retried. INVOICE_PROVIDER_NOT_CONFIGURED without a provider; INVOICE_ALREADY_EXISTS when the order has an issued invoice (BR-F18-68).',
+    'Issues an invoice or proforma through the channel’s invoice provider (§8.16): the internal numbering issues it at once with the next number of the F05 format and draws its PDF; an invoice app answers through `invoice.generate` (or later with `order_invoice.update`); a failed attempt is `failed` and can be retried. INVOICE_PROVIDER_NOT_CONFIGURED without a provider; INVOICE_ALREADY_EXISTS when the order has an issued invoice (BR-F18-68).',
   input: z.object({
     order_id: Reference,
     kind: z.enum(['invoice', 'proforma']).default('invoice'),
@@ -150,7 +150,7 @@ export const orderInvoiceUpload = registry.define({
   kind: 'create',
   title: 'Upload an invoice',
   summary:
-    'Records a document issued elsewhere: its number and the uploaded PDF (`asset_id`, a private F09 asset) or the provider’s `external_url`. Issued at once; the number is unique per kind (UNIQUE).',
+    'Records a document issued elsewhere: its number and the uploaded PDF (`asset_id`, a private F09 asset; INVALID `not_private` for a public one) or the provider’s `external_url`. Issued at once; the number is unique per kind (UNIQUE).',
   input: z.object({
     order_id: Reference,
     kind: z.enum(ORDER_INVOICE_KIND_VALUES).default('invoice'),
@@ -195,7 +195,7 @@ export const orderInvoiceRetry = registry.define({
   kind: 'action',
   title: 'Retry an invoice',
   summary:
-    'Asks the provider again for a `failed` invoice or credit note (STATE_TRANSITION otherwise).',
+    'Asks the provider again for a `failed` invoice or credit note (STATE_TRANSITION otherwise). The platform itself tries three more times, after 1, 5 and 30 minutes.',
   input: z.object({ id: Reference }),
   output: OrderInvoiceSchema,
   permissions: ['orders:write'],
@@ -300,5 +300,26 @@ export const orderInvoiceFailed = invoiceEvent(
   'failed',
   'The invoice provider could not issue a document; staff can retry it.',
 );
-export const orderInvoiceSent = invoiceEvent('sent', 'A document was e-mailed to the customer.');
+/** With what the e-mail needs of the order: a draft has no `order.get`. */
+export const orderInvoiceSent = eventRegistry.define({
+  type: 'order.invoice.sent',
+  emitterModule: 'F18',
+  subjectType: 'order_invoice',
+  description: 'A document is to be e-mailed to `sent_to`.',
+  data: OrderInvoiceSchema.extend({
+    order: z.object({
+      id: z.string(),
+      /** The order number, or the draft number while it is a draft. */
+      number: z.string().nullable(),
+      customer_locale: z.string(),
+    }),
+  }),
+  sample: {
+    ...SAMPLE_INVOICE,
+    sent_to: 'customer@example.com',
+    sent_count: 1,
+    order: { id: SAMPLE_INVOICE.order_id, number: '1042', customer_locale: 'bs' },
+  },
+  requiredPermission: 'orders:read',
+});
 export const orderInvoiceVoided = invoiceEvent('voided', 'An issued invoice was voided.');

@@ -5,6 +5,7 @@ import { DbEnvironmentLocales } from '../src/channels/db-ports.js';
 import { resolveOrderDependencies } from '../src/orders/ports.js';
 import { defaultLocale } from '../src/orders/settings.js';
 import { unpaidOrders } from '../src/orders/unpaid.js';
+import { provisionMedia } from '../src/media/provisioning.js';
 import { provisionStoreSettings } from '../src/store-settings/provisioning.js';
 import { startCatalogApp, uniqueName, type CatalogApp, type Json } from './support/catalog-app.js';
 
@@ -139,6 +140,7 @@ beforeAll(async () => {
       new DbEnvironmentLocales(),
     ),
   );
+  await app.inEnvironment(() => provisionMedia());
   pl = await app.seedChannel('PL', 'PLN');
   await app.inEnvironment(async () => {
     await db.update(schema.channel).set({ status: 'active' }).where(eq(schema.channel.id, pl.uuid));
@@ -542,6 +544,60 @@ describe('F18.4 draft orders', () => {
     expect(await messages()).toEqual(['Call before delivery']);
     ok(await app.call(staff, 'POST', `/draft-order/${draft.id}/complete`, {}));
     expect(await messages()).toEqual(['Call before delivery']);
+  });
+
+  it('sends a proforma of a complete draft; a draft with an invoice is kept (§9.5)', async () => {
+    const shoe = await variant('120.00');
+    const draft = ok(
+      await create({
+        customer_email: 'anna@example.com',
+        billing_address: ADDRESS,
+        shipping_address: ADDRESS,
+        lines: [{ variant_id: shoe, quantity: 1 }],
+      }),
+      201,
+    );
+    const send = (body: Json = {}, key = staff) =>
+      app.call(key, 'POST', `/draft-order/${draft.id}/send-invoice`, body);
+    const incomplete = await send();
+    expect(incomplete.status).toBe(422);
+    expect(code(incomplete)).toBe('DRAFT_INCOMPLETE');
+    ok(await app.call(staff, 'POST', `/draft-order/${draft.id}/delivery`, { option_id: methodId }));
+    expect(code(await send())).toBe('INVOICE_PROVIDER_NOT_CONFIGURED');
+    await app.inEnvironment(() =>
+      db
+        .insert(schema.channelOrderSettings)
+        .values({ channel_id: pl.uuid, environment_id: app.env.id, invoice_provider: 'internal' })
+        .onConflictDoUpdate({
+          target: schema.channelOrderSettings.channel_id,
+          set: { invoice_provider: 'internal' },
+        }),
+    );
+    expect((await send({}, clerk)).status).toBe(403);
+
+    const proforma = ok<Json & { id: string }>(await send(), 201);
+    expect(proforma).toMatchObject({
+      kind: 'proforma',
+      status: 'issued',
+      sent_to: 'anna@example.com',
+      sent_count: 1,
+      has_document: true,
+      total_gross_amount: '135.00',
+    });
+    const [event] = await app.eventsOf('order.invoice.sent', decodePublicId('oin', proforma.id));
+    expect(event?.data).toMatchObject({ order: { id: draft.id, number: draft.draft_number } });
+    // Listed for who may see drafts.
+    const listed = ok<{ items: { id: string }[] }>(
+      await app.call(staff, 'GET', `/order-invoice?order_id=${draft.id}`),
+    );
+    expect(listed.items.map((item) => item.id)).toEqual([proforma.id]);
+    const blind = await app.seedKey(['orders:read']);
+    expect((await app.call(blind, 'GET', `/order-invoice/${proforma.id}`)).status).toBe(404);
+
+    ok(await send({ kind: 'invoice' }), 201);
+    expect(code(await send({ kind: 'invoice' }))).toBe('INVOICE_ALREADY_EXISTS');
+    const kept = await app.call(staff, 'DELETE', `/draft-order/${draft.id}`);
+    expect(kept.status).toBe(409);
   });
 
   it('deletes a draft, and the expiry job deletes drafts past their expiry (BR-F18-26)', async () => {
