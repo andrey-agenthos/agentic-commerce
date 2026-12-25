@@ -13,6 +13,7 @@ import {
   type RestockItem,
 } from '../inventory/allocations.js';
 import type { LedgerContext } from '../inventory/ledger.js';
+import { F11OrderBundles } from '../merchandising/order-bundles.js';
 import { resolveInventoryDependencies } from '../inventory/ports.js';
 import {
   automaticDigitalVariants,
@@ -508,6 +509,19 @@ export interface DraftPricing {
   deliveryOptions(document: PricingDocument, result: DocumentResult): Promise<DeliveryOption[]>;
 }
 
+/** How orders may split a bundle product and take it back (F11 §5.6). */
+export type OrderBundleRules = {
+  /** `ship_together`: its components leave in bundle quantities (BR-F18-41). */
+  shipTogether: boolean;
+  /** `return_policy = whole_bundle_only` (BR-F11-24). */
+  wholeReturnsOnly: boolean;
+};
+
+/** F11 bundle definitions as orders read them, by raw product id (F11.14). */
+export interface OrderBundles {
+  rules(productIds: readonly string[]): Promise<Map<string, OrderBundleRules>>;
+}
+
 export type OrderDependencies = {
   audit: AuditWriter;
   /** F16 payments as orders use them (§8.3, §9.2 payment operations). */
@@ -527,6 +541,8 @@ export type OrderDependencies = {
   numbering: StoreNumberingSource;
   /** F07.11 download links (BR-F18-44). */
   digital: OrderDigitalLinks;
+  /** F11.14 the fulfillment and return rules of bundles. */
+  bundles: OrderBundles;
   invoiceProviders: InvoiceProviders;
   /** F15.15 document pricing (F18.4 drafts, F18.10 edits). */
   draftPricing: DraftPricing;
@@ -550,6 +566,7 @@ export function resolveOrderDependencies(options: OrdersModuleOptions = {}): Ord
     riskApps: options.riskApps ?? new NoRiskApps(),
     numbering: options.numbering ?? new StoreSettingsNumbering(),
     digital: options.digital ?? new CatalogDigitalLinks(),
+    bundles: options.bundles ?? new F11OrderBundles(),
     invoiceProviders: options.invoiceProviders ?? new NoInvoiceProviders(),
     draftPricing: options.draftPricing ?? new F15DraftPricing(),
     now: options.now ?? (() => new Date()),

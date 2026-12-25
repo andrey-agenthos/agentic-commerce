@@ -18,6 +18,7 @@ import { environmentOf, writeAudit, type EventContext } from '../attributes/supp
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { currencyDecimals, formatAmount, parseAmount, toNumeric } from '../payments/money.js';
 import { autoCreditNote } from './invoices.js';
+import { bundleParents } from './bundles.js';
 import { recomputePayment, refundTotals } from './payment-status.js';
 import { presentRefund, rfdId } from './present.js';
 import type {
@@ -337,6 +338,7 @@ export async function computeRefund(
   const refunds = await refundsOf(order.id);
   const states = lineStates(lines, refunds, options.exclude);
   const byId = new Map(lines.map((line) => [line.id, line]));
+  const parents = bundleParents(lines);
   const computed: ComputedLine[] = [];
   const warnings = new Set<'ITEMS_NOT_RETURNED'>();
   const seen = new Set<string>();
@@ -348,6 +350,8 @@ export async function computeRefund(
     if (!line) throw notFound(`${field}.order_line_id`);
     if (seen.has(line.id)) throw invalid(`${field}.order_line_id`, 'duplicate_line');
     seen.add(line.id);
+    // The money of a bundle is on its components (§8.4 bundle money contract).
+    if (parents.has(line.id)) throw invalid(`${field}.order_line_id`, 'bundle_parent');
     const state = states.get(line.id) as LineRefundState;
     const remaining = state.total - state.refundedAmount;
     const override = entry.amount === undefined ? null : parseAmount(entry.amount);

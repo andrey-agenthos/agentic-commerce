@@ -59,6 +59,14 @@ beforeAll(async () => {
     'inventory:adjust',
     'inventory:settings',
     'orders:read',
+    'orders:write',
+    'orders:fulfill',
+    'orders:refund',
+    'orders:settings',
+    'returns:read',
+    'returns:write',
+    'returns:approve',
+    'returns:override_policy',
   ]);
   const warehouse = ok<{ id: string }>(
     await t.call('POST', '/warehouse', {
@@ -285,6 +293,140 @@ describe('bundle lines (BR-F15-06)', () => {
         [suit, shirt, tie, square].map((made) => raw('var', variantOf(made))).sort(),
       );
     } finally {
+      await t.settings({ completion_payment_requirement: 'full_authorization' });
+    }
+  });
+});
+
+describe('bundles in fulfillments and returns (BR-F18-41, BR-F11-24)', () => {
+  type OrderLine = {
+    id: string;
+    quantity: number;
+    quantity_fulfilled: number;
+    quantity_to_fulfill: number;
+    fulfillment_status: string;
+    bundle_parent_line_id: string | null;
+  };
+  type Placed = { id: string; status: string; lines: OrderLine[] };
+  const first = (result: { body: Json }) =>
+    (result.body['errors'] as { code: string; details?: Json }[] | undefined)?.[0];
+
+  it('AC-F11-20: ships and takes back whole bundles only', async () => {
+    await t.settings({ completion_payment_requirement: 'none' });
+    ok(
+      await t.call('PATCH', `/channel/${t.ba.id}/order-settings`, {
+        allow_unpaid_fulfillment: true,
+        return_requires_approval: true,
+      }),
+    );
+    ok(
+      await t.call('PATCH', `/product/${wedding.id}/bundle`, {
+        return_policy: 'whole_bundle_only',
+      }),
+    );
+    try {
+      const created = await t.create({
+        email: 'whole-bundle@example.com',
+        shipping_address: ADDRESS,
+        lines: [{ variant_id: variantOf(wedding), quantity: 2 }],
+      });
+      const checkout = ok<Checkout>(
+        await t.sf(`/checkout/${created.id}/delivery`, { option_id: courier }),
+      );
+      const done = ok<{ order: { id: string } }>(
+        await t.sf(`/checkout/${checkout.id}/complete`, {
+          expected_total_gross: checkout.totals.total.gross,
+        }),
+      );
+      const read = async () => ok<Placed>(await t.call('GET', `/order/${done.order.id}`));
+      const order = await read();
+      const parent = order.lines.find((line) => line.bundle_parent_line_id === null) as OrderLine;
+      const parts = order.lines.filter((line) => line.bundle_parent_line_id === parent.id);
+      const [first1, ...others] = parts as [OrderLine, ...OrderLine[]];
+      const fulfill = (quantities: [OrderLine, number][], extra: Json = {}) =>
+        t.call('POST', `/order/${order.id}/fulfill`, {
+          lines: quantities.map(([line, quantity]) => ({ order_line_id: line.id, quantity })),
+          ...extra,
+        });
+
+      // One component alone does not leave, unless the staff says so.
+      const split = await fulfill([[first1, 1]]);
+      expect(first(split)).toMatchObject({
+        code: 'BUNDLE_INCOMPLETE',
+        details: { order_line_id: others[0]?.id, required_quantity: 1 },
+      });
+      const whole = ok<{ order: Placed; fulfillments: { id: string }[] }>(
+        await fulfill(parts.map((line) => [line, 1])),
+      );
+      // The parent shows the whole bundles its components make up.
+      expect(whole.order.lines.find((line) => line.id === parent.id)).toMatchObject({
+        quantity_fulfilled: 1,
+        quantity_to_fulfill: 1,
+        fulfillment_status: 'partially_fulfilled',
+      });
+      const alone = ok<{ fulfillments: { id: string }[] }>(
+        await fulfill([[first1, 1]], { allow_partial_bundle: true }),
+      );
+      // The rest of the bundle completes it.
+      const rest = ok<{ order: Placed; fulfillments: { id: string }[] }>(
+        await fulfill(others.map((line) => [line, 1])),
+      );
+      expect(rest.order.status).toBe('fulfilled');
+      expect(rest.order.lines.find((line) => line.id === parent.id)).toMatchObject({
+        quantity_to_fulfill: 0,
+        fulfillment_status: 'fulfilled',
+      });
+      for (const { id } of [...whole.fulfillments, ...alone.fulfillments, ...rest.fulfillments]) {
+        ok(await t.call('POST', `/fulfillment/${id}/mark-delivered`, {}));
+      }
+
+      const eligible = ok<{
+        lines: { order_line_id: string; whole_bundle_line_id: string | null }[];
+      }>(await t.call('POST', '/return/eligibility', { order_id: order.id }));
+      expect(eligible.lines.map((line) => line.whole_bundle_line_id)).toEqual(
+        parts.map(() => parent.id),
+      );
+      const giveBack = (quantities: [OrderLine, number][], extra: Json = {}) =>
+        t.call('POST', '/return', {
+          order_id: order.id,
+          lines: quantities.map(([line, quantity]) => ({
+            order_line_id: line.id,
+            quantity,
+            resolution: 'refund',
+          })),
+          ...extra,
+        });
+      const tieOnly = await giveBack([[parts[2] as OrderLine, 1]]);
+      expect(first(tieOnly)).toMatchObject({
+        code: 'BUNDLE_RETURN_INCOMPLETE',
+        details: { bundle_line_id: parent.id, order_line_id: first1.id, required_quantity: 1 },
+      });
+      const returned = ok<{ id: string; lines: { id: string }[] }>(
+        await giveBack(parts.map((line) => [line, 1])),
+        201,
+      );
+      // Approving part of the bundle would split it again.
+      const partly = await t.call('POST', `/return/${returned.id}/approve`, {
+        lines: [{ return_line_id: returned.lines[0]?.id, quantity_approved: 0 }],
+      });
+      expect(errorCode(partly)).toBe('BUNDLE_RETURN_INCOMPLETE');
+      ok(await t.call('POST', `/return/${returned.id}/approve`, {}));
+      // E15: staff with the permission may take one component back.
+      ok(await giveBack([[parts[2] as OrderLine, 1]], { override_policy: true }), 201);
+
+      // The money is on the components.
+      const refund = await t.call('POST', '/order-refund/calculate', {
+        order_id: order.id,
+        lines: [{ order_line_id: parent.id, quantity: 1 }],
+      });
+      expect(first(refund)).toMatchObject({
+        code: 'INVALID',
+        details: { reason: 'bundle_parent' },
+      });
+    } finally {
+      ok(
+        await t.call('PATCH', `/product/${wedding.id}/bundle`, { return_policy: 'per_component' }),
+      );
       await t.settings({ completion_payment_requirement: 'full_authorization' });
     }
   });

@@ -48,6 +48,8 @@ export const StorefrontReturnEligibilitySchema = z.object({
       returnable_quantity: z.number().int(),
       window_ends_at: z.iso.datetime().nullable(),
       reasons_not_returnable: z.array(z.enum(RETURN_NOT_ALLOWED_REASONS)),
+      /** The bundle parent line, when the bundle only comes back whole (BR-F11-24, F11.14). */
+      whole_bundle_line_id: z.string().nullable().optional(),
     }),
   ),
 });

@@ -71,6 +71,7 @@ export const orderMessages = {
   },
   detail: {
     heading: defineMessage({ key: 'orders.detail.heading', source: 'Order #{number}' }),
+    inBundle: defineMessage({ key: 'orders.detail.in_bundle', source: 'In {name}' }),
     placed: defineMessage({ key: 'orders.detail.placed', source: 'Placed {date}' }),
     onHold: defineMessage({ key: 'orders.detail.on_hold', source: 'On hold' }),
     test: defineMessage({ key: 'orders.detail.test', source: 'Test order' }),
@@ -365,6 +366,10 @@ export const orderMessages = {
       source: 'Mark as shipped',
     }),
     notify: defineMessage({ key: 'orders.fulfillment.notify', source: 'Notify the customer' }),
+    bundleSeparately: defineMessage({
+      key: 'orders.fulfillment.bundle_separately',
+      source: 'Fulfill the items of a set separately',
+    }),
     submit: defineMessage({ key: 'orders.fulfillment.submit', source: 'Fulfill' }),
     warehouse: defineMessage({ key: 'orders.fulfillment.warehouse', source: 'From {name}' }),
     trackingValue: defineMessage({

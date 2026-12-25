@@ -1,5 +1,10 @@
 import { callOperation, operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
-import { collectionList, productList, relationListForProduct } from '@commerce/contracts';
+import {
+  collectionList,
+  productGet,
+  productList,
+  relationListForProduct,
+} from '@commerce/contracts';
 import { queryOptions } from '@tanstack/react-query';
 import type { PickerOption } from '../../../shared/inputs';
 
@@ -40,4 +45,15 @@ export function collectionSearch(client: ApiClientOptions, environmentId: string
     );
     return page.items.map((collection) => ({ id: collection.id, label: collection.name }));
   };
+}
+
+/** The product an edited setting refers to, for its name; idle without one. */
+export function productNameQuery(
+  client: ApiClientOptions & { environmentId: string },
+  id: string | null,
+) {
+  return queryOptions({
+    ...operationQueryOptions(client, productGet, { id: id ?? '' }),
+    enabled: id !== null,
+  });
 }

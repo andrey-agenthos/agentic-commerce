@@ -37,6 +37,7 @@ import {
 } from './exchanges.js';
 import { allocateNumber } from './numbering.js';
 import type { OrderDependencies } from './ports.js';
+import { bundleParents, bundleShortfall } from './bundles.js';
 import { rfdId } from './present.js';
 import {
   computeRefund,
@@ -261,6 +262,8 @@ export async function presentReturn(row: ReturnRow): Promise<Return> {
 
 type LineEligibility = {
   line: LineRow;
+  /** The bundle parent line, when the bundle comes back whole only (BR-F11-24). */
+  wholeBundle: string | null;
   returnable: number;
   windowEndsAt: Date | null;
   reasons: (
@@ -281,6 +284,7 @@ function nonReturnableKinds(settings: Settings): Set<string> {
 }
 
 export async function eligibilityOf(
+  deps: Pick<OrderDependencies, 'bundles'>,
   order: OrderRow,
   settings: Settings,
   options: { now: Date; overridePolicy: boolean; storefront: boolean },
@@ -309,7 +313,17 @@ export async function eligibilityOf(
     group by l.order_line_id`);
   const openOf = new Map(open.rows.map((row) => [row.order_line_id, row.quantity]));
   const excluded = nonReturnableKinds(settings);
-  const parents = new Set(lines.flatMap((line) => line.bundle_parent_line_id ?? []));
+  const parents = bundleParents(lines);
+  const bundleRules = await deps.bundles.rules(
+    lines.flatMap((line) => (parents.has(line.id) ? (line.product_id ?? []) : [])),
+  );
+  const whole = new Set(
+    lines.flatMap((line) =>
+      parents.has(line.id) && bundleRules.get(line.product_id ?? '')?.wholeReturnsOnly
+        ? [line.id]
+        : [],
+    ),
+  );
   return lines
     .filter((line) => !parents.has(line.id))
     .map((line) => {
@@ -340,6 +354,10 @@ export async function eligibilityOf(
       if (returnable === 0) reasons.push('quantity_exceeded');
       return {
         line,
+        wholeBundle:
+          line.bundle_parent_line_id !== null && whole.has(line.bundle_parent_line_id)
+            ? line.bundle_parent_line_id
+            : null,
         returnable: reasons.length === 0 ? returnable : 0,
         windowEndsAt,
         reasons,
@@ -413,6 +431,39 @@ export function returnHandlers(deps: OrderDependencies) {
     return { order, row: row as ReturnRow };
   }
 
+  /**
+   * BR-F11-24: units of a bundle sold with `whole_bundle_only` come back with every component, in
+   * bundle quantities. `wanted` holds units per order line.
+   */
+  async function assertWholeBundles(
+    orderId: string,
+    wanted: ReadonlyMap<string, number>,
+  ): Promise<void> {
+    const lines = await db
+      .select()
+      .from(schema.orderLine)
+      .where(eq(schema.orderLine.order_id, orderId))
+      .orderBy(schema.orderLine.sort);
+    const parents = bundleParents(lines);
+    if (parents.size === 0) return;
+    const rules = await deps.bundles.rules(
+      lines.flatMap((line) => (parents.has(line.id) ? (line.product_id ?? []) : [])),
+    );
+    const short = bundleShortfall(
+      lines,
+      wanted,
+      (line) => line.quantity - line.quantity_cancelled - line.quantity_returned,
+      { parentsOf: (parent) => rules.get(parent.product_id ?? '')?.wholeReturnsOnly === true },
+    );
+    if (short) {
+      throw orderError('BUNDLE_RETURN_INCOMPLETE', 'lines', {
+        bundle_line_id: orlId(short.parent.id),
+        order_line_id: orlId(short.line.id),
+        required_quantity: short.required,
+      });
+    }
+  }
+
   const linesOf = (returnId: string) =>
     db
       .select()
@@ -484,6 +535,19 @@ export function returnHandlers(deps: OrderDependencies) {
         throw invalid(`lines.${String(index)}.quantity_approved`, 'exceeds_requested');
       }
       wanted.set(line.id, entry.quantity_approved);
+    }
+    // Fewer units than requested may split a bundle; all of them were checked with the request.
+    if (
+      lines.some(
+        (line) => (wanted.get(line.id) ?? line.quantity_requested) < line.quantity_requested,
+      )
+    ) {
+      const approved = new Map<string, number>();
+      for (const line of lines) {
+        const count = wanted.get(line.id) ?? line.quantity_requested;
+        approved.set(line.order_line_id, (approved.get(line.order_line_id) ?? 0) + count);
+      }
+      await assertWholeBundles(order.id, approved);
     }
     const reasons = await reasonsOf(lines);
     let items = 0n;
@@ -875,7 +939,7 @@ export function returnHandlers(deps: OrderDependencies) {
       field: 'order_id',
     });
     const settings = await loadOrderSettings(order.channel_id);
-    const lines = await eligibilityOf(order, settings, {
+    const lines = await eligibilityOf(deps, order, settings, {
       now: deps.now(),
       overridePolicy: false,
       storefront: false,
@@ -886,6 +950,7 @@ export function returnHandlers(deps: OrderDependencies) {
         returnable_quantity: entry.returnable,
         window_ends_at: iso(entry.windowEndsAt),
         reasons_not_returnable: entry.reasons,
+        whole_bundle_line_id: entry.wholeBundle === null ? null : orlId(entry.wholeBundle),
       })),
     };
   }) satisfies OperationHandler<typeof returnEligibility>;
@@ -907,7 +972,7 @@ export function returnHandlers(deps: OrderDependencies) {
       });
     }
     await ensureReturnReasons();
-    const eligible = await eligibilityOf(order, settings, {
+    const eligible = await eligibilityOf(deps, order, settings, {
       now: deps.now(),
       overridePolicy: override,
       storefront: requestedBy === 'customer',
@@ -1014,6 +1079,8 @@ export function returnHandlers(deps: OrderDependencies) {
           : [],
       ),
     );
+
+    if (!override) await assertWholeBundles(order.id, wanted);
 
     const method = input.return_method ?? 'label';
     let warehouseId: string | null =

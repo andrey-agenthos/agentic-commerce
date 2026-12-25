@@ -57,7 +57,7 @@ export function useProductEditor({
   const queryClient = useQueryClient();
   const toValues = (resource: Product) => toProductValues(resource, units, mode);
 
-  return useDetailForm<ProductValues, Product>({
+  const editor = useDetailForm<ProductValues, Product>({
     resource: product,
     toValues,
     schema: mode === 'create' ? productCreate.input : productUpdate.input,
@@ -220,4 +220,30 @@ export function useProductEditor({
       return callOperation(client, productGet, { id: loaded.id });
     },
   });
+  return {
+    ...editor,
+    /**
+     * Takes prices the server wrote on its own (a bundle price that follows its items): a cell
+     * the server changed shows its value, every other one keeps what the user typed.
+     */
+    adoptPrices: (latest: Product) => {
+      const { form, loaded } = editor;
+      const base = toValues(loaded).variant?.prices ?? [];
+      const mine = form.getValues().variant?.prices ?? [];
+      const theirs = toValues(latest).variant?.prices ?? [];
+      editor.adopt(latest);
+      if (theirs.length === 0) return;
+      form.resetField('variant.prices', { defaultValue: theirs });
+      theirs.forEach((row, index) => {
+        const before = base.find((item) => item.channel === row.channel);
+        const typed = mine.find((item) => item.channel === row.channel);
+        if (!before || !typed) return;
+        for (const cell of ['price', 'compare_at', 'cost', 'is_available_for_purchase'] as const) {
+          if (row[cell] === before[cell] && typed[cell] !== before[cell]) {
+            form.setValue(`variant.prices.${index}.${cell}`, typed[cell], { shouldDirty: true });
+          }
+        }
+      });
+    },
+  };
 }

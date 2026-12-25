@@ -32,6 +32,7 @@ import {
   Textarea,
   type StatusTone,
 } from '../../../shared/ui';
+import { workLines } from '../lib/bundles';
 import { orderMessages as m } from '../messages';
 
 type Client = ApiClientOptions & { environmentId: string };
@@ -95,7 +96,7 @@ export function RefundAction({ client, order }: { client: Client; order: Order }
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  const refundable = order.lines
+  const refundable = workLines(order)
     .map((line) => ({ line, max: line.quantity_fulfilled - line.quantity_refunded }))
     .filter((entry) => entry.max > 0);
   const quantityOf = (id: string) => {
