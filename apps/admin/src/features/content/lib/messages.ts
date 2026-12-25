@@ -886,6 +886,16 @@ export const contentMessages = {
       'audit.exported',
       '{count, plural, one {# issue exported} other {# issues exported}}',
     ),
+    groups: m('audit.groups', 'Open issues by type'),
+    part: {
+      open: m('audit.part.open', 'Check a part'),
+      title: m('audit.part.title', 'Check a part of the store'),
+      help: m('audit.part.help', 'Other issues stay as they are, and so does the score.'),
+      types: m('audit.part.types', 'What to check'),
+      channel: m('audit.part.channel', 'Channel'),
+      allChannels: m('audit.part.all_channels', 'All channels'),
+      run: m('audit.part.run', 'Check'),
+    },
     exportFailed: m('audit.export_failed', 'The issues could not be exported.'),
     settings: {
       open: m('audit.settings.open', 'Settings'),
@@ -939,6 +949,10 @@ export const contentMessages = {
       THIN_CONTENT: m('audit.code.thin_content', 'Thin content'),
       BROKEN_INTERNAL_LINK: m('audit.code.broken_internal_link', 'Broken internal link'),
       LINK_TO_UNPUBLISHED: m('audit.code.link_to_unpublished', 'Link to an unpublished item'),
+      REFERENCE_TO_UNPUBLISHED: m(
+        'audit.code.reference_to_unpublished',
+        'Attribute names an unpublished item',
+      ),
       MENU_ITEM_UNPUBLISHED_TARGET: m(
         'audit.code.menu_item_unpublished_target',
         'Menu item leads to an unpublished item',
@@ -947,7 +961,7 @@ export const contentMessages = {
       MISSING_ALT_TEXT: m('audit.code.missing_alt_text', 'Image without alt text'),
       MISSING_TRANSLATION: m('audit.code.missing_translation', 'Translation missing'),
       OUTDATED_TRANSLATION: m('audit.code.outdated_translation', 'Translation out of date'),
-      CANONICAL_INVALID: m('audit.code.canonical_invalid', 'Canonical URL on another domain'),
+      CANONICAL_INVALID: m('audit.code.canonical_invalid', 'Canonical URL does not work'),
       OG_IMAGE_TOO_SMALL: m('audit.code.og_image_too_small', 'Sharing image too small'),
       EXTERNAL_VIDEO_UNAVAILABLE: m(
         'audit.code.external_video_unavailable',

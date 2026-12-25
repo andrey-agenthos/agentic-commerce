@@ -40,6 +40,7 @@ export const SEO_AUDIT_CODES = [
   'THIN_CONTENT',
   'BROKEN_INTERNAL_LINK',
   'LINK_TO_UNPUBLISHED',
+  'REFERENCE_TO_UNPUBLISHED',
   'MENU_ITEM_UNPUBLISHED_TARGET',
   'NOINDEX_IN_MENU',
   'MISSING_ALT_TEXT',
@@ -101,8 +102,24 @@ export const SeoAuditSummarySchema = z.object({
   score: z.number().int(),
 });
 
+/** §5.10 `scope`: what a run looks at; a list that is left out means all. */
+export const SeoAuditScopeSchema = z.object({
+  entity_types: z
+    .array(z.enum(SEO_AUDIT_ENTITY_TYPE_VALUES))
+    .min(1)
+    .max(SEO_AUDIT_ENTITY_TYPE_VALUES.length)
+    .optional(),
+  checks: z.array(z.enum(SEO_AUDIT_CODES)).min(1).max(SEO_AUDIT_CODES.length).optional(),
+  /** Channel ids and languages; issues that belong to none of them are always looked at. */
+  channels: z.array(z.string().min(1).max(100)).min(1).max(100).optional(),
+  locales: z.array(z.string().min(2).max(35)).min(1).max(100).optional(),
+});
+export type SeoAuditScope = z.infer<typeof SeoAuditScopeSchema>;
+
 export const SeoAuditRunSchema = z.object({
   id: z.string(),
+  /** Null for a run of the whole store. */
+  scope: SeoAuditScopeSchema.nullable(),
   trigger: z.enum(['schedule', 'manual', 'api']),
   status: z.enum(SEO_AUDIT_RUN_STATUS_VALUES),
   summary: SeoAuditSummarySchema.nullable(),
@@ -139,8 +156,8 @@ export const seoAuditRunOp = registry.define({
   kind: 'action',
   title: 'Run the SEO audit',
   summary:
-    'Checks the store now and answers the finished run: published products, pages, categories, collections and brands (titles, descriptions, slugs, duplicates, thin content, H1 blocks, alt texts, translations per language, links to missing or unpublished items), menus, redirects (chains, unused for a year), canonical URLs, sharing images, robots.txt rules per channel and the organization data. Issues found again keep their status; ignored ones re-open when their details change; issues not found any more are resolved. CONFLICT while another run is running. A run also happens every night (`seo_settings.audit_config`).',
-  input: z.object({}),
+    'Checks the store now and answers the finished run: published products, pages, categories, collections and brands (titles, descriptions, slugs, duplicates, thin content, H1 blocks, alt texts, translations per language, links and attribute references to missing or unpublished items, addresses that open nothing), menus, redirects (chains, unused for a year), canonical URLs, sharing images, robots.txt rules per channel and the organization data. Issues found again keep their status; ignored ones re-open when their details change; issues not found any more are resolved. `scope` limits the run to some entity types, checks, channels or languages; issues outside it stay as they are. CONFLICT while another run is running. A run also happens every night (`seo_settings.audit_config`).',
+  input: z.object({ scope: SeoAuditScopeSchema.optional() }),
   output: SeoAuditRunSchema,
   permissions: ['seo:write'],
   http: { method: 'POST', path: '/seo-audit/run' },
@@ -164,9 +181,19 @@ export const seoAuditIssues = registry.define({
   kind: 'list',
   title: 'List SEO audit issues',
   summary:
-    'The current audit issues. Filter by code, severity, status, entity_type (eq, in); open issues by default sort by severity then code. `search` matches the entity label.',
-  input: listInput(),
-  output: listOutput(SeoAuditIssueSchema),
+    'The current audit issues. Filter by code, severity, status, entity_type, channel_id, locale (eq, in); open issues by default sort by severity then code. `search` matches the entity label. `group_by: code` answers `groups` (how many issues each check has, with the same filter and search) and no items.',
+  input: listInput().extend({ group_by: z.enum(['code']).optional() }),
+  output: listOutput(SeoAuditIssueSchema).extend({
+    groups: z
+      .array(
+        z.object({
+          code: z.enum(SEO_AUDIT_CODES),
+          severity: z.enum(SEO_AUDIT_SEVERITY_VALUES),
+          count: z.number().int(),
+        }),
+      )
+      .optional(),
+  }),
   permissions: ['seo:read'],
   http: { method: 'GET', path: '/seo-audit/issues' },
 });

@@ -618,6 +618,38 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
     }));
   }
 
+  /** Which products, pages, categories… the reference attributes of the owners name. */
+  async references(
+    kind: 'product' | 'page',
+    ownerIds: readonly string[],
+  ): Promise<{ ownerId: string; attribute: string; entity: schema.EntityType; id: string }[]> {
+    if (ownerIds.length === 0) return [];
+    const table = assignmentTable(kind);
+    const found = await db.execute<{
+      owner: string;
+      slug: string;
+      entity: schema.EntityType;
+      id: string;
+    }>(
+      sql`select a.${table.owner} as owner, t.slug, r.entity, r.id::text
+        from ${table.name} a
+        join attribute_value v on v.id = a.attribute_value_id
+        join attribute t on t.id = v.attribute_id
+        cross join lateral (values
+          ('product', v.reference_product_id), ('product_variant', v.reference_variant_id),
+          ('category', v.reference_category_id), ('collection', v.reference_collection_id),
+          ('page', v.reference_page_id), ('brand', v.reference_brand_id)) r(entity, id)
+        where a.${table.owner} = any(${uuidArray(ownerIds)}) and r.id is not null
+        order by owner, t.slug, r.id`,
+    );
+    return found.rows.map((row) => ({
+      ownerId: row.owner,
+      attribute: row.slug,
+      entity: row.entity,
+      id: row.id,
+    }));
+  }
+
   /** The pages of a type, trashed ones included, that hold values of any of the attributes. */
   async pagesHolding(pageTypeId: string, attributeIds: readonly string[]): Promise<string[]> {
     const found = await db.execute<{ id: string }>(

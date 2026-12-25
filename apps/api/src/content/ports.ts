@@ -18,6 +18,7 @@ export type PageAttributes = Pick<
   | 'storefrontPages'
   | 'pageFacets'
   | 'pagesHolding'
+  | 'references'
   | 'deleteHeld'
 >;
 

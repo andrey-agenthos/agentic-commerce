@@ -8,6 +8,7 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 
 const RUN = {
   id: 'sar_1',
+  scope: null,
   trigger: 'manual',
   status: 'completed',
   summary: {
@@ -81,6 +82,7 @@ const LIST = {
 
 function render(permissions: string[]) {
   const sent: { url: string; method: string; body: unknown }[] = [];
+  const listed: string[] = [];
   const view = renderDashboard('/demo/webshop/production/marketing/seo/audit', {
     permissions,
     handle: (url, init) => {
@@ -109,11 +111,31 @@ function render(permissions: string[]) {
         if (url.includes('/run')) return json(200, RUN);
         return json(200, { count: 1 });
       }
-      if (url.includes('/runs')) return json(200, { items: [RUN] });
+      if (url.includes('/runs')) {
+        return json(200, {
+          items: [
+            {
+              ...RUN,
+              id: 'sar_2',
+              scope: { entity_types: ['brand'] },
+              summary: { ...RUN.summary, score: 12 },
+            },
+            RUN,
+          ],
+        });
+      }
+      if (url.includes('group_by=code')) {
+        return json(200, {
+          ...LIST,
+          items: [],
+          groups: [{ code: 'BROKEN_INTERNAL_LINK', severity: 'error', count: 7 }],
+        });
+      }
+      listed.push(url);
       return json(200, LIST);
     },
   });
-  return { ...view, sent };
+  return { ...view, sent, listed };
 }
 
 describe('SEO audit (F21.10)', () => {
@@ -126,6 +148,30 @@ describe('SEO audit (F21.10)', () => {
     await user.click(screen.getByRole('button', { name: 'Run audit' }));
     await waitFor(() => {
       expect(view.sent.some((call) => call.url.includes('/seo-audit/run'))).toBe(true);
+    });
+  });
+
+  it('filters by a kind of issue from its count', async () => {
+    const user = userEvent.setup();
+    const { listed } = render(['seo:read']);
+    const counts = within(await screen.findByRole('list', { name: 'Open issues by type' }));
+    await user.click(counts.getByRole('button', { name: /Broken internal link/ }));
+    await waitFor(() => {
+      expect(decodeURIComponent(listed.at(-1) ?? '')).toContain('BROKEN_INTERNAL_LINK');
+    });
+  });
+
+  it('checks a part of the store', async () => {
+    const user = userEvent.setup();
+    const { sent } = render(['seo:read', 'seo:write']);
+    await user.click(await screen.findByRole('button', { name: 'Check a part' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const run = dialog.getByRole<HTMLButtonElement>('button', { name: 'Check' });
+    expect(run.disabled).toBe(true);
+    await user.click(dialog.getByRole('checkbox', { name: 'Brand' }));
+    await user.click(run);
+    await waitFor(() => {
+      expect(sent[0]?.body).toEqual({ scope: { entity_types: ['brand'] } });
     });
   });
 

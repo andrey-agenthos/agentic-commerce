@@ -158,11 +158,19 @@ export class ContentModule implements OnModuleInit, OnApplicationBootstrap, OnAp
 
   /** F21.10: one tick of the nightly SEO audit (also called by tests). */
   auditDue(now?: () => Date): Promise<number> {
-    return seoAuditTick(seoAuditHandlers(this.deps, this.handlers).scheduled, {
+    return seoAuditTick(this.#audit().scheduled, {
       onError: this.#logError,
       ...(now === undefined ? {} : { now }),
     });
   }
+
+  readonly #redirects = () =>
+    storefrontRedirectHandlers(
+      this.deps,
+      new OperationStorefrontReads(this.handlers),
+      this.handlers,
+    );
+  readonly #audit = () => seoAuditHandlers(this.deps, this.handlers, this.#redirects().debugRoute);
 
   onModuleInit(): void {
     const types = pageTypeHandlers(this.deps, this.handlers);
@@ -244,11 +252,7 @@ export class ContentModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(urlRedirectBulkDelete, redirects.bulkDelete);
     this.handlers.implement(urlRedirectBulkEnable, redirects.bulkEnable);
     this.handlers.implement(urlRedirectBulkDisable, redirects.bulkDisable);
-    const storefrontRedirects = storefrontRedirectHandlers(
-      this.deps,
-      new OperationStorefrontReads(this.handlers),
-      this.handlers,
-    );
+    const storefrontRedirects = this.#redirects();
     this.handlers.implement(storefrontRedirectLookup, storefrontRedirects.lookup);
     this.handlers.implement(storefrontRouteResolve, storefrontRedirects.route);
     const sitemaps = sitemapHandlers(this.handlers, this.deps.productStock);
@@ -258,7 +262,7 @@ export class ContentModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     const seo = seoSettingsHandlers(this.deps);
     this.handlers.implement(seoSettingsGet, seo.get);
     this.handlers.implement(seoSettingsUpdate, seo.update);
-    const audit = seoAuditHandlers(this.deps, this.handlers);
+    const audit = this.#audit();
     this.handlers.implement(seoAuditRunOp, audit.run);
     this.handlers.implement(seoAuditRuns, audit.runs);
     this.handlers.implement(seoAuditIssues, audit.issues);
