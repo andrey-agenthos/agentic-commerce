@@ -301,7 +301,8 @@ function TreeLevel({
   );
 }
 
-function CategoryFacetEditor({ id }: { id: string }) {
+/** The filters of one category page and what shoppers get; also a tab of the category (F08 §12.2.4). */
+export function CategoryFacetEditor({ id }: { id: string }) {
   const t = useT();
   const api = useSearchApi();
   const category = useQuery(categoryQuery(api, id));
