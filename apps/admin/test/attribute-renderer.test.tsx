@@ -19,6 +19,7 @@ import {
   type FilterCondition,
   type RendererAssignment,
 } from '../src/features/attributes';
+import { attribute } from './attribute-fixture';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const PAGE_INFO = {
@@ -27,50 +28,6 @@ const PAGE_INFO = {
   start_cursor: null,
   end_cursor: null,
 };
-
-export function attribute(overrides: Partial<Attribute>): Attribute {
-  return {
-    id: 'atr_x',
-    attribute_type: 'product_type',
-    input_type: 'dropdown',
-    entity_type: null,
-    reference_type_ids: [],
-    name: 'X',
-    slug: 'x',
-    previous_slugs: [],
-    description: null,
-    help_text: null,
-    placeholder: null,
-    group: null,
-    unit_system: 'none',
-    unit: null,
-    unit_label: null,
-    input_config: {},
-    default_value: null,
-    value_required: false,
-    visible_in_storefront: true,
-    filterable_in_storefront: false,
-    badge_in_storefront: false,
-    filterable_in_dashboard: false,
-    available_in_grid: false,
-    storefront_search_weight: 'none',
-    is_unique: false,
-    value_sort: 'manual',
-    facet_display: 'auto',
-    range_buckets: null,
-    external_reference: null,
-    value_count: 3,
-    usage_count: 0,
-    assigned_type_count: 1,
-    translations: [],
-    metadata: {},
-    private_metadata: {},
-    version: 1,
-    created_at: '2026-01-01T00:00:00.000Z',
-    updated_at: '2026-01-01T00:00:00.000Z',
-    ...overrides,
-  };
-}
 
 const value = (id: string, name: string, slug = name.toLowerCase()) => ({
   id,

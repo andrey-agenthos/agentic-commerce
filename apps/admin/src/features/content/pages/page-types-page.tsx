@@ -9,6 +9,7 @@ import { CheckboxField, Field } from '../../../shared/form';
 import { useT } from '../../../shared/i18n';
 import { ListPage, type ListSearch } from '../../../shared/list';
 import { Button, Dialog, Input } from '../../../shared/ui';
+import { PageTypeAttributesDialog } from '../components/page-type-attributes';
 import { contentMessages as m } from '../lib/messages';
 import { pageTypesList } from '../lib/pages-list';
 import { StarterDialog } from './starter-dialog';
@@ -84,6 +85,7 @@ export function PageTypesPage() {
           key={search.item}
           target={search.item}
           canWrite={can(context.permissions, 'page_types:write')}
+          canCreateAttributes={can(context.permissions, 'attributes:write')}
           onClose={close}
         />
       )}
@@ -94,10 +96,12 @@ export function PageTypesPage() {
 function PageTypeDialog({
   target,
   canWrite,
+  canCreateAttributes,
   onClose,
 }: {
   target: string;
   canWrite: boolean;
+  canCreateAttributes: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -110,17 +114,24 @@ function PageTypeDialog({
   });
   if (!creating && !type) return null;
   return (
-    <PageTypeForm type={creating ? null : (type ?? null)} canWrite={canWrite} onClose={onClose} />
+    <PageTypeForm
+      type={creating ? null : (type ?? null)}
+      canWrite={canWrite}
+      canCreateAttributes={canCreateAttributes}
+      onClose={onClose}
+    />
   );
 }
 
 function PageTypeForm({
   type,
   canWrite,
+  canCreateAttributes,
   onClose,
 }: {
   type: PageType | null;
   canWrite: boolean;
+  canCreateAttributes: boolean;
   onClose: () => void;
 }) {
   const t = useT();
@@ -130,6 +141,7 @@ function PageTypeForm({
   const { api } = router.options.context;
   const client = { ...api, environmentId };
   const [problem, setProblem] = useState<string | null>(null);
+  const [attributes, setAttributes] = useState(false);
   const { register, handleSubmit, control, formState } = useForm<Values>({
     defaultValues: {
       name: type?.name ?? '',
@@ -224,6 +236,17 @@ function PageTypeForm({
           disabled={!canWrite}
         />
         <div className="flex justify-end gap-2">
+          {type ? (
+            <Button
+              type="button"
+              className="mr-auto"
+              onClick={() => {
+                setAttributes(true);
+              }}
+            >
+              {t(m.types.attributes.open, { count: type.attributes.length })}
+            </Button>
+          ) : null}
           <Button type="button" onClick={onClose}>
             {t(m.types.form.cancel)}
           </Button>
@@ -234,6 +257,17 @@ function PageTypeForm({
           ) : null}
         </div>
       </form>
+      {type && attributes ? (
+        <PageTypeAttributesDialog
+          typeId={type.id}
+          client={client}
+          canWrite={canWrite}
+          canCreate={canCreateAttributes}
+          onClose={() => {
+            setAttributes(false);
+          }}
+        />
+      ) : null}
     </Dialog>
   );
 }

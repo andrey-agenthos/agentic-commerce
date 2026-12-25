@@ -11,8 +11,22 @@ import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-quer
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
-import { blocksFromDoc, docFromBlocks } from '../../attributes';
+import {
+  AttributeRenderer,
+  attributeGroupsQuery,
+  blocksFromDoc,
+  docFromBlocks,
+  validateAttributes,
+  type EditorContext,
+} from '../../attributes';
 import { can, dashboardContextQuery } from '../../dashboard';
+import {
+  attributeEntries,
+  draftsOf,
+  sendAttributes,
+  withDraft,
+  type AttributeDrafts,
+} from '../../products';
 import { CheckboxField, Field } from '../../../shared/form';
 import { useT } from '../../../shared/i18n';
 import { RichTextEditor } from '../../../shared/inputs';
@@ -26,9 +40,11 @@ import {
   Textarea,
   useToast,
 } from '../../../shared/ui';
-import { pageQuery, pageTypesQuery } from '../api/queries';
+import { pageAttributesQuery, pageQuery, pageTypesQuery } from '../api/queries';
 import { PagePreviewDialog } from '../components/page-preview';
+import { PageTypeAttributesDialog } from '../components/page-type-attributes';
 import { contentMessages as m } from '../lib/messages';
+import { assignmentsOf } from '../lib/page-attributes';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/pages/$pageId');
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
@@ -41,6 +57,8 @@ type Values = {
   slug: string;
   excerpt: string;
   content: Doc;
+  /** Drafts by attribute id. */
+  attributes: AttributeDrafts;
   seo_title: string;
   seo_description: string;
   noindex: boolean;
@@ -87,6 +105,11 @@ function PageEditor({ page }: { page: Page | null }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [previewing, setPreviewing] = useState(false);
+  const [editingType, setEditingType] = useState(false);
+  /** Messages of the API by attribute id, and whether the client problems show (a save was tried). */
+  const [refused, setRefused] = useState<Record<string, string>>({});
+  const [showErrors, setShowErrors] = useState(false);
+  const held = draftsOf(page?.attributes ?? []);
   const { register, handleSubmit, control, setValue, formState } = useForm<Values>({
     defaultValues: {
       page_type_id: page?.page_type.id ?? types.items[0]?.id ?? '',
@@ -94,6 +117,7 @@ function PageEditor({ page }: { page: Page | null }) {
       slug: page?.slug ?? '',
       excerpt: page?.excerpt ?? '',
       content: docFromBlocks(page?.content ?? null),
+      attributes: held,
       seo_title: page?.seo.title ?? '',
       seo_description: page?.seo.description ?? '',
       noindex: page?.seo.noindex ?? false,
@@ -101,8 +125,44 @@ function PageEditor({ page }: { page: Page | null }) {
   });
   const typeId = useWatch({ control, name: 'page_type_id' });
 
+  const type = types.items.find((item) => item.id === typeId);
+  const mayRead = can(context.permissions, 'attributes:read');
+  const canEditType = can(context.permissions, 'page_types:write');
+  const attributes = useQuery({ ...pageAttributesQuery(api, environmentId), enabled: mayRead });
+  const groups = useQuery({ ...attributeGroupsQuery(api, environmentId), enabled: mayRead });
+  const assignments = assignmentsOf(type, attributes.data ?? [], groups.data?.items ?? []);
+  const editorContext: EditorContext = {
+    client,
+    timeZone: context.store_settings.timezone,
+    canCreateValues: (attribute) =>
+      can(
+        context.permissions,
+        attribute.input_config['inline_values_require_permission'] === 'attributes:write'
+          ? 'attributes:write'
+          : 'pages:write',
+      ),
+    manageValues: can(context.permissions, 'attributes:write')
+      ? { canDelete: can(context.permissions, 'attributes:delete') }
+      : undefined,
+  };
+
   const failure = (error: unknown) => {
-    const first = error instanceof ApiRequestError ? error.body?.errors[0] : undefined;
+    const errors = error instanceof ApiRequestError ? (error.body?.errors ?? []) : [];
+    // `attributes.<id>` of a value, `attributes.<slug>` of a required attribute (publish gate).
+    const rows: Record<string, string> = {};
+    for (const item of errors) {
+      const key = /^attributes\.([^.[]+)/.exec(item.field ?? '')?.[1];
+      const row = assignments.find(
+        ({ attribute }) => attribute.id === key || attribute.slug === key,
+      );
+      if (row) rows[row.attribute.id] = item.message;
+    }
+    setRefused(rows);
+    if (Object.keys(rows).length > 0) {
+      setProblem(t(m.editor.attributes.invalid));
+      return;
+    }
+    const [first] = errors;
     setProblem(first?.field ? `${first.field}: ${first.message}` : t(m.editor.failed));
   };
   const refresh = async () => {
@@ -112,6 +172,16 @@ function PageEditor({ page }: { page: Page | null }) {
 
   const save = handleSubmit(async (values) => {
     setProblem(null);
+    setRefused({});
+    if (
+      Object.keys(validateAttributes(assignments, values.attributes, { publish: false })).length
+    ) {
+      setShowErrors(true);
+      setProblem(t(m.editor.attributes.invalid));
+      return;
+    }
+    const entries = attributeEntries(assignments, values.attributes, held);
+    const sent = [{ entries, from: '', to: '' }];
     const body = {
       title: values.title.trim(),
       excerpt: optional(values.excerpt),
@@ -119,26 +189,31 @@ function PageEditor({ page }: { page: Page | null }) {
       seo_title: optional(values.seo_title),
       seo_description: optional(values.seo_description),
       noindex: values.noindex,
+      ...(entries.length > 0 ? { attributes: entries } : {}),
     };
     try {
       if (page === null) {
-        const created = await callOperation(client, pageCreate, {
-          page_type_id: values.page_type_id,
-          ...body,
-          ...(values.slug.trim() === '' ? {} : { slug: values.slug.trim() }),
-        });
+        const created = await sendAttributes(sent, () =>
+          callOperation(client, pageCreate, {
+            page_type_id: values.page_type_id,
+            ...body,
+            ...(values.slug.trim() === '' ? {} : { slug: values.slug.trim() }),
+          }),
+        );
         await refresh();
         void router.navigate({
           to: '/$orgSlug/$storeSlug/$envSlug/pages/$pageId',
           params: { ...params, pageId: created.id },
         });
       } else {
-        await callOperation(client, pageUpdate, {
-          id: page.id,
-          expected_version: page.version,
-          ...body,
-          slug: values.slug.trim(),
-        });
+        await sendAttributes(sent, () =>
+          callOperation(client, pageUpdate, {
+            id: page.id,
+            expected_version: page.version,
+            ...body,
+            slug: values.slug.trim(),
+          }),
+        );
         await refresh();
       }
       toast.show({ message: t(m.editor.saved) });
@@ -149,6 +224,7 @@ function PageEditor({ page }: { page: Page | null }) {
 
   const act = async (run: () => Promise<unknown>) => {
     setProblem(null);
+    setRefused({});
     try {
       await run();
       await refresh();
@@ -286,6 +362,48 @@ function PageEditor({ page }: { page: Page | null }) {
             />
           )}
         />
+        {type === undefined || (type.attributes.length === 0 && !canEditType) ? null : !mayRead ||
+          attributes.isError ? (
+          <p className="text-muted-fg text-sm">{t(m.editor.attributes.unavailable)}</p>
+        ) : attributes.isPending ? (
+          <p role="status" className="text-muted-fg text-sm">
+            {t(m.editor.attributes.loading)}
+          </p>
+        ) : (
+          <Controller
+            control={control}
+            name="attributes"
+            render={({ field }) => (
+              <AttributeRenderer
+                context={editorContext}
+                title={t(m.editor.attributes.title)}
+                assignments={assignments}
+                groups={groups.data?.items ?? []}
+                values={field.value}
+                readOnly={!canWrite}
+                showErrors={showErrors}
+                serverErrors={refused}
+                action={
+                  canEditType ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        setEditingType(true);
+                      }}
+                    >
+                      {t(m.editor.attributes.edit)}
+                    </Button>
+                  ) : null
+                }
+                onChange={(id, draft) => {
+                  const assignment = assignments.find((row) => row.attribute.id === id);
+                  if (assignment) field.onChange(withDraft(field.value, held, assignment, draft));
+                }}
+              />
+            )}
+          />
+        )}
         <Field id="page-excerpt" label={t(m.editor.excerpt)}>
           <Textarea id="page-excerpt" rows={2} disabled={!canWrite} {...register('excerpt')} />
         </Field>
@@ -308,6 +426,17 @@ function PageEditor({ page }: { page: Page | null }) {
           disabled={!canWrite}
         />
       </form>
+      {type && editingType ? (
+        <PageTypeAttributesDialog
+          typeId={type.id}
+          client={client}
+          canWrite
+          canCreate={can(context.permissions, 'attributes:write')}
+          onClose={() => {
+            setEditingType(false);
+          }}
+        />
+      ) : null}
       {page ? (
         <PagePreviewDialog
           page={page}
