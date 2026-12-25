@@ -139,7 +139,25 @@ describe('bundle offer wizard (F11 §12.5)', () => {
       'Save 5 %',
     );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Next' }));
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save as draft' }));
+    const draft = within(dialog).getByRole('button', { name: 'Save as draft' });
+    const perOrder = within(dialog).getByRole('textbox', { name: 'Most times in one order' });
+    await userEvent.type(perOrder, '0');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Use a whole number');
+    expect(draft).toBeDisabled();
+    await userEvent.clear(perOrder);
+    await userEvent.type(perOrder, '2');
+    const [budget] = within(dialog).getAllByRole('textbox', { name: /^Budget for / });
+    if (budget) await userEvent.type(budget, '500');
+    const starts = within(dialog).getByRole('textbox', { name: /^Starts/ });
+    const ends = within(dialog).getByRole('textbox', { name: /^Ends/ });
+    await userEvent.type(starts, '2027-01-10T10:00');
+    await userEvent.type(ends, '2027-01-09T10:00');
+    await userEvent.tab();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('The end must be after the start.');
+    await userEvent.clear(ends);
+    await userEvent.type(ends, '2027-01-20T10:00');
+    await userEvent.tab();
+    await userEvent.click(draft);
     await waitFor(() => {
       expect(calls.at(-1)).toMatchObject({
         url: '/env/api/merchandising/bundle-offer',
@@ -152,6 +170,10 @@ describe('bundle offer wizard (F11 §12.5)', () => {
           combines_with_catalogue: false,
           storefront_label: 'Save 5 %',
           placements: ['pdp_bundle_offer', 'cart_fbt'],
+          max_applications_per_order: 2,
+          budget_amounts: { chn_pl_prod: '500' },
+          starts_at: expect.stringMatching(/^2027-01-10T/) as string,
+          ends_at: expect.stringMatching(/^2027-01-20T/) as string,
           activate: false,
         },
       });

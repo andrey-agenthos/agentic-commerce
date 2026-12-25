@@ -83,6 +83,8 @@ export const MERCHANDISING_JOB_STATUS_VALUES = [
 /** BR-F11-15: active rules per environment and edges one rule may own. */
 export const MAX_ACTIVE_RELATION_RULES = 200;
 export const MAX_RULE_EDGES = 2_000_000;
+/** §5.1: edges of an environment; an automated run that would pass it fails. */
+export const MAX_ENVIRONMENT_EDGES = 5_000_000;
 /** §5.2: pairwise conditions of one rule. */
 export const MAX_MATCH_CONDITIONS = 10;
 
@@ -454,7 +456,7 @@ export const merchandisingJobCancel = registry.define({
   kind: 'action',
   title: 'Cancel a merchandising job',
   summary:
-    'Cancels a queued job. A running materialization is one transaction and finishes (STATE_TRANSITION).',
+    'Cancels a queued or running job. A running job stops at its next step and leaves the relations as they were before it. A finished job answers STATE_TRANSITION.',
   input: z.object({ id: Ref }),
   output: MerchandisingJobRunSchema,
   permissions: ['merchandising:write'],

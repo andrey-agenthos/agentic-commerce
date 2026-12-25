@@ -30,6 +30,7 @@ import {
   type StoredOrder,
 } from './copurchase.js';
 import type { MerchandisingDependencies } from './ports.js';
+import { assertEdgeRoom, checkRunning, RunCancelled } from './run-control.js';
 import { bucketOf, heldBuckets } from './review-feedback.js';
 import { jobEventData } from './rule-runs.js';
 import { feedbackOf } from './settings.handlers.js';
@@ -723,8 +724,11 @@ async function mine(
 ): Promise<RunRow> {
   const settings = await loadMiningSettings();
   const mined = await computeMining(deps, environmentId, settings, now);
+  await checkRunning(run.id);
   await replaceStats(mined.statRows);
   await replaceRepurchase(mined.repurchase, now);
+  await assertEdgeRoom(environmentId, mined.candidates.length);
+  await checkRunning(run.id);
   const { changes, evidence, skippedRejected } = await materialize(
     run,
     mined.candidates,
@@ -762,9 +766,9 @@ async function mine(
   const [done] = await db
     .update(schema.relationRuleRun)
     .set({ status: 'completed', progress: '100', stats, completed_at: new Date() })
-    .where(sql`id = ${run.id}`)
+    .where(sql`id = ${run.id} and status = 'running'`)
     .returning();
-  if (!done) throw new Error('copurchase run vanished');
+  if (!done) throw new RunCancelled();
   await emitJob('merchandising.job.completed', done);
   return done;
 }
@@ -810,6 +814,7 @@ export async function copurchaseTick(
       await runInScope(scope, () => mine(deps, environment.environment_id, run, now));
       ran += 1;
     } catch (error) {
+      if (error instanceof RunCancelled) continue;
       onError(error);
       await runInScope(scope, () => fail(run));
     }

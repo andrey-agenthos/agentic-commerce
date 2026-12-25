@@ -273,7 +273,7 @@ function JobPanel({
           </dl>
         )}
       </section>
-      {canWrite && run.status === 'queued' ? (
+      {canWrite && (run.status === 'queued' || run.status === 'running') ? (
         <div>
           <Button
             variant="danger-outline"

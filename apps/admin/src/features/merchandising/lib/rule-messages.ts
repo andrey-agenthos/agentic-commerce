@@ -197,7 +197,7 @@ export const ruleMessages = {
     cancelTitle: m('jobs.cancel.title', 'Cancel this job?'),
     cancelBody: m(
       'jobs.cancel.body',
-      'The queued run will not start. A running job always finishes.',
+      'A queued job will not start. A running one stops, and the links stay as they were before it.',
     ),
     stat: {
       sources: m('jobs.stat.sources', 'Sources'),

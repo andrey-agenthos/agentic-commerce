@@ -20,6 +20,7 @@ import {
   type Unit,
 } from './rule-engine.js';
 import type { MerchandisingDependencies } from './ports.js';
+import { assertEdgeRoom, checkRunning, RunCancelled } from './run-control.js';
 
 // F11 §8.3.2 materialization and the rule job queue (slice F11.4). `relation_rule_run` rows are
 // the queue: activation, rule changes, `relation_rule.run`, product changes and the nightly pass
@@ -377,6 +378,7 @@ export async function materializeRule(
     const inRun = new Set(scoped);
     catalogue.sources = catalogue.sources.filter((source) => inRun.has(source.productId));
   }
+  await checkRunning(run.id);
   stats.sources = catalogue.sources.length;
   stats.targets = catalogue.targets.length;
   const available: Availability = async (ids, channelId) => {
@@ -392,6 +394,8 @@ export async function materializeRule(
     available,
     stats,
   );
+
+  await checkRunning(run.id);
 
   // What the rule owns now, in scope: its forward edges of the sources and their inverses.
   const inScope =
@@ -507,7 +511,9 @@ export async function materializeRule(
     updated.push(row);
     if (takeOver) written.set(edge.key, row);
   }
+  await assertEdgeRoom(environmentId, inserts.length);
   for (let index = 0; index < inserts.length; index += 500) {
+    await checkRunning(run.id);
     const rows = await db
       .insert(schema.productRelation)
       .values(inserts.slice(index, index + 500))
@@ -639,13 +645,22 @@ export async function executeRun(
       const [done] = await db
         .update(schema.relationRuleRun)
         .set({ status: 'completed', progress: '100', stats, completed_at: new Date() })
-        .where(sql`id = ${run.id}`)
+        .where(sql`id = ${run.id} and status = 'running'`)
         .returning();
-      if (!done) throw new ApiError({ code: 'INTERNAL' });
+      if (!done) throw new RunCancelled();
       await emit(context, 'merchandising.job.completed', done.id, jobEventData(done));
       return done;
     });
   } catch (error) {
+    if (error instanceof RunCancelled) {
+      return runInScope(scope, async () => {
+        const [cancelled] = await db
+          .select()
+          .from(schema.relationRuleRun)
+          .where(sql`id = ${run.id}`);
+        return cancelled ?? run;
+      });
+    }
     const code = error instanceof ApiError ? (error.items[0]?.code ?? 'INTERNAL') : 'INTERNAL';
     return runInScope(scope, async () => {
       const [failed] = await db

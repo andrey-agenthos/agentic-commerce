@@ -149,6 +149,7 @@ export function RelationsPage() {
           environmentId={environmentId}
           product={product}
           channels={dashboard.channels}
+          timeZone={dashboard.store_settings.timezone}
           canCreate={can(dashboard.permissions, 'discounts:write')}
           onClose={() => {
             setOffering(false);
