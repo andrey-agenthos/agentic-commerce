@@ -465,7 +465,7 @@ On main and usable, without the parts listed here.
 |---|---|
 | F18.4 Draft orders | Payment link, quick create of a customer, pickup points, notes and tags |
 | F18.10 Order editing | Payment link or saved card for the difference, edits of pickup orders |
-| F18.11 Returns | Return labels, bulk actions and export, resolution preview |
+| F18.11 Returns | Return labels (F17), carrier arrival, photos added at receipt |
 | F18.13 Invoices & credit notes | PDF of internal invoices, uploading an invoice, invoice editor |
 
 ### F19 Campaigns and automations: partly built

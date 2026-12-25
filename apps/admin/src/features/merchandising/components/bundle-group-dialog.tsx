@@ -9,7 +9,7 @@ import {
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT } from '../../../shared/i18n';
-import { EntityPicker, type PickerOption } from '../../../shared/inputs';
+import { EntityPicker, TranslationRows, type PickerOption } from '../../../shared/inputs';
 import { Button, Checkbox, Dialog, Input, Select, Textarea } from '../../../shared/ui';
 import { dashboardContextQuery } from '../../dashboard';
 import { PredicateBuilder, simplify } from '../../discounts';
@@ -18,7 +18,6 @@ import { variantSearch } from '../api/placement-queries';
 import { productSearch, productNameQuery } from '../api/queries';
 import { filledAmounts, isAmount } from '../lib/bundle-form';
 import { bundleMessages as m } from '../lib/bundle-messages';
-import { TranslationRows } from './translation-rows';
 
 const LIMITS = Array.from({ length: 20 }, (_, index) => String(index + 1));
 

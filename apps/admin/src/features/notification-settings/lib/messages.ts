@@ -129,6 +129,7 @@ export const notificationMessages = {
     'order.refund_issued': m('name.order.refund_issued', 'Refund issued'),
     'order.return_requested': m('name.order.return_requested', 'Return requested'),
     'order.return_approved': m('name.order.return_approved', 'Return approved'),
+    'order.return_deadline': m('name.order.return_deadline', 'Return deadline reminder'),
     'order.return_received': m('name.order.return_received', 'Return received'),
     'order.invoice_available': m('name.order.invoice_available', 'Invoice available'),
     'gift_card.delivery': m('name.gift_card.delivery', 'Gift card delivery'),

@@ -1,9 +1,13 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useRouter } from '@tanstack/react-router';
+import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useFormat, useT } from '../../../shared/i18n';
-import { PageHeader, StatusBadge } from '../../../shared/ui';
+import { Button, PageHeader, StatusBadge } from '../../../shared/ui';
 import { returnQuery } from '../api/queries';
+import { ReturnLinesDialog } from '../components/return-lines-dialog';
+import { ReturnPhotos } from '../components/return-photos';
+import { isOpenReturn, ReturnResolution } from '../components/return-resolution';
 import { ReturnActions } from '../components/return-actions';
 import { returnMessages as m } from '../lib/return-messages';
 import { RETURN_STATUS } from '../lib/returns-list';
@@ -31,6 +35,13 @@ export function ReturnPage() {
   const client = { ...api, environmentId };
   const { data: item } = useSuspenseQuery(returnQuery(api, environmentId, params.returnId));
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
+  const [changing, setChanging] = useState(false);
+  const writable = can(dashboard.permissions, 'returns:write') && isOpenReturn(item);
+  const cancellation =
+    item.cancellation_reason === 'customer_request' ||
+    item.cancellation_reason === 'deadline_passed'
+      ? t(m.detail.cancelledBy[item.cancellation_reason])
+      : item.cancellation_reason;
   const money = (amount: string) => format.money(amount, item.currency);
   const status = RETURN_STATUS[item.status];
   const orderParams = {
@@ -77,9 +88,19 @@ export function ReturnPage() {
             ) : null}
           </div>
           <section className="border-border rounded-lg border">
-            <h2 className="border-border border-b p-3 text-sm font-semibold">
-              {t(m.detail.items)}
-            </h2>
+            <div className="border-border flex items-center justify-between gap-2 border-b p-3">
+              <h2 className="text-sm font-semibold">{t(m.detail.items)}</h2>
+              {writable ? (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setChanging(true);
+                  }}
+                >
+                  {t(m.lines.change)}
+                </Button>
+              ) : null}
+            </div>
             <ul>
               {item.lines.map((line) => (
                 <li
@@ -87,7 +108,11 @@ export function ReturnPage() {
                   className="border-border flex items-start justify-between gap-4 border-b p-3 text-sm last:border-b-0"
                 >
                   <div className="flex min-w-0 flex-col gap-1">
-                    <p className="font-medium">{line.product_name}</p>
+                    <p className="font-medium">
+                      {line.variant_name
+                        ? `${line.product_name} · ${line.variant_name}`
+                        : line.product_name}
+                    </p>
                     {line.sku ? (
                       <p className="text-muted-fg num text-xs">
                         {t(m.detail.sku, { sku: line.sku })}
@@ -112,6 +137,12 @@ export function ReturnPage() {
                         {t(m.detail.condition, { condition: t(m.condition[line.condition]) })}
                       </p>
                     ) : null}
+                    {line.inspection_note ? (
+                      <p className="text-muted-fg">{line.inspection_note}</p>
+                    ) : null}
+                    {line.photo_asset_ids.length > 0 ? (
+                      <ReturnPhotos client={client} ids={line.photo_asset_ids} />
+                    ) : null}
                     {line.resolution === 'exchange' && line.exchange_quantity !== null ? (
                       <p className="text-muted-fg">
                         {t(m.detail.exchangeFor, { quantity: line.exchange_quantity })}
@@ -128,6 +159,12 @@ export function ReturnPage() {
           </section>
         </div>
         <aside className="flex flex-col gap-4">
+          {isOpenReturn(item) ? (
+            <section className="border-border rounded-lg border p-3">
+              <h2 className="mb-2 text-sm font-semibold">{t(m.preview.title)}</h2>
+              <ReturnResolution client={client} item={item} />
+            </section>
+          ) : null}
           <section className="border-border rounded-lg border p-3 text-sm">
             <h2 className="mb-2 font-semibold">{t(m.detail.summary)}</h2>
             <dl className="flex flex-col gap-1">
@@ -140,6 +177,20 @@ export function ReturnPage() {
                   {[item.carrier, item.tracking_number].filter(Boolean).join(' · ')}
                 </Row>
               ) : null}
+              {(
+                [
+                  [m.detail.approvedAt, item.approved_at],
+                  [m.detail.inTransitAt, item.in_transit_at],
+                  [m.detail.receivedAt, item.received_at],
+                  [m.detail.completedAt, item.completed_at],
+                ] as const
+              ).map(([label, at]) =>
+                at ? (
+                  <Row key={label.key} label={t(label)}>
+                    {format.dateTime(at)}
+                  </Row>
+                ) : null,
+              )}
             </dl>
             {item.fees_waived ? (
               <p className="mt-2">
@@ -166,7 +217,7 @@ export function ReturnPage() {
               [m.detail.customerComment, item.customer_comment],
               [m.detail.staffNote, item.staff_note],
               [m.detail.rejection, item.rejection_reason],
-              [m.detail.cancellation, item.cancellation_reason],
+              [m.detail.cancellation, cancellation],
             ] as const
           ).map(([label, text]) =>
             text ? (
@@ -178,6 +229,15 @@ export function ReturnPage() {
           )}
         </aside>
       </div>
+      {changing ? (
+        <ReturnLinesDialog
+          client={client}
+          item={item}
+          onClose={() => {
+            setChanging(false);
+          }}
+        />
+      ) : null}
     </>
   );
 }

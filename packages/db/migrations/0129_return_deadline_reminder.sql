@@ -1,0 +1,2 @@
+ALTER TABLE "order_return" ADD COLUMN "deadline_reminded_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "ix_ret_deadline" ON "order_return" USING btree ("return_deadline_at") WHERE status = 'approved';

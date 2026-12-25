@@ -264,7 +264,10 @@ describe('shopper returns', () => {
       reasons: { code: string; requires_comment: boolean }[];
       lines: { order_line_id: string; returnable_quantity: number; variant_name: string | null }[];
       return_methods: string[];
+      allowed_resolutions: string[];
     }>(await sf('POST', '/return/eligibility-mine', { order_id: order.id }, anna.token));
+    // Store credit lives on the customer's account (BR-F18-66); a guest is offered the refund only.
+    expect(eligibility.allowed_resolutions).toEqual(['refund', 'store_credit']);
     expect(eligibility.lines).toEqual([
       expect.objectContaining({
         order_line_id: order.line,

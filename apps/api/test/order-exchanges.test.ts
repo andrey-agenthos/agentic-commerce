@@ -369,6 +369,19 @@ describe('F18.12 exchanges', () => {
     const [medium, large] = jacket.variants as [string, string];
     const order = await deliveredOrder(jacket.productId, medium, '129.00');
     const made = await receivedExchange(order, large);
+    // §9.6: the preview shows the same difference before anything is done.
+    expect(
+      ok<Json>(await app.call(staff, 'GET', `/return/${made.id}/preview-resolution`)),
+    ).toMatchObject({
+      refunds: [],
+      exchange: {
+        total: '149.00',
+        credit: '129.00',
+        difference: '20.00',
+        lines: [{ variant_id: large, quantity: 1, total: '149.00' }],
+      },
+      problems: [],
+    });
 
     const done = ok<ReturnOut>(await post(`/return/${made.id}/complete`, {}));
     expect(done.status).toBe('completed');

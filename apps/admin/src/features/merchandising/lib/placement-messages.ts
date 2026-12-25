@@ -140,10 +140,6 @@ export const placementMessages = {
     cacheTtl: m('editor.cache_ttl', 'Cache (seconds)'),
     relationTypes: m('editor.relation_types', 'Relation types'),
     translations: {
-      locale: m('editor.translations.locale', 'Language'),
-      add: m('editor.translations.add', 'Add translation'),
-      remove: m('editor.translations.remove', 'Remove translation {locale}'),
-      outdated: m('editor.translations.outdated', 'Outdated'),
       none: m(
         'editor.translations.none',
         'No translations. The title shows in the default language.',

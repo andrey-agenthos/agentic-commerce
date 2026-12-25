@@ -157,6 +157,8 @@ export const orderReturn = pgTable(
     rejection_reason: text('rejection_reason'),
     cancellation_reason: text('cancellation_reason'),
     return_deadline_at: timestamptz('return_deadline_at'),
+    /** When the customer was reminded of the deadline (once, 3 days before). */
+    deadline_reminded_at: timestamptz('deadline_reminded_at'),
     exchange_order_id: uuid('exchange_order_id').references(() => salesOrder.id),
     tracking_number: text('tracking_number'),
     carrier: text('carrier'),
@@ -176,6 +178,9 @@ export const orderReturn = pgTable(
     uniqueIndex('ux_ret_number').on(t.environment_id, t.number),
     index('ix_ret_order').on(t.environment_id, t.order_id),
     index('ix_ret_status').on(t.environment_id, t.status, t.requested_at.desc()),
+    index('ix_ret_deadline')
+      .on(t.return_deadline_at)
+      .where(sql`status = 'approved'`),
     index('ix_ret_warehouse').on(t.environment_id, t.return_warehouse_id, t.status),
     oneOf('ret_status_enum', t.status, RETURN_STATUSES),
     oneOf('ret_requested_by_enum', t.requested_by, RETURN_REQUESTERS),

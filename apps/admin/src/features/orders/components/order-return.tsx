@@ -19,9 +19,11 @@ import { allReturnReasonsQuery } from '../api/queries';
 import { wholeBundleQuantities, workLines } from '../lib/bundles';
 import { returnMessages as m } from '../lib/return-messages';
 import { BundleHint } from './bundle-hint';
+import { ExchangeVariantSelect } from './exchange-variant-select';
+import { ReturnPhotosField } from './return-photos';
 
 type Method = (typeof RETURN_METHOD_VALUES)[number];
-type Resolution = 'refund' | 'store_credit' | 'none';
+type Resolution = 'refund' | 'store_credit' | 'exchange' | 'none';
 
 type Props = {
   client: ApiClientOptions & { environmentId: string };
@@ -41,7 +43,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  * §12.5 "Create return (staff)" from the order's Return action (slice F18.11): eligible lines with
  * their returnable quantity (others greyed with the reason), reason, comment and resolution per
  * line, the return method and "approve now". Store credit is offered when the order has a customer
- * (BR-F18-66). Exchanges and photos are not offered here yet.
+ * (BR-F18-66), an exchange for another variant of the product (BR-F18-51).
  */
 export function CreateReturnAction({ client, order }: Props) {
   const t = useT();
@@ -53,13 +55,17 @@ export function CreateReturnAction({ client, order }: Props) {
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [comments, setComments] = useState<Record<string, string>>({});
   const [resolutions, setResolutions] = useState<Record<string, Resolution>>({});
+  const [variants, setVariants] = useState<Record<string, string>>({});
+  const [photos, setPhotos] = useState<Record<string, string[]>>({});
   const [method, setMethod] = useState<Method | ''>('');
   const [note, setNote] = useState('');
   const [approveNow, setApproveNow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const resolutionChoices: readonly Resolution[] =
-    order.customer === null ? ['refund', 'none'] : ['refund', 'store_credit', 'none'];
+    order.customer === null
+      ? ['refund', 'exchange', 'none']
+      : ['refund', 'store_credit', 'exchange', 'none'];
   const eligibility = useQuery({
     ...operationQueryOptions(client, returnEligibility, { order_id: order.id }),
     enabled: open,
@@ -85,11 +91,17 @@ export function CreateReturnAction({ client, order }: Props) {
     (line) => quantityOf(line.id) > (eligible.get(line.id)?.returnable_quantity ?? 0),
   );
 
+  const noVariant = chosen.some(
+    (line) => resolutions[line.id] === 'exchange' && !variants[line.id],
+  );
+
   const start = () => {
     setQuantities({});
     setReasons({});
     setComments({});
     setResolutions({});
+    setVariants({});
+    setPhotos({});
     setMethod('');
     setNote('');
     setApproveNow(false);
@@ -110,6 +122,10 @@ export function CreateReturnAction({ client, order }: Props) {
             order_line_id: line.id,
             quantity: quantityOf(line.id),
             resolution: resolutions[line.id] ?? 'refund',
+            ...(resolutions[line.id] === 'exchange'
+              ? { exchange_variant_id: variants[line.id] ?? '' }
+              : {}),
+            ...(photos[line.id]?.length ? { photo_asset_ids: photos[line.id] } : {}),
             ...(reason ? { reason_code: reason } : {}),
             ...(comment === '' ? {} : { comment }),
           };
@@ -143,7 +159,7 @@ export function CreateReturnAction({ client, order }: Props) {
         footer={
           <Button
             variant="primary"
-            disabled={busy || chosen.length === 0 || tooMany}
+            disabled={busy || chosen.length === 0 || tooMany || noVariant}
             onClick={() => {
               void submit();
             }}
@@ -219,12 +235,23 @@ export function CreateReturnAction({ client, order }: Props) {
                           onValueChange={(value) => {
                             setResolutions({ ...resolutions, [line.id]: value as Resolution });
                           }}
-                          options={resolutionChoices.map((value) => ({
-                            value,
-                            label: t(m.resolution[value]),
-                          }))}
+                          options={resolutionChoices
+                            .filter((value) => value !== 'exchange' || line.product_id !== null)
+                            .map((value) => ({ value, label: t(m.resolution[value]) }))}
                         />
                       </Field>
+                      {resolutions[line.id] === 'exchange' && line.product_id !== null ? (
+                        <Field label={t(m.lines.exchangeVariant)}>
+                          <ExchangeVariantSelect
+                            client={client}
+                            productId={line.product_id}
+                            value={variants[line.id] ?? ''}
+                            onChange={(variantId) => {
+                              setVariants({ ...variants, [line.id]: variantId });
+                            }}
+                          />
+                        </Field>
+                      ) : null}
                       <Field label={t(m.create.comment)}>
                         <Input
                           value={comments[line.id] ?? ''}
@@ -233,6 +260,15 @@ export function CreateReturnAction({ client, order }: Props) {
                           }}
                         />
                       </Field>
+                      {quantityOf(line.id) > 0 ? (
+                        <ReturnPhotosField
+                          client={client}
+                          value={photos[line.id] ?? []}
+                          onChange={(ids) => {
+                            setPhotos({ ...photos, [line.id]: ids });
+                          }}
+                        />
+                      ) : null}
                     </div>
                   ) : null}
                 </li>

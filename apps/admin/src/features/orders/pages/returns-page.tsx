@@ -1,8 +1,9 @@
-import { useSuspenseQuery } from '@tanstack/react-query';
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
-import { dashboardContextQuery } from '../../dashboard';
+import { can, dashboardContextQuery } from '../../dashboard';
 import { ListPage, type ListSearch } from '../../../shared/list';
-import { returnsList } from '../lib/returns-list';
+import { allReturnReasonsQuery, returnWarehousesQuery } from '../api/queries';
+import { returnsListFor } from '../lib/returns-list';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/returns/');
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
@@ -16,10 +17,25 @@ export function ReturnsPage() {
   const { environmentId } = storeRoute.useRouteContext();
   const { api } = router.options.context;
   const { data: context } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
+  const reasons = useQuery(allReturnReasonsQuery(api, environmentId));
+  const warehouses = useQuery({
+    ...returnWarehousesQuery(api, environmentId),
+    enabled: can(context.permissions, 'warehouses:read'),
+  });
 
   return (
     <ListPage
-      definition={returnsList}
+      definition={returnsListFor({
+        reasons: (reasons.data?.items ?? []).map((reason) => ({
+          value: reason.id,
+          label: reason.name,
+        })),
+        warehouses: (warehouses.data?.items ?? []).map((warehouse) => ({
+          value: warehouse.id,
+          label: warehouse.name,
+        })),
+        channels: context.channels.map((channel) => ({ value: channel.id, label: channel.name })),
+      })}
       search={search}
       onSearchChange={(patch: Partial<ListSearch>) => {
         void navigate({ search: (previous) => ({ ...previous, ...patch }) });

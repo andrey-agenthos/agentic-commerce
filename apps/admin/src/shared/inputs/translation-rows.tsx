@@ -1,9 +1,7 @@
 import { X } from 'lucide-react';
-import { useT, type MessageDescriptor } from '../../../shared/i18n';
-import { Button, Input, Select, StatusBadge } from '../../../shared/ui';
-import { placementMessages } from '../lib/placement-messages';
-
-const m = placementMessages.editor.translations;
+import { useT, type MessageDescriptor } from '../i18n';
+import { Button, Input, Select, StatusBadge } from '../ui';
+import { inputMessages as m } from './messages';
 
 /** One row per translated language: its texts, "Outdated" and remove, then "Add translation". */
 export function TranslationRows<Field extends string>({
@@ -56,14 +54,14 @@ export function TranslationRows<Field extends string>({
           ))}
           {outdated.has(entry.locale) ? (
             <StatusBadge tone="warn" className="mb-2">
-              {t(m.outdated)}
+              {t(m.translationOutdated)}
             </StatusBadge>
           ) : null}
           {readOnly ? null : (
             <Button
               variant="ghost"
               size="icon"
-              aria-label={t(m.remove, { locale: entry.locale })}
+              aria-label={t(m.translationRemove, { locale: entry.locale })}
               onClick={() => {
                 onChange(value.filter((item) => item.locale !== entry.locale));
               }}
@@ -75,10 +73,10 @@ export function TranslationRows<Field extends string>({
       ))}
       {readOnly || free.length === 0 ? null : (
         <label className="flex w-48 flex-col gap-1 text-xs">
-          {t(m.add)}
+          {t(m.translationAdd)}
           <Select
             value=""
-            placeholder={t(m.locale)}
+            placeholder={t(m.translationLocale)}
             onValueChange={(locale) => {
               if (locale === '') return;
               const texts = Object.fromEntries(fields.map((field) => [field.name, '']));

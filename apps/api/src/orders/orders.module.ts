@@ -3,6 +3,9 @@ import {
   returnReasonCreate,
   returnReasonUpdate,
   returnReasonDelete,
+  returnReasonTranslate,
+  returnUpdateLines,
+  returnPreviewResolution,
   returnList,
   returnGet,
   returnEligibility,
@@ -134,6 +137,7 @@ import { returnHandlers } from './returns.js';
 import { storefrontReturnHandlers } from './return-storefront.handlers.js';
 import { ORDERS_AUTO_FULFILL_JOB, autoFulfillment } from './auto-fulfill.js';
 import { settingsHandlers } from './settings.js';
+import { ORDERS_RETURN_DEADLINES_JOB, returnDeadlines } from './return-deadlines.js';
 import { ORDERS_UNPAID_JOB, unpaidOrders } from './unpaid.js';
 
 const ORDER_DEPENDENCIES = Symbol('ORDER_DEPENDENCIES');
@@ -144,6 +148,7 @@ const ORDER_JOBS = Symbol('ORDER_JOBS');
 export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
   readonly #log = new Logger(OrdersModule.name);
   #unpaid: RunningJobs | undefined;
+  #returnDeadlines: RunningJobs | undefined;
   #risk: RunningJobs | undefined;
   #autoFulfill: RunningJobs | undefined;
 
@@ -180,6 +185,15 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
       },
       { connection, onError },
     );
+    // F18.11 §7.3: approved returns the customer has not sent back.
+    const deadlines = returnDeadlines(this.deps);
+    this.#returnDeadlines = startJobProcessor(
+      ORDERS_RETURN_DEADLINES_JOB,
+      async () => {
+        await deadlines.tick();
+      },
+      { connection, onError },
+    );
     // F18.15 §8.15: risk assessment of new orders.
     const risk = riskService(this.deps);
     this.#risk = startJobProcessor(
@@ -202,6 +216,7 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
 
   async onApplicationShutdown(): Promise<void> {
     await this.#unpaid?.stop();
+    await this.#returnDeadlines?.stop();
     await this.#risk?.stop();
     await this.#autoFulfill?.stop();
   }
@@ -266,6 +281,9 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     this.handlers.implement(returnReasonCreate, rt.reasonCreate);
     this.handlers.implement(returnReasonUpdate, rt.reasonUpdate);
     this.handlers.implement(returnReasonDelete, rt.reasonDelete);
+    this.handlers.implement(returnReasonTranslate, rt.reasonTranslate);
+    this.handlers.implement(returnUpdateLines, rt.updateLines);
+    this.handlers.implement(returnPreviewResolution, rt.preview);
     this.handlers.implement(returnList, rt.list);
     this.handlers.implement(returnGet, rt.get);
     this.handlers.implement(returnEligibility, rt.eligibility);

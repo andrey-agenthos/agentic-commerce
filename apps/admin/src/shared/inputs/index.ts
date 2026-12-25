@@ -14,4 +14,5 @@ export { EMPTY_DOC, isAllowedLink } from './rich-text';
 export { CountrySelect, CurrencySelect, TimeZoneSelect } from './reference-select';
 export { TimeSelect } from './time-select';
 export { TokenField, type TemplateToken } from './token-field';
+export { TranslationRows } from './translation-rows';
 export { useDebounced } from './use-debounced';

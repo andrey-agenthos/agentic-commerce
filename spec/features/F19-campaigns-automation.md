@@ -2981,6 +2981,7 @@ Customer notifications are `message_class = transactional` unless marked (M). De
 | `order.refund_issued` | `order.refunded` | ✔ | email | Refunded amount, lines, method, timing note |
 | `order.return_requested` | `order.return.requested` | ✔ | email | Acknowledgement, next steps |
 | `order.return_approved` | `order.return.approved` | ✔ | email | Return label (attachment/link), instructions, deadline |
+| `order.return_deadline` | `order.return.deadline_approaching` | ✔ | email | Reminder to send the items back before the ship-by date |
 | `order.return_received` | `order.return.received` | ✔ | email | Received, inspection timeline |
 | `order.invoice_available` | F18 `order_invoice` issued | ✔ | email | Invoice PDF attached or link |
 | `gift_card.delivery` | `gift_card.issued` with recipient (scheduled send date respected) | ✔ | email | Card design image, amount, full code, sender name & message, redeem link, expiry |

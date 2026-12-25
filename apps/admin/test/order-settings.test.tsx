@@ -79,6 +79,7 @@ const reason = (n: number, code: string, name: string, applies_to: string) => ({
   default_restock_decision: 'restock',
   is_customer_selectable: true,
   is_active: true,
+  translations: [],
   sort: n,
   version: 1,
   created_at: '2026-01-01T00:00:00.000Z',
@@ -88,7 +89,19 @@ const REASONS = returnReasonList.output.parse({
   items: [
     reason(1, 'changed_mind', 'Changed my mind', 'return'),
     reason(2, 'goodwill', 'Goodwill', 'refund'),
-    reason(3, 'other', 'Other', 'both'),
+    {
+      ...reason(3, 'other', 'Other', 'both'),
+      translations: [
+        {
+          locale: 'bs',
+          name: 'Ostalo',
+          description: null,
+          translated_by: 'human',
+          status: 'published',
+          is_outdated: true,
+        },
+      ],
+    },
   ],
   ...PAGE,
 });
@@ -120,6 +133,10 @@ function render(path: string, permissions: string[], calls: Call[] = []) {
           });
         }
         return json(200, { ...REASONS.items[0], ...(body as object), version: 2 });
+      }
+      if (url.endsWith('/translate')) return json(200, REASONS.items[2]);
+      if (url.startsWith('/env/api/return-reason/') && method === 'PATCH') {
+        return json(200, REASONS.items[2]);
       }
       if (url.startsWith('/env/api/return-reason')) {
         return method === 'POST'
@@ -226,6 +243,21 @@ describe('return & refund reasons (F18 §12.10)', () => {
         applies_to: 'return',
         fault: 'customer',
       });
+    });
+  });
+
+  it('saves the translations of a reason and confirms an outdated one', async () => {
+    const user = userEvent.setup();
+    const calls = render(`${BASE}/settings/orders/reasons`, ['returns:read', 'returns:settings']);
+    await user.click(await screen.findByRole('tab', { name: 'Refund reasons' }));
+    const row = (await screen.findByText('Other')).closest('tr') as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: 'Edit reason' }));
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByText('Outdated')).toBeInTheDocument();
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      const call = calls.find((entry) => entry.url.endsWith('/translate'));
+      expect(call?.body).toEqual({ locale: 'bs', name: 'Ostalo', description: null });
     });
   });
 

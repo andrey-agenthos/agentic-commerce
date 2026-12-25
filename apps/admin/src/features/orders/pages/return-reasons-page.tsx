@@ -5,6 +5,7 @@ import {
   RETURN_REASON_FAULT_VALUES,
   returnReasonCreate,
   returnReasonDelete,
+  returnReasonTranslate,
   returnReasonUpdate,
   type ReturnReason,
 } from '@commerce/contracts';
@@ -14,6 +15,7 @@ import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
 import { DataTable, DataTableBar, DataTablePage } from '../../../shared/list';
+import { TranslationRows } from '../../../shared/inputs';
 import {
   Button,
   Checkbox,
@@ -277,6 +279,34 @@ function ReasonSheet({
   const [form, setForm] = useState<Form>(reason ? formOf(reason) : EMPTY);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { data: dashboard } = useSuspenseQuery(
+    dashboardContextQuery(router.options.context.api, environmentId),
+  );
+  const translatable = dashboard.content_locales.filter(
+    (locale) => locale !== dashboard.default_locale,
+  );
+  const [translations, setTranslations] = useState(() =>
+    (reason?.translations ?? []).map((entry) => ({
+      locale: entry.locale,
+      name: entry.name ?? '',
+      description: entry.description ?? '',
+    })),
+  );
+  /** The languages that changed, a removed one with empty texts. */
+  const changedTranslations = () => {
+    const before = new Map((reason?.translations ?? []).map((entry) => [entry.locale, entry]));
+    const now = new Map(translations.map((entry) => [entry.locale, entry]));
+    return [...new Set([...before.keys(), ...now.keys()])].flatMap((locale) => {
+      const name = now.get(locale)?.name.trim() ?? '';
+      const description = now.get(locale)?.description.trim() ?? '';
+      const old = before.get(locale);
+      // An outdated one that was looked at and kept is written again: it is current now.
+      const same = name === (old?.name ?? '') && description === (old?.description ?? '');
+      return same && old?.is_outdated !== true
+        ? []
+        : [{ locale, name: name || null, description: description || null }];
+    });
+  };
   const set = <K extends keyof Form>(key: K, value: Form[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
   };
@@ -307,14 +337,14 @@ function ReasonSheet({
     sort: Number.isInteger(Number(form.sort)) ? Number(form.sort) : 0,
   };
   const save = () =>
-    run(() =>
-      reason
-        ? callOperation(client, returnReasonUpdate, {
-            id: reason.id,
-            ...fields,
-          })
-        : callOperation(client, returnReasonCreate, { code: form.code.trim(), ...fields }),
-    );
+    run(async () => {
+      const saved = reason
+        ? await callOperation(client, returnReasonUpdate, { id: reason.id, ...fields })
+        : await callOperation(client, returnReasonCreate, { code: form.code.trim(), ...fields });
+      for (const translation of changedTranslations()) {
+        await callOperation(client, returnReasonTranslate, { id: saved.id, ...translation });
+      }
+    });
   const toggle = (
     key: 'requires_comment' | 'requires_photo' | 'is_customer_selectable' | 'is_active',
     label: string,
@@ -423,6 +453,28 @@ function ReasonSheet({
             }))}
           />
         </label>
+        {translatable.length > 0 || translations.length > 0 ? (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-1 font-medium">{t(m.fields.translations)}</legend>
+            <TranslationRows
+              value={translations}
+              onChange={setTranslations}
+              fields={[
+                { name: 'name', label: t(m.columns.name), max: 100 },
+                { name: 'description', label: t(m.fields.description), max: 500 },
+              ]}
+              locales={translatable}
+              outdated={
+                new Set(
+                  (reason?.translations ?? []).flatMap((entry) =>
+                    entry.is_outdated ? [entry.locale] : [],
+                  ),
+                )
+              }
+              empty={m.fields.noTranslations}
+            />
+          </fieldset>
+        ) : null}
         {toggle('requires_comment', t(m.columns.comment))}
         {toggle('requires_photo', t(m.columns.photo))}
         {toggle('is_customer_selectable', t(m.columns.selectable))}

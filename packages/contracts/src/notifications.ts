@@ -312,6 +312,14 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
     'sample_order',
   ),
   customer(
+    'order.return_deadline',
+    'returns',
+    ['order.return.deadline_approaching'],
+    { email: true },
+    'order',
+    'sample_order',
+  ),
+  customer(
     'order.return_received',
     'returns',
     ['order.return.received'],
