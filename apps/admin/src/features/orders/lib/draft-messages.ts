@@ -45,6 +45,7 @@ export const draftMessages = {
   customer: {
     title: msg('customer.title', 'Customer'),
     email: msg('customer.email', 'Email'),
+    phone: msg('customer.phone', 'Phone'),
     save: msg('customer.save', 'Save'),
   },
   address: {
@@ -54,6 +55,8 @@ export const draftMessages = {
     edit: msg('address.edit', 'Edit'),
     sameAsShipping: msg('address.same_as_shipping', 'Same as shipping'),
     save: msg('address.save', 'Save address'),
+    saved: msg('address.saved', 'Choose a saved address'),
+    saveToCustomer: msg('address.save_to_customer', 'Save the addresses to the customer'),
   },
   delivery: {
     title: msg('delivery.title', 'Delivery'),
@@ -61,6 +64,10 @@ export const draftMessages = {
     none: msg('delivery.none', 'No delivery option fits this address and these products.'),
     unavailable: msg('delivery.unavailable', 'Not available'),
     free: msg('delivery.free', 'Free'),
+    point: msg('delivery.point', 'Pickup point: {name}'),
+    changePoint: msg('delivery.change_point', 'Change pickup point'),
+    pickPoint: msg('delivery.pick_point', 'Pickup point for {name}'),
+    noProvider: msg('delivery.no_provider', 'This method has no pickup points to search.'),
   },
   discounts: {
     title: msg('discounts.title', 'Discounts'),
@@ -97,8 +104,25 @@ export const draftMessages = {
   customerPick: {
     search: msg('customer_pick.search', 'Find a customer'),
     clear: msg('customer_pick.clear', 'Remove customer'),
+    create: msg('customer_pick.create', 'Create new customer'),
+    createSubmit: msg('customer_pick.create_submit', 'Create and choose'),
+    fields: {
+      email: msg('customer_pick.email', 'Customer email'),
+      first_name: msg('customer_pick.first_name', 'First name'),
+      last_name: msg('customer_pick.last_name', 'Last name'),
+      phone: msg('customer_pick.phone', 'Customer phone'),
+    },
     guest: msg('customer_pick.guest', 'No customer account: the order goes to the email below.'),
   },
+  details: {
+    title: msg('details.title', 'Details'),
+    customerNote: msg('details.customer_note', 'Customer note'),
+    locale: msg('details.locale', 'Order language'),
+    tags: msg('details.tags', 'Tags (separated by commas)'),
+    save: msg('details.save', 'Save details'),
+  },
+  saving: msg('saving', 'Saving…'),
+  saved: msg('saved', 'All changes saved'),
   summary: {
     title: msg('summary.title', 'Summary'),
     subtotal: msg('summary.subtotal', 'Subtotal'),

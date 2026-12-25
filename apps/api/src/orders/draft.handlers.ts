@@ -63,7 +63,7 @@ import { allocateNumber } from './numbering.js';
 import { confirmOrder, recomputePayment } from './payment-status.js';
 import type { OrderDependencies } from './ports.js';
 import { eventData, loadView, ordersByIds, presentOrder, presentSummaries } from './present.js';
-import { loadOrderSettings } from './settings.js';
+import { defaultLocale, loadOrderSettings } from './settings.js';
 import {
   actorColumns,
   chnId,
@@ -212,14 +212,15 @@ export function draftHandlers(deps: OrderDependencies) {
 
   /** A delivery choice as the state keeps it; the method id comes from the option id. */
   const deliveryOf = (
-    optionId: string,
-    priceOverride: string | undefined,
-    reason: string | undefined,
+    input: NonNullable<DraftCreateInput['delivery']>,
   ): NonNullable<DraftState['delivery']> => ({
-    option_id: optionId,
-    method_id: optionId.startsWith('shm_') ? (decodePublicId('shm', optionId) ?? null) : null,
-    price_override: priceOverride ?? null,
-    reason: reason ?? null,
+    option_id: input.option_id,
+    method_id: input.option_id.startsWith('shm_')
+      ? (decodePublicId('shm', input.option_id) ?? null)
+      : null,
+    pickup_point_id: input.pickup_point_id ?? null,
+    price_override: input.price_override ?? null,
+    reason: input.reason ?? null,
   });
 
   /**
@@ -274,9 +275,7 @@ export function draftHandlers(deps: OrderDependencies) {
             reason: firstManual.reason,
           }
         : null,
-      delivery: input.delivery
-        ? deliveryOf(input.delivery.option_id, input.delivery.price_override, input.delivery.reason)
-        : null,
+      delivery: input.delivery ? deliveryOf(input.delivery) : null,
       warnings: [],
       tax_status: 'not_calculated',
       delivery_status: 'not_required',
@@ -338,7 +337,8 @@ export function draftHandlers(deps: OrderDependencies) {
         customer_id: customer.customerId ?? source?.customer_id ?? null,
         customer_email: customer.email ?? source?.customer_email ?? null,
         customer_phone: input.customer_phone ?? source?.customer_phone ?? null,
-        customer_locale: input.customer_locale ?? source?.customer_locale ?? 'en',
+        customer_locale:
+          input.customer_locale ?? source?.customer_locale ?? (await defaultLocale()) ?? 'en',
         customer_note: input.customer_note ?? null,
         billing_address:
           (input.billing_address as schema.OrderAddress | undefined) ??
@@ -841,13 +841,7 @@ export function draftHandlers(deps: OrderDependencies) {
       const row = await findDraft(deps, context, input.id);
       if (!row.shipping_address?.country) return { options: [] };
       const { result, document } = await priceDraft(deps, context, row, { persist: false });
-      const options = await deps.draftPricing.deliveryOptions(document, result);
-      // Pickup points need a point chosen by the shopper: not offered for drafts.
-      return {
-        options: options.filter(
-          (option) => option.type !== 'pickup_point' && !option.requires_pickup_point,
-        ),
-      };
+      return { options: await deps.draftPricing.deliveryOptions(document, result) };
     }) satisfies OperationHandler<typeof draftOrderDeliveryOptions>,
 
     setDelivery: (async (input, context) => {
@@ -858,16 +852,19 @@ export function draftHandlers(deps: OrderDependencies) {
       const draft = await mutate(input, context, 'draft_order.set_delivery', async (row) => {
         await setState(row, {
           delivery:
-            input.option_id === null
-              ? null
-              : deliveryOf(input.option_id, input.price_override, input.reason),
+            input.option_id === null ? null : deliveryOf({ ...input, option_id: input.option_id }),
         });
         return { changes: { delivery: input.option_id } };
       });
-      if (
-        input.option_id !== null &&
-        draft.draft.warnings.some((entry) => entry.code === 'DELIVERY_METHOD_INVALID')
-      ) {
+      const problem = draft.draft.warnings.find(
+        (entry) => entry.code === 'DELIVERY_METHOD_INVALID',
+      );
+      if (input.option_id !== null && problem) {
+        const reason = problem.details?.['reason'];
+        if (reason === 'PHONE_REQUIRED') throw shippingError(reason, 'customer_phone');
+        if (reason === 'PICKUP_POINT_REQUIRED' || reason === 'PICKUP_POINT_INCOMPATIBLE') {
+          throw shippingError(reason, 'pickup_point_id');
+        }
         throw shippingError('OPTION_NO_LONGER_AVAILABLE', 'option_id');
       }
       return draft;
@@ -939,6 +936,7 @@ export function draftHandlers(deps: OrderDependencies) {
             ? {
                 delivery: {
                   option_id: delivery.optionId,
+                  ...(delivery.pickupPointId ? { pickup_point_id: delivery.pickupPointId } : {}),
                   ...(free ? { price_override: '0', reason } : {}),
                 },
               }

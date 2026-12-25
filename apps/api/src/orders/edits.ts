@@ -15,7 +15,7 @@ import type { OperationContext } from '../gateway/handlers.js';
 import { resolveInventoryDependencies } from '../inventory/ports.js';
 import { reservationService } from '../inventory/reservations.js';
 import { divRoundHalfUp, formatDecimal, parseDecimal, roundCurrency } from '../shipping/money.js';
-import { draftLines, pricingAddress } from './drafts.js';
+import { contactPhone, draftLines, pricingAddress } from './drafts.js';
 import { chargeBasisOf, refundTotals } from './payment-status.js';
 import type { OrderDependencies } from './ports.js';
 import { loadOrderSettings } from './settings.js';
@@ -59,7 +59,7 @@ export type VirtualOrder = {
   billingAddress: schema.OrderAddress | null;
   email: string | null;
   /** The F17 option (`shm_…` for a shipping method) and its raw method id. */
-  delivery: { optionId: string; methodId: string | null; priceOverride: string | null } | null;
+  delivery: PricingDocument['delivery'];
   shippingAddressChanged: boolean;
   billingAddressChanged: boolean;
   deliveryChanged: boolean;
@@ -96,12 +96,20 @@ const SHIPPED: ReadonlySet<OrderRow['shipment_status']> = new Set([
 
 /** The delivery of a placed order as an F17 option reference. */
 export function orderDelivery(order: OrderRow): VirtualOrder['delivery'] {
-  const snapshot = order.delivery_snapshot as { option_id?: string } | null;
+  const snapshot = order.delivery_snapshot as {
+    option_id?: string;
+    pickup_point_snapshot?: { id?: string } | null;
+  } | null;
   const optionId =
     snapshot?.option_id ??
     (order.shipping_method_id ? encodePublicId('shm', order.shipping_method_id) : null);
   if (!optionId) return null;
-  return { optionId, methodId: order.shipping_method_id, priceOverride: null };
+  return {
+    optionId,
+    methodId: order.shipping_method_id,
+    priceOverride: null,
+    pickupPointId: snapshot?.pickup_point_snapshot?.id ?? null,
+  };
 }
 
 /** Checks every operation against the order and folds them into the virtual order (§8.7). */
@@ -229,6 +237,7 @@ export function applyOperations(
             ? (decodePublicId('shm', operation.option_id) ?? null)
             : null,
           priceOverride: operation.price_override ?? null,
+          pickupPointId: operation.pickup_point_id ?? null,
         };
         virtual.deliveryChanged = true;
         break;
@@ -338,8 +347,10 @@ export function editDocument(
           priceOverride: repriceShipping
             ? virtual.delivery.priceOverride
             : keptShippingPrice(order),
+          pickupPointId: virtual.delivery.pickupPointId ?? null,
         }
       : null,
+    phone: contactPhone(order.customer_phone, virtual.shippingAddress),
     metadata: order.metadata,
     now: input.now,
   };
@@ -376,13 +387,15 @@ export type EditComputation = {
   };
 };
 
-/** The §8.7 `edit_preview`: prices the virtual order and compares it with the order. */
-export async function computeEdit(
+type StagedEdit = Pick<EditRow, 'operations' | 'reevaluate_discounts' | 'recompute_shipping'>;
+
+/** Prices the order as the staged operations leave it. */
+export async function priceEdit(
   deps: Pick<OrderDependencies, 'draftPricing' | 'now'>,
   context: OperationContext,
   order: OrderRow,
-  edit: Pick<EditRow, 'operations' | 'reevaluate_discounts' | 'recompute_shipping'>,
-): Promise<EditComputation> {
+  edit: StagedEdit,
+) {
   const now = deps.now();
   const lines = await draftLines(order.id);
   const discounts = await db
@@ -392,9 +405,19 @@ export async function computeEdit(
   const operations = edit.operations as unknown as OrderEditOperation[];
   const virtual = applyOperations(order, lines, discounts, operations, context);
   const decimals = await currencyDecimals(order.currency);
-  const result = await deps.draftPricing.calculate(
-    editDocument(order, discounts, virtual, edit, { decimals, now }),
-  );
+  const document = editDocument(order, discounts, virtual, edit, { decimals, now });
+  const result = await deps.draftPricing.calculate(document);
+  return { operations, virtual, decimals, document, result };
+}
+
+/** The §8.7 `edit_preview`: prices the virtual order and compares it with the order. */
+export async function computeEdit(
+  deps: Pick<OrderDependencies, 'draftPricing' | 'now'>,
+  context: OperationContext,
+  order: OrderRow,
+  edit: StagedEdit,
+): Promise<EditComputation> {
+  const { operations, virtual, decimals, result } = await priceEdit(deps, context, order, edit);
 
   // New lines must be sellable in the channel (VARIANT_NOT_IN_CHANNEL at their operation).
   const added = new Set(virtual.lines.filter((line) => line.row === null).map((line) => line.id));
@@ -420,6 +443,7 @@ export async function computeEdit(
         0,
       ),
       code: 'DELIVERY_OPTION_REQUIRED',
+      ...(result.delivery.status === 'invalid' ? { reason: result.delivery.reason } : {}),
     });
   }
 

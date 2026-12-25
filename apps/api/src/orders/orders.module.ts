@@ -29,6 +29,7 @@ import {
   orderReissue,
   orderEditBegin,
   orderEditCommit,
+  orderEditDeliveryOptions,
   orderEditDiscard,
   orderEditGet,
   orderEditPreview,
@@ -348,6 +349,7 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     this.handlers.implement(orderEditStage, ed.stage);
     this.handlers.implement(orderEditPreview, ed.preview);
     this.handlers.implement(orderEditCommit, ed.commit);
+    this.handlers.implement(orderEditDeliveryOptions, ed.deliveryOptions);
     this.handlers.implement(orderEditDiscard, ed.discard);
     const pv = privacyHandlers(this.deps);
     this.handlers.implement(orderReassignCustomer, pv.reassignCustomer);

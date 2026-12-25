@@ -353,7 +353,7 @@ export const orderMessages = {
     dialogBody: defineMessage({
       key: 'orders.fulfillment.dialog_body',
       source:
-        'Units are taken from the warehouse that holds their allocation. Stock is deducted when the fulfillment is fulfilled.',
+        'Units are taken from the warehouse that holds their allocation, unless you choose another. Stock is deducted when the fulfillment is fulfilled.',
     }),
     quantityOf: defineMessage({
       key: 'orders.fulfillment.quantity_of',
@@ -379,6 +379,15 @@ export const orderMessages = {
     pickupCode: defineMessage({
       key: 'orders.fulfillment.pickup_code',
       source: 'Pickup code: {code}',
+    }),
+    fromWarehouse: defineMessage({ key: 'orders.fulfillment.from_warehouse', source: 'Warehouse' }),
+    allocatedWarehouse: defineMessage({
+      key: 'orders.fulfillment.allocated_warehouse',
+      source: 'Where the stock is allocated',
+    }),
+    warehouseRequired: defineMessage({
+      key: 'orders.fulfillment.warehouse_required',
+      source: 'No stock is allocated for these units. Choose the warehouse they leave from.',
     }),
     units: defineMessage({ key: 'orders.fulfillment.units', source: '{quantity} × {name}' }),
     approve: defineMessage({ key: 'orders.fulfillment.approve', source: 'Approve' }),
@@ -434,6 +443,7 @@ export const orderMessages = {
   },
   timeline: {
     title: defineMessage({ key: 'orders.timeline.title', source: 'Timeline' }),
+    notes: defineMessage({ key: 'orders.timeline.notes', source: 'Notes' }),
     empty: defineMessage({ key: 'orders.timeline.empty', source: 'Nothing has happened yet.' }),
     notePlaceholder: defineMessage({
       key: 'orders.timeline.note_placeholder',

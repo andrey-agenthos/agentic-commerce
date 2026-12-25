@@ -544,7 +544,7 @@ export const orderTimeline = registry.define({
   kind: 'list',
   title: 'Order timeline',
   summary:
-    'The business history of an order (payment, fulfillment, note, status and system events), newest first. `types` keeps only these event types.',
+    'The business history of an order (payment, fulfillment, note, status and system events), newest first. `types` keeps only these event types. The timeline of a draft order needs `draft_orders:read` as well.',
   input: listInput({
     id: OrderReference,
     types: queryList(z.string().max(64), 60).optional(),
@@ -561,7 +561,7 @@ export const orderAddNote = registry.define({
   kind: 'create',
   title: 'Add a note to an order',
   summary:
-    'A note of 1 to 5000 characters on the order timeline. `is_customer_visible` shows it in the storefront order timeline; `notify_customer` (visible notes only) asks for an email.',
+    'A note of 1 to 5000 characters on the order timeline. `is_customer_visible` shows it in the storefront order timeline; `notify_customer` (visible notes only) asks for an email. A note on a draft order needs `draft_orders:write` as well; it stays on the order after completion and no event is emitted for it.',
   input: z.object({
     id: OrderReference,
     message: z.string().min(1).max(MAX_NOTE_LENGTH),

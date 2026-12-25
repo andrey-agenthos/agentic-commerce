@@ -1,18 +1,16 @@
 import { callOperation } from '@commerce/api-client';
 import {
-  customerList,
   draftOrderLineUpdate,
   draftOrderRemoveManualDiscount,
   draftOrderSetDelivery,
   draftOrderSetManualDiscount,
-  draftOrderUpdate,
   type DraftOrder,
 } from '@commerce/contracts';
 import { useState } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
-import { EntityPicker } from '../../../shared/inputs';
 import { Button, Dialog, Input, RadioGroup, RadioGroupItem } from '../../../shared/ui';
 import { draftMessages as m } from '../lib/draft-messages';
+import { deliveryOf } from './delivery-options';
 import type { DraftEditor } from './draft-cards';
 
 type Line = DraftOrder['lines'][number];
@@ -393,8 +391,8 @@ export function DeliveryPrice({ editor }: { editor: DraftEditor }) {
   const { client, draft, busy, canWrite, canOverridePrice, change } = editor;
   const [open, setOpen] = useState(false);
   const method = draft.delivery.method;
-  if (!canWrite || !canOverridePrice || !method?.id) return null;
-  const optionId = method.id;
+  const chosen = deliveryOf(draft.delivery.snapshot);
+  if (!canWrite || !canOverridePrice || !method || !chosen) return null;
   return (
     <>
       <Button
@@ -421,7 +419,8 @@ export function DeliveryPrice({ editor }: { editor: DraftEditor }) {
               callOperation(client, draftOrderSetDelivery, {
                 id: draft.id,
                 expected_version: version,
-                option_id: optionId,
+                option_id: chosen.optionId,
+                ...(chosen.pickupPointId ? { pickup_point_id: chosen.pickupPointId } : {}),
                 price_override: price,
                 reason,
               }),
@@ -435,69 +434,5 @@ export function DeliveryPrice({ editor }: { editor: DraftEditor }) {
         />
       ) : null}
     </>
-  );
-}
-
-/** §12.6 Customer card: find a customer account (`customer.list`) or remove it. */
-export function CustomerPick({ editor }: { editor: DraftEditor }) {
-  const t = useT();
-  const { client, draft, busy, canWrite, canReadCustomers, change } = editor;
-  const customer = draft.customer && !draft.customer.is_guest ? draft.customer : null;
-  const setCustomer = (customerId: string | null) =>
-    change((version) =>
-      callOperation(client, draftOrderUpdate, {
-        id: draft.id,
-        expected_version: version,
-        customer_id: customerId,
-      }),
-    );
-  return (
-    <div className="mb-3 flex flex-col gap-2">
-      {customer ? (
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="font-medium">
-              {[customer.first_name, customer.last_name].filter(Boolean).join(' ') ||
-                customer.email}
-            </p>
-            {customer.email ? <p className="text-muted-fg">{customer.email}</p> : null}
-          </div>
-          {canWrite ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => {
-                void setCustomer(null);
-              }}
-            >
-              {t(m.customerPick.clear)}
-            </Button>
-          ) : null}
-        </div>
-      ) : (
-        <p className="text-muted-fg">{t(m.customerPick.guest)}</p>
-      )}
-      {canWrite && canReadCustomers ? (
-        <EntityPicker
-          label={t(m.customerPick.search)}
-          value={[]}
-          queryKey={['draft-customer-picker']}
-          disabled={busy}
-          search={async (search) => {
-            const page = await callOperation(client, customerList, { first: 20, search });
-            return page.items.map((item) => ({
-              id: item.id,
-              label: [item.first_name, item.last_name].filter(Boolean).join(' ') || item.email,
-              secondary: item.email,
-            }));
-          }}
-          onChange={(picked) => {
-            const chosen = picked[0];
-            if (chosen) void setCustomer(chosen.id);
-          }}
-        />
-      ) : null}
-    </div>
   );
 }

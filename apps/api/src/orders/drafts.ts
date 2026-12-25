@@ -39,6 +39,8 @@ export type DraftDelivery = {
   option_id: string;
   /** The raw shipping method id of the option, when it has one (F13 shipping conditions). */
   method_id: string | null;
+  /** `<provider>:<external_id>` of an option that needs a pickup point. */
+  pickup_point_id?: string | null;
   price_override: string | null;
   reason: string | null;
 };
@@ -138,6 +140,12 @@ export async function presentDraft(row: OrderRow, context: OperationContext): Pr
     },
   };
 }
+
+/** The phone a delivery that needs one uses (BR-F17-18): the recipient's, else the customer's. */
+export const contactPhone = (
+  customerPhone: string | null,
+  address: schema.OrderAddress | null,
+): string | null => address?.phone?.trim() || customerPhone?.trim() || null;
 
 /** An order address as the pricing steps read it. */
 export function pricingAddress(
@@ -245,8 +253,10 @@ export function documentOf(
           optionId: state.delivery.option_id,
           methodId: state.delivery.method_id,
           priceOverride: state.delivery.price_override,
+          pickupPointId: state.delivery.pickup_point_id ?? null,
         }
       : null,
+    phone: contactPhone(row.customer_phone, row.shipping_address),
     metadata: row.metadata,
     now: input.now,
   };

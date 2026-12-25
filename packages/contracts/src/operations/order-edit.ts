@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { AddressInputSchema } from './customer.js';
+import { DeliveryOptionSchema } from './delivery-options.js';
 import { OrderSchema } from './orders.js';
 import { registry } from './registry.js';
 
@@ -53,6 +54,8 @@ export const OrderEditOperationSchema = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('set_delivery'),
     option_id: Reference,
+    /** `<provider>:<external_id>` of `pickup_point.search`, for an option that needs one. */
+    pickup_point_id: Reference.optional(),
     price_override: Money.nullish(),
   }),
   z.object({ op: z.literal('set_customer_email'), email: z.email().max(254) }),
@@ -211,6 +214,22 @@ export const orderEditPreview = registry.define({
   output: OrderEditPreviewSchema,
   permissions: ['orders:edit'],
   http: { method: 'POST', path: '/order-edit/{edit_id}/preview' },
+});
+
+export const orderEditDeliveryOptions = registry.define({
+  name: 'order.edit_delivery_options',
+  surface: 'admin',
+  kind: 'action',
+  title: 'List delivery options for an order edit',
+  summary:
+    'The delivery options F17 offers for the order as edited (shipping address, shippable lines, discounted subtotal), for a `set_delivery` operation. `operations` replaces the staged list for this answer only, e.g. to choose a delivery for a new address before staging both. Empty without a shipping address.',
+  input: z.object({
+    edit_id: Reference,
+    operations: z.array(OrderEditOperationSchema).max(200).optional(),
+  }),
+  output: z.object({ options: z.array(DeliveryOptionSchema) }),
+  permissions: ['orders:edit'],
+  http: { method: 'POST', path: '/order-edit/{edit_id}/delivery-options' },
 });
 
 export const orderEditCommit = registry.define({

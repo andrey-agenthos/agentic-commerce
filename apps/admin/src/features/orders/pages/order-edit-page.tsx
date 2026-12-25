@@ -29,6 +29,7 @@ import { can, dashboardContextQuery } from '../../dashboard';
 import { orderEditQuery, orderQuery } from '../api/queries';
 import {
   EditContact,
+  EditDelivery,
   EditDiscounts,
   EditLinePrice,
   extraOperations,
@@ -173,8 +174,9 @@ export function OrderEditPage() {
   };
 
   const leave = async (href: string) => {
+    // Leave first: a closed edit has no delivery options to ask for.
+    await router.navigate({ href });
     await queryClient.invalidateQueries();
-    void router.navigate({ href });
   };
 
   if (edit.status !== 'open') {
@@ -252,6 +254,7 @@ export function OrderEditPage() {
             <div className="border-border border-b p-3">
               <EntityPicker
                 label={t(m.add)}
+                placeholder={t(m.add)}
                 value={[]}
                 queryKey={['order-edit-variant-picker']}
                 disabled={busy}
@@ -415,6 +418,19 @@ export function OrderEditPage() {
               stage({ ...staged, extras });
             }}
           />
+          {order.requires_shipping && (staged.extras.shipping ?? order.shipping_address) ? (
+            <EditDelivery
+              order={order}
+              client={client}
+              editId={edit.id}
+              operations={operationsOf(order, staged)}
+              extras={staged.extras}
+              busy={busy}
+              onChange={(extras) => {
+                stage({ ...staged, extras });
+              }}
+            />
+          ) : null}
           <EditContact
             order={order}
             client={client}

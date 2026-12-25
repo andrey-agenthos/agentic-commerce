@@ -522,6 +522,129 @@ describe('F18.10 order edits', () => {
     expect(discount?.amount).toBe('20.00');
   });
 
+  it('changes the delivery to collection at a store, which then holds the stock', async () => {
+    const store = ok<{ id: string }>(
+      await app.call(writer, 'POST', '/warehouse', {
+        name: uniqueName('Store'),
+        address: {
+          street_address_1: 'Prosta 2',
+          city: 'Warszawa',
+          postal_code: '00-850',
+          country: 'PL',
+        },
+        opening_hours: { regular: { mon: [{ open: '08:00', close: '20:00' }] } },
+        click_and_collect_option: 'local_stock',
+      }),
+      201,
+    ).id;
+    ok(
+      await app.call(writer, 'POST', '/channel-warehouse/assign', {
+        channel_id: pl.id,
+        warehouse_ids: [store],
+      }),
+    );
+    const shoe = await variant('100.00');
+    ok(
+      await app.call(writer, 'POST', '/inventory/adjust', {
+        items: [
+          {
+            variant_id: shoe,
+            warehouse_id: store,
+            set_quantity: 5,
+            reason_code: 'count_correction',
+          },
+        ],
+      }),
+    );
+    const order = await placeOrder([{ variant_id: shoe, quantity: 1 }]);
+    const edit = ok<Edit>(await post(`/order/${order.id}/edit`));
+    const { options } = ok<{ options: { id: string; type: string }[] }>(
+      await post(`/order-edit/${edit.id}/delivery-options`),
+    );
+    expect(options.map((option) => option.id)).toEqual(expect.arrayContaining([methodId, store]));
+
+    const staged = ok<Edit>(
+      await post(`/order-edit/${edit.id}/stage`, {
+        operations: [
+          { op: 'set_delivery', option_id: store },
+          { op: 'add_line', variant_id: shoe, quantity: 1 },
+        ],
+      }),
+    );
+    // The courier's 15.00 goes, a second pair comes.
+    expect(staged.preview?.balance).toBe('85.0000');
+    const saved = ok(await post(`/order-edit/${edit.id}/commit`));
+    expect(saved.totals.total.gross).toBe('200.00');
+    const row = await orderRow(order.id);
+    expect(row).toMatchObject({
+      delivery_type: 'collection_point',
+      collection_point_warehouse_id: decodePublicId('wh', store),
+    });
+    const added = await app.inEnvironment(() =>
+      db.execute<{ warehouse_id: string }>(sql`
+        select warehouse_id from stock_movement
+        where order_id = ${row.id}::uuid and reason = 'allocation'
+        order by occurred_at desc limit 1`),
+    );
+    expect(added.rows[0]?.warehouse_id).toBe(decodePublicId('wh', store));
+
+    // A later edit keeps the collection point as it is.
+    const again = ok<Edit>(await post(`/order/${order.id}/edit`));
+    expect(again.preview?.balance).toBe('0.0000');
+  });
+
+  it('a pickup-point delivery needs its point', async () => {
+    const zone = ok<{ id: string }>(
+      await app.call(writer, 'GET', `/shipping-method/${methodId}`),
+    ) as unknown as { shipping_zone_id: string };
+    const locker = ok<{ id: string }>(
+      await app.call(writer, 'POST', '/shipping-method', {
+        shipping_zone_id: zone.shipping_zone_id,
+        name: uniqueName('Locker'),
+        rate_type: 'flat',
+        fulfillment_type: 'pickup_point',
+        pickup_point_provider: 'inpost',
+        pickup_point_types: ['locker'],
+        channel_listings: [{ channel_id: pl.id, price: '9.00' }],
+      }),
+      201,
+    ).id;
+    await app.inEnvironment(() =>
+      db.insert(schema.pickupPoint).values({
+        environment_id: app.env.id,
+        provider: 'inpost',
+        external_id: 'WAW1',
+        name: 'WAW1',
+        type: 'locker',
+        address: { city: 'Warszawa', postal_code: '00-950', country: 'PL' },
+        latitude: '52.229700',
+        longitude: '21.012200',
+        is_24_7: true,
+      }),
+    );
+    const shoe = await variant('100.00');
+    const order = await placeOrder([{ variant_id: shoe, quantity: 1 }]);
+    const edit = ok<Edit>(await post(`/order/${order.id}/edit`));
+    const stage = (operation: Json) =>
+      post(`/order-edit/${edit.id}/stage`, {
+        operations: [{ op: 'set_delivery', option_id: locker, ...operation }],
+        replace: true,
+      });
+    expect(code(await stage({}))?.details).toMatchObject({
+      code: 'DELIVERY_OPTION_REQUIRED',
+      reason: 'PICKUP_POINT_REQUIRED',
+    });
+    ok(await stage({ pickup_point_id: 'inpost:WAW1' }));
+    ok(await post(`/order-edit/${edit.id}/commit`));
+    expect(await orderRow(order.id)).toMatchObject({
+      delivery_type: 'pickup_point',
+      delivery_snapshot: { pickup_point_external_id: 'WAW1' },
+    });
+    // The next edit prices the same point again.
+    const again = ok<Edit>(await post(`/order/${order.id}/edit`));
+    expect(again.preview).not.toBeNull();
+  });
+
   it('draft orders are edited as drafts (NOT_FOUND: order lookups do not see drafts)', async () => {
     const shoe = await variant('10.00');
     const draft = ok<{ id: string }>(

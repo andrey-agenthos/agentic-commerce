@@ -224,6 +224,14 @@ export function orderHandlers(deps: OrderDependencies) {
     return row;
   };
 
+  /**
+   * The timeline and notes of a draft are the ones the order keeps after completion (§12.6): a
+   * caller who may work on drafts reaches them with the same operations.
+   */
+  const withDrafts = (context: OperationContext, action: 'read' | 'write') => ({
+    includeDrafts: context.principal.permissions.has(`draft_orders:${action}`),
+  });
+
   /** A note event the caller may change (author or `orders:manage_notes`, 24 h window). */
   const editableNote = async (context: OperationContext, ref: string) => {
     const environment = environmentOf(context);
@@ -245,6 +253,7 @@ export function orderHandlers(deps: OrderDependencies) {
     const order = await findOrder(deps, context, environment.id, ordId(note.order_id), {
       field: 'event_id',
       lock: true,
+      ...withDrafts(context, 'write'),
     });
     const actor = context.principal.actor;
     const isAuthor = note.actor_type === actor.type && note.actor_id === actor.id;
@@ -316,7 +325,13 @@ export function orderHandlers(deps: OrderDependencies) {
 
     timeline: (async (input, context) => {
       const environment = environmentOf(context);
-      const order = await findOrder(deps, context, environment.id, input.id);
+      const order = await findOrder(
+        deps,
+        context,
+        environment.id,
+        input.id,
+        withDrafts(context, 'read'),
+      );
       const list = resolveList(input, {
         sortable: ['occurred_at'],
         defaultSort: [{ field: 'occurred_at', direction: 'desc' }],
@@ -356,7 +371,10 @@ export function orderHandlers(deps: OrderDependencies) {
 
     addNote: (async (input, context) => {
       const environment = environmentOf(context);
-      const order = await findOrder(deps, context, environment.id, input.id, { lock: true });
+      const order = await findOrder(deps, context, environment.id, input.id, {
+        lock: true,
+        ...withDrafts(context, 'write'),
+      });
       if (input.notify_customer && !input.is_customer_visible) {
         throw invalid('notify_customer', 'requires_customer_visible');
       }
@@ -378,20 +396,23 @@ export function orderHandlers(deps: OrderDependencies) {
         },
         after: { message, is_customer_visible: input.is_customer_visible },
       });
-      await emitOrder(
-        context,
-        'order.note_added',
-        order.id,
-        {
-          order_id: ordId(order.id),
-          event_id: presentEvent(row).id,
-          message,
-          is_customer_visible: input.is_customer_visible,
-          notify_customer: input.notify_customer,
-          author: { type: row.actor_type, id: row.actor_id },
-        },
-        { channelId: order.channel_id, isTest: order.is_test },
-      );
+      // Integrations hear of an order once it is placed (§8.6).
+      if (order.status !== 'draft') {
+        await emitOrder(
+          context,
+          'order.note_added',
+          order.id,
+          {
+            order_id: ordId(order.id),
+            event_id: presentEvent(row).id,
+            message,
+            is_customer_visible: input.is_customer_visible,
+            notify_customer: input.notify_customer,
+            author: { type: row.actor_type, id: row.actor_id },
+          },
+          { channelId: order.channel_id, isTest: order.is_test },
+        );
+      }
       return presentEvent(row);
     }) satisfies OperationHandler<typeof orderAddNote>,
 
@@ -416,19 +437,22 @@ export function orderHandlers(deps: OrderDependencies) {
         after: { message, is_customer_visible: visible },
       });
       const view = presentEvent(updated as schema.OrderEventRow);
-      await emitOrder(
-        context,
-        'order.note_updated',
-        order.id,
-        {
-          order_id: ordId(order.id),
-          event_id: view.id,
-          message,
-          is_customer_visible: visible,
-          author: { type: note.actor_type, id: note.actor_id },
-        },
-        { channelId: order.channel_id, isTest: order.is_test },
-      );
+      // Integrations hear of an order once it is placed (§8.6).
+      if (order.status !== 'draft') {
+        await emitOrder(
+          context,
+          'order.note_updated',
+          order.id,
+          {
+            order_id: ordId(order.id),
+            event_id: view.id,
+            message,
+            is_customer_visible: visible,
+            author: { type: note.actor_type, id: note.actor_id },
+          },
+          { channelId: order.channel_id, isTest: order.is_test },
+        );
+      }
       return view;
     }) satisfies OperationHandler<typeof orderUpdateNote>,
 
@@ -448,18 +472,21 @@ export function orderHandlers(deps: OrderDependencies) {
         resource: { type: 'order_note', id: note.id, parent: { type: 'order', id: order.id } },
         before: { message: note.message, is_customer_visible: note.is_customer_visible },
       });
-      await emitOrder(
-        context,
-        'order.note_updated',
-        order.id,
-        {
-          order_id: ordId(order.id),
-          event_id: presentEvent(note).id,
-          is_customer_visible: note.is_customer_visible,
-          author: { type: note.actor_type, id: note.actor_id },
-        },
-        { channelId: order.channel_id, isTest: order.is_test },
-      );
+      // Integrations hear of an order once it is placed (§8.6).
+      if (order.status !== 'draft') {
+        await emitOrder(
+          context,
+          'order.note_updated',
+          order.id,
+          {
+            order_id: ordId(order.id),
+            event_id: presentEvent(note).id,
+            is_customer_visible: note.is_customer_visible,
+            author: { type: note.actor_type, id: note.actor_id },
+          },
+          { channelId: order.channel_id, isTest: order.is_test },
+        );
+      }
       return { deleted: true as const };
     }) satisfies OperationHandler<typeof orderDeleteNote>,
 

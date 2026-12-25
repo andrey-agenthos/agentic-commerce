@@ -2,20 +2,22 @@ import { ApiRequestError, callOperation } from '@commerce/api-client';
 import { draftOrderComplete, draftOrderDelete, type DraftOrder } from '@commerce/contracts';
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useFormat, useT } from '../../../shared/i18n';
 import { Button, Checkbox, ConfirmDialog, Dialog, PageHeader } from '../../../shared/ui';
 import { draftQuery } from '../api/queries';
 import {
   DraftAddresses,
-  DraftCustomer,
   DraftDelivery,
   DraftDiscounts,
   DraftProducts,
   DraftSummary,
   type DraftEditor,
 } from '../components/draft-cards';
+import { DraftCustomer } from '../components/draft-customer';
+import { DraftDetails } from '../components/draft-details';
+import { OrderTimeline } from '../components/order-timeline';
 import { draftMessages as m } from '../lib/draft-messages';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/draft-orders/$draftId');
@@ -39,11 +41,14 @@ export function DraftPage() {
   const { data: draft } = useSuspenseQuery(query);
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [dialog, setDialog] = useState<'complete' | 'delete' | null>(null);
   const [notify, setNotify] = useState(true);
   const [oversell, setOversell] = useState(false);
   const base = `/${orgSlug}/${storeSlug}/${envSlug}`;
+  const canReadOrders = can(dashboard.permissions, 'orders:read');
+  const canWriteOrders = can(dashboard.permissions, 'orders:write');
   const canWrite = can(dashboard.permissions, 'draft_orders:write');
 
   const editor: DraftEditor = {
@@ -54,12 +59,15 @@ export function DraftPage() {
     canOverridePrice: can(dashboard.permissions, 'draft_orders:override_price'),
     canDiscount: can(dashboard.permissions, 'discounts:apply_manual'),
     canReadCustomers: can(dashboard.permissions, 'customers:read'),
+    canCreateCustomers: can(dashboard.permissions, 'customers:write'),
     change: async (action) => {
       setBusy(true);
+      setSaved(false);
       setProblem(null);
       try {
         const next = await action(draft.version);
         queryClient.setQueryData(query.queryKey, next);
+        setSaved(true);
         return true;
       } catch (error) {
         const first = error instanceof ApiRequestError ? error.body?.errors[0] : undefined;
@@ -80,8 +88,9 @@ export function DraftPage() {
     try {
       const href = await action();
       setDialog(null);
+      // Leave first: the draft no longer exists, so this page must not ask for it again.
+      await router.navigate({ href });
       await queryClient.invalidateQueries();
-      void router.navigate({ href });
     } catch (error) {
       const first = error instanceof ApiRequestError ? error.body?.errors[0] : undefined;
       setProblem(first?.message ?? t(m.failed));
@@ -133,6 +142,11 @@ export function DraftPage() {
               {t(m.expires, { date: format.dateTime(draft.draft.expires_at) })}
             </p>
           ) : null}
+          {busy || saved ? (
+            <p role="status" className="text-muted-fg text-sm">
+              {t(busy ? m.saving : m.saved)}
+            </p>
+          ) : null}
           {problem ? (
             <p role="alert" className="text-bad-fg text-sm">
               {problem}
@@ -150,6 +164,16 @@ export function DraftPage() {
           <DraftProducts editor={editor} />
           <DraftDelivery editor={editor} />
           <DraftDiscounts editor={editor} />
+          {canReadOrders ? (
+            <Suspense fallback={null}>
+              <OrderTimeline
+                client={client}
+                orderId={draft.id}
+                notesOnly
+                canNote={canWrite ? canWriteOrders : false}
+              />
+            </Suspense>
+          ) : null}
         </div>
         <aside className="flex flex-col gap-4">
           <DraftSummary draft={draft} />
@@ -165,6 +189,11 @@ export function DraftPage() {
           ) : null}
           <DraftCustomer editor={editor} />
           <DraftAddresses editor={editor} />
+          <DraftDetails
+            editor={editor}
+            locales={dashboard.content_locales}
+            language={dashboard.i18n.language}
+          />
         </aside>
       </div>
 
