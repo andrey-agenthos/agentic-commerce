@@ -59,7 +59,11 @@ describe('dashboard.navigation (F25 8.1)', () => {
     ]);
     const byKey = Object.fromEntries(nav.sections.map((section) => [section.key, section.items]));
     expect(labels(byKey.orders ?? [])).toEqual(['orders']);
-    expect(labels(byKey.customers ?? [])).toEqual(['customers', 'customer_groups']);
+    expect(labels(byKey.customers ?? [])).toEqual([
+      'customers',
+      'customer_groups',
+      'gdpr_requests',
+    ]);
     expect(labels(byKey.settings ?? [])).toEqual(['customer_attributes', 'staff_alerts']);
     expect(dashboardNavigation.output.safeParse(nav).success).toBe(true);
   });
