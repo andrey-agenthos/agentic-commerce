@@ -224,9 +224,7 @@ export function editHandlers(deps: OrderDependencies) {
       const order = await orderOf(context, edit);
       const { document, result } = await priceEdit(deps, context, order, {
         ...edit,
-        ...(input.operations
-          ? { operations: input.operations }
-          : {}),
+        ...(input.operations ? { operations: input.operations } : {}),
       });
       if (!document.shippingAddress) return { options: [] };
       return { options: await deps.draftPricing.deliveryOptions(document, result) };
