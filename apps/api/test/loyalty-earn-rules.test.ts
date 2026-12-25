@@ -54,6 +54,7 @@ function order(
       quantity_refunded: line.refunded ?? 0,
     })),
     totals: { shipping: { net: '15.00', gross: '15.00' } },
+    payment: { gift_card_tender: '0.00', store_credit_tender: '0.00' },
     refunds: [],
     paid_at: new Date().toISOString(),
     fulfilled_at: null,

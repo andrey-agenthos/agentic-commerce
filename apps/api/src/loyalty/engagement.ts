@@ -177,7 +177,7 @@ export function periodStart(period: string, at: Date): Date | null {
 }
 
 /** BR-F20-17: what a member may still earn from a rule in its cap period (null: no cap). */
-async function capRoom(rule: RuleRow, memberId: string, at: Date): Promise<number | null> {
+export async function capRoom(rule: RuleRow, memberId: string, at: Date): Promise<number | null> {
   if (rule.cap_period === null) return null;
   if (rule.cap_count_per_member === null && rule.cap_points_per_member === null) return null;
   const since = periodStart(rule.cap_period, at);

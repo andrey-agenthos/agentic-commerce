@@ -41,7 +41,10 @@ export type PointsTickResult = {
 export async function loyaltyPointsTick(
   now: Date = new Date(),
   handlers?: OperationHandlers,
-  deps: Pick<LoyaltyDependencies, 'customers' | 'channels'> = resolveLoyaltyDependencies(),
+  deps: Pick<
+    LoyaltyDependencies,
+    'customers' | 'channels' | 'catalogue'
+  > = resolveLoyaltyDependencies(),
 ): Promise<PointsTickResult> {
   const environments = await runCrossEnv('loyalty_points_scan', async () => {
     const found = await db.execute<Environment>(sql`
@@ -72,12 +75,12 @@ async function tickEnvironment(
   environment: Environment,
   now: Date,
   handlers: OperationHandlers | undefined,
-  deps: Pick<LoyaltyDependencies, 'customers' | 'channels'>,
+  deps: Pick<LoyaltyDependencies, 'customers' | 'channels' | 'catalogue'>,
 ): Promise<PointsTickResult> {
   const [program] = await db.select().from(schema.loyaltyProgram).limit(1);
   if (!program) return { released: 0, expired: 0, warned: 0 };
   // F20.3: queued order events first, so their lots take part in this run.
-  if (handlers) await drainOrderWork(handlers, environment, program, now);
+  if (handlers) await drainOrderWork(handlers, environment, program, now, deps);
   // F20.4: signup bonuses of members who joined while the rule was live.
   await awardSignups(environment, program, now);
   // F20.4 / F20.7: birthday points and the tier's birthday gift.

@@ -1,9 +1,10 @@
 import type { Order } from '@commerce/contracts';
 import { and, db, eq, schema } from '@commerce/db';
 
-// F20.4 §8.2: purchase rules on top of the channel rate (part 1). Rules limited to tiers apply to
-// members of those tiers (F20.6); rules that need segments or the lifetime order number do not
-// apply yet.
+// F20.4 §8.2: purchase rules on top of the channel rate. Rules limited to tiers apply to members
+// of those tiers (F20.6); `order_number_in_lifetime` compares the customer's order number (F18
+// `order.list`); product selectors read the F13 catalogue facts of the line (category with its
+// descendants, brand, collection, tag). Rules that need segments do not apply (F19).
 
 type RuleRow = schema.LoyaltyEarnRuleRow;
 type Selector = Partial<Record<string, string[]>>;
@@ -15,9 +16,68 @@ type Conditions = {
   order_number_in_lifetime?: unknown;
   products?: { include?: Selector; exclude?: Selector };
 };
-type Line = { product_id: string | null; variant_id: string | null };
+/** A line with its catalogue facts (public ids; `category_ids` hold every ancestor too). */
+export type Line = {
+  product_id: string | null;
+  variant_id: string | null;
+  category_ids?: string[];
+  brand_id?: string | null;
+  collection_ids?: string[];
+  tag_ids?: string[];
+};
+type NumberCondition = { op?: string; value?: unknown };
 
-const SUPPORTED_SELECTORS = new Set(['product_ids', 'variant_ids']);
+function lineValues(key: string, line: Line): (string | null | undefined)[] | null {
+  switch (key) {
+    case 'product_ids':
+      return [line.product_id];
+    case 'variant_ids':
+      return [line.variant_id];
+    case 'category_ids':
+      return line.category_ids ?? [];
+    case 'brand_ids':
+      return [line.brand_id];
+    case 'collection_ids':
+      return line.collection_ids ?? [];
+    case 'tag_ids':
+      return line.tag_ids ?? [];
+    default:
+      return null;
+  }
+}
+
+/** `order_number_in_lifetime` ({ op, value }) against the order's number (1 = first order). */
+export function orderNumberMatches(condition: unknown, orderNumber: number | null): boolean {
+  if (condition === undefined || condition === null) return true;
+  const { op = 'eq', value } = condition as NumberCondition;
+  if (orderNumber === null || typeof value !== 'number') return false;
+  switch (op) {
+    case 'eq':
+      return orderNumber === value;
+    case 'neq':
+      return orderNumber !== value;
+    case 'lt':
+      return orderNumber < value;
+    case 'lte':
+      return orderNumber <= value;
+    case 'gt':
+      return orderNumber > value;
+    case 'gte':
+      return orderNumber >= value;
+    default:
+      return false;
+  }
+}
+
+/** Whether a rule needs catalogue facts of the lines (a selector beyond product and variant). */
+export function needsLineFacts(rule: RuleRow): boolean {
+  const products = (rule.conditions as Conditions).products;
+  return [products?.include, products?.exclude].some((selector) =>
+    Object.entries(selector ?? {}).some(
+      ([key, ids]) => (ids?.length ?? 0) > 0 && key !== 'product_ids' && key !== 'variant_ids',
+    ),
+  );
+}
 /** Scaled integers: rate × 10⁴, multipliers × 10³, money in minor units (× 10²). */
 const RATE = 10_000n;
 export const MULT = 1_000n;
@@ -50,6 +110,8 @@ export function ruleMatchesOrder(
   placedAt: Date,
   /** The member's tier (`ltr_…`) for `conditions.tier_ids` (F20.6). */
   tierId: string | null = null,
+  /** The customer's order number of this order (1 = first), null when unknown. */
+  orderNumber: number | null = null,
 ): boolean {
   if (rule.starts_at && rule.starts_at > placedAt) return false;
   if (rule.ends_at && rule.ends_at <= placedAt) return false;
@@ -63,27 +125,23 @@ export function ruleMatchesOrder(
   if (conditions.tier_ids?.length && (tierId === null || !conditions.tier_ids.includes(tierId))) {
     return false;
   }
-  if (
-    (conditions.segment_ids?.length ?? 0) > 0 ||
-    conditions.order_number_in_lifetime !== undefined
-  ) {
-    return false;
-  }
+  if ((conditions.segment_ids?.length ?? 0) > 0) return false;
+  if (!orderNumberMatches(conditions.order_number_in_lifetime, orderNumber)) return false;
   const minimum = conditions.min_order_amount?.[order.currency];
   if (minimum !== undefined && basisTotalMinor < Math.round(Number(minimum) * 100)) return false;
   return true;
 }
 
-/** The product selector of a rule: product and variant ids (other selectors never match yet). */
+/** The product selector of a rule: any listed product, variant, category, brand, collection or tag. */
 export function ruleMatchesLine(rule: RuleRow, line: Line): boolean {
   const products = (rule.conditions as Conditions).products;
   const matches = (selector: Selector | undefined): boolean | null => {
     const keys = Object.entries(selector ?? {}).filter(([, ids]) => (ids?.length ?? 0) > 0);
     if (keys.length === 0) return null;
-    if (keys.some(([key]) => !SUPPORTED_SELECTORS.has(key))) return false;
     return keys.some(([key, ids]) => {
-      const value = key === 'product_ids' ? line.product_id : line.variant_id;
-      return value !== null && (ids ?? []).includes(value);
+      const values = lineValues(key, line);
+      if (values === null) return false;
+      return values.some((value) => typeof value === 'string' && (ids ?? []).includes(value));
     });
   };
   if (matches(products?.exclude) === true) return false;

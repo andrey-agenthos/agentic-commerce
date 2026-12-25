@@ -3,6 +3,7 @@ import {
   decodePublicId,
   encodePublicId,
   orderGet,
+  orderList,
   type Order,
 } from '@commerce/contracts';
 import { and, asc, db, eq, isNull, schema, sql } from '@commerce/db';
@@ -13,13 +14,17 @@ import { invoke } from '../gateway/invoke.js';
 import { ler } from './earn-rules.js';
 import { referralOrderWork } from './referrals.js';
 import { creditPoints, debitPoints, lle } from './points.js';
+import type { LoyaltyDependencies } from './ports.js';
+import { capRoom } from './engagement.js';
 import {
   MULT,
+  needsLineFacts,
   purchaseRules,
   ratePurchase,
   roundScaled,
   ruleMatchesOrder,
   scaled,
+  type Line,
 } from './purchase-rules.js';
 import { ltr, tierOfMember, upgradeAfterCredit } from './tiers.js';
 import { restoreCheckoutPoints } from './checkout-points.js';
@@ -89,9 +94,31 @@ export function earnBasis(program: Program, order: Order) {
         ),
       )
     : 0;
+  // BR-F20-11: gift card and store credit tenders come off pro rata over the lines and shipping;
+  // the rounding remainder goes to the largest (01 §6.1).
+  const tender =
+    (program.earn_exclude_gift_card_tender ? toMinor(order.payment.gift_card_tender) : 0) +
+    (program.earn_exclude_store_credit_tender ? toMinor(order.payment.store_credit_tender) : 0);
+  let shippingBasis = shippingMinor;
+  const total = lines.reduce((sum, line) => sum + line.basis_minor, 0) + shippingMinor;
+  if (tender > 0 && total > 0) {
+    const kept = Math.max(0, total - Math.min(tender, total));
+    const parts = [...lines.map((line) => line.basis_minor), shippingMinor];
+    const scaledParts = parts.map((part) => Math.floor((part * kept) / total));
+    const remainder = kept - scaledParts.reduce((sum, part) => sum + part, 0);
+    const largest = parts.indexOf(Math.max(...parts));
+    if (remainder > 0 && largest >= 0) {
+      scaledParts[largest] = (scaledParts[largest] ?? 0) + remainder;
+    }
+    lines.forEach((line, index) => {
+      line.basis_minor = scaledParts[index] ?? 0;
+      line.basis = fromMinor(line.basis_minor);
+    });
+    shippingBasis = scaledParts[parts.length - 1] ?? 0;
+  }
   const shipping =
-    program.earn_include_shipping && shippingMinor > 0
-      ? { basis: fromMinor(shippingMinor), basis_minor: shippingMinor }
+    program.earn_include_shipping && shippingBasis > 0
+      ? { basis: fromMinor(shippingBasis), basis_minor: shippingBasis }
       : null;
   return { lines, shipping };
 }
@@ -105,12 +132,36 @@ async function memberOfCustomer(customerId: string) {
   return member;
 }
 
+/** What the earn needs from other modules: the order's number for the customer and line facts. */
+export type EarnFacts = {
+  /** 1 = the customer's first non-cancelled order; null when unknown. */
+  orderNumber?: number | null;
+  /** Order line id → its product facts (public ids). */
+  lines?: Map<string, Line>;
+};
+
+/** The live `first_order` rules of the program, by priority. */
+async function firstOrderRules(programId: string): Promise<RuleRow[]> {
+  return db
+    .select()
+    .from(schema.loyaltyEarnRule)
+    .where(
+      and(
+        eq(schema.loyaltyEarnRule.program_id, programId),
+        eq(schema.loyaltyEarnRule.rule_type, 'first_order'),
+        eq(schema.loyaltyEarnRule.is_active, true),
+      ),
+    )
+    .orderBy(asc(schema.loyaltyEarnRule.priority));
+}
+
 /** §8.2 (purchase rules, campaign and tier multipliers) and §8.3: the `earn` entries of an order. */
 export async function earnOrder(
   environment: Environment,
   program: Program,
   order: Order,
   now: Date,
+  facts: EarnFacts = {},
 ): Promise<boolean> {
   // BR-F20-02: a paused program does not earn; BR-F20-12: guests and imports do not earn now.
   if (program.status !== 'active' || order.origin === 'import') return false;
@@ -140,8 +191,10 @@ export async function earnOrder(
   const tier = await tierOfMember(member);
   const tierMult = tier ? scaled(tier.earn_multiplier, MULT) : MULT;
   const { system, rules } = await purchaseRules(program.id);
+  const orderNumber = facts.orderNumber ?? null;
+  const tierRef = tier ? ltr(tier.id) : null;
   const applicable = rules.filter((rule) =>
-    ruleMatchesOrder(rule, order, totalMinor, placedAt, tier ? ltr(tier.id) : null),
+    ruleMatchesOrder(rule, order, totalMinor, placedAt, tierRef, orderNumber),
   );
   const byLine = new Map(order.lines.map((line) => [line.id, line]));
   const rated = ratePurchase(
@@ -149,7 +202,7 @@ export async function earnOrder(
     programChannel.earn_points_per_unit,
     lines.map((line) => ({
       ...line,
-      line: {
+      line: facts.lines?.get(line.line_id) ?? {
         product_id: byLine.get(line.line_id)?.product_id ?? null,
         variant_id: byLine.get(line.line_id)?.variant_id ?? null,
       },
@@ -165,9 +218,21 @@ export async function earnOrder(
 
   // §8.2 entries: the purchase rule, then fixed purchase bonuses (by priority); a rule's budget
   // (BR-F20-17) caps its own entry.
-  type Entry = { rule: RuleRow | null; points: number; key: string; caps: string[] };
+  type Entry = {
+    rule: RuleRow | null;
+    points: number;
+    key: string;
+    caps: string[];
+    ruleType: 'purchase' | 'first_order';
+  };
   const entries: Entry[] = [
-    { rule: system, points: basePoints, key: `earn:order:${orderId}:purchase`, caps: [] },
+    {
+      rule: system,
+      points: basePoints,
+      key: `earn:order:${orderId}:purchase`,
+      caps: [],
+      ruleType: 'purchase',
+    },
     ...applicable
       .filter((rule) => rule.award_mode === 'fixed' && rule.points_fixed !== null)
       .sort((a, b) => a.priority - b.priority)
@@ -176,9 +241,35 @@ export async function earnOrder(
         points: rule.points_fixed ?? 0,
         key: `earn:order:${orderId}:rule:${rule.id}`,
         caps: [] as string[],
+        ruleType: 'purchase' as const,
       })),
   ];
+  // §8.2 first order (BR-F20-14/15): once per customer, on the customer's first non-cancelled order.
+  if (!member.first_order_awarded && orderNumber === 1) {
+    const first = (await firstOrderRules(program.id)).find(
+      (rule) =>
+        rule.points_fixed !== null &&
+        ruleMatchesOrder(rule, order, totalMinor, placedAt, tierRef, orderNumber),
+    );
+    if (first) {
+      entries.push({
+        rule: first,
+        points: first.points_fixed ?? 0,
+        key: `earn:first_order:${customerId}`,
+        caps: [],
+        ruleType: 'first_order',
+      });
+    }
+  }
   for (const entry of entries) {
+    // BR-F20-17: per-member caps of the rule in its period, truncated.
+    if (entry.rule) {
+      const room = await capRoom(entry.rule, member.id, placedAt);
+      if (room !== null && entry.points > room) {
+        entry.points = room;
+        entry.caps.push('cap_reached');
+      }
+    }
     const budget = entry.rule?.budget_points_total ?? null;
     if (entry.rule && budget !== null) {
       const room = Math.max(0, budget - entry.rule.awarded_points_total);
@@ -240,7 +331,9 @@ export async function earnOrder(
   for (const entry of entries) {
     if (entry.points <= 0) continue;
     const isBase = entry === entries[0];
-    const immediate = entry.rule?.pending_override === 'immediate' && !isBase;
+    // BR-F20-14: the first order rule follows the program's pending mode for that order.
+    const immediate =
+      entry.rule?.pending_override === 'immediate' && !isBase && entry.ruleType !== 'first_order';
     const status = immediate ? 'available' : pendingStatus;
     const breakdown: EarnBreakdown = {
       ...basis,
@@ -260,7 +353,7 @@ export async function earnOrder(
       sourceType: 'order',
       sourceId: orderId,
       orderId,
-      ruleType: 'purchase',
+      ruleType: entry.ruleType,
       earnRuleId: entry.rule?.id ?? null,
       breakdown,
       key: entry.key,
@@ -273,6 +366,12 @@ export async function earnOrder(
     if (!movement.created) continue;
     created = true;
     if (entry.rule) await countAward(environment, entry.rule, entry.points);
+    if (entry.ruleType === 'first_order') {
+      await db
+        .update(schema.loyaltyMember)
+        .set({ first_order_awarded: true })
+        .where(eq(schema.loyaltyMember.id, member.id));
+    }
     const [lot] = movement.entry.lot_id
       ? await db
           .select()
@@ -287,7 +386,7 @@ export async function earnOrder(
       points: entry.points,
       status,
       earn_rule_id: entry.rule ? ler(entry.rule.id) : null,
-      rule_type: 'purchase',
+      rule_type: entry.ruleType,
       source_type: 'order',
       source_id: order.id,
       order_id: order.id,
@@ -499,14 +598,17 @@ export async function applyOrderWork(
   order: Order,
   returnWindowDays: number,
   now: Date,
+  facts: () => Promise<EarnFacts> = () => Promise.resolve({}),
 ): Promise<void> {
   switch (work.kind) {
     case 'paid':
-      if (program.earn_trigger === 'order_paid') await earnOrder(environment, program, order, now);
+      if (program.earn_trigger === 'order_paid') {
+        await earnOrder(environment, program, order, now, await facts());
+      }
       return;
     case 'fulfilled':
       if (program.earn_trigger === 'order_fulfilled') {
-        await earnOrder(environment, program, order, now);
+        await earnOrder(environment, program, order, now, await facts());
       }
       await anchorOrderLots(program, order, 'fulfilled', work.occurred_at, returnWindowDays);
       return;
@@ -528,6 +630,7 @@ export async function drainOrderWork(
   environment: Environment,
   program: Program,
   now: Date,
+  deps?: Pick<LoyaltyDependencies, 'catalogue'>,
 ): Promise<number> {
   const rows = await db
     .select()
@@ -554,7 +657,9 @@ export async function drainOrderWork(
           window = settings.return_window_days;
           windows.set(order.channel.id, window);
         }
-        await applyOrderWork(environment, program, row, order, window, now);
+        await applyOrderWork(environment, program, row, order, window, now, () =>
+          earnFacts(handlers, context, program, order, deps),
+        );
         // F20.9 AC-F20-09: points spent at checkout come back when the order is cancelled.
         if (row.kind === 'cancelled') await restoreCheckoutPoints(context, program, row.order_id);
         // F20.11 §8.12: the referral steps of the same order event.
@@ -578,4 +683,62 @@ export async function drainOrderWork(
     }
   }
   return done;
+}
+
+/**
+ * The customer's number of this order (F18 `order.list`: earlier orders not cancelled, + 1; at
+ * most 101) and, when a live purchase rule selects by category, brand, collection or tag, the F13
+ * catalogue facts of its lines.
+ */
+export async function earnFacts(
+  handlers: OperationHandlers,
+  context: ReturnType<typeof jobContext>,
+  program: Program,
+  order: Order,
+  deps?: Pick<LoyaltyDependencies, 'catalogue'>,
+): Promise<EarnFacts> {
+  const facts: EarnFacts = {};
+  if (order.customer?.id) {
+    const placed = order.placed_at ?? order.created_at;
+    const earlier = await invoke(
+      handlers,
+      orderList,
+      {
+        first: 100,
+        filter: JSON.stringify({
+          and: [{ customer_id: { eq: order.customer.id } }, { placed_at: { lt: placed } }],
+        }),
+      },
+      context,
+    );
+    facts.orderNumber =
+      earlier.items.filter((item) => item.id !== order.id && item.status !== 'cancelled').length +
+      1;
+  }
+  const { rules } = await purchaseRules(program.id);
+  if (deps && rules.some(needsLineFacts)) {
+    const variants = order.lines.flatMap((line) => {
+      const id = line.variant_id ? decodePublicId('var', line.variant_id) : undefined;
+      return id ? [id] : [];
+    });
+    const byVariant = await deps.catalogue.forVariants(variants);
+    facts.lines = new Map(
+      order.lines.map((line) => {
+        const raw = line.variant_id ? decodePublicId('var', line.variant_id) : undefined;
+        const known = raw ? byVariant.get(raw) : undefined;
+        return [
+          line.id,
+          {
+            product_id: line.product_id,
+            variant_id: line.variant_id,
+            category_ids: (known?.category_tree_ids ?? []).map((id) => encodePublicId('cat', id)),
+            brand_id: known?.brand_id ? encodePublicId('brd', known.brand_id) : null,
+            collection_ids: (known?.collection_ids ?? []).map((id) => encodePublicId('col', id)),
+            tag_ids: (known?.tag_ids ?? []).map((id) => encodePublicId('tag', id)),
+          },
+        ];
+      }),
+    );
+  }
+  return facts;
 }

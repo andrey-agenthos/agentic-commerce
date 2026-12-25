@@ -3,6 +3,7 @@ import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { DatabaseLoyaltyChannels } from '../channels/loyalty-links.js';
 import { DatabaseLoyaltyCustomers } from '../customers/loyalty-links.js';
+import { DbCatalogueFacts, type CatalogueFactsSource } from '../discounts/facts.js';
 
 // Ports of the loyalty module (F20). F14 owns customers and F05 channels: F20 reads them through
 // these, never from their tables.
@@ -55,6 +56,8 @@ export type LoyaltyDependencies = {
   audit: AuditWriter;
   customers: LoyaltyCustomers;
   channels: LoyaltyChannels;
+  /** F13 catalogue facts of variants (category tree, brand, collections, tags) for rule selectors. */
+  catalogue: CatalogueFactsSource;
   jobsConnection?: Redis;
 };
 
@@ -71,5 +74,6 @@ export function resolveLoyaltyDependencies(
     audit: options.audit ?? new DatabaseAuditWriter(),
     customers: options.customers ?? new DatabaseLoyaltyCustomers(),
     channels: options.channels ?? new DatabaseLoyaltyChannels(),
+    catalogue: options.catalogue ?? new DbCatalogueFacts(),
   };
 }
