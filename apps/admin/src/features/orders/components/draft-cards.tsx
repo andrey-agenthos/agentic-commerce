@@ -28,12 +28,24 @@ import {
   type StatusTone,
 } from '../../../shared/ui';
 import { draftMessages as m } from '../lib/draft-messages';
+import {
+  CustomerPick,
+  DeliveryPrice,
+  LineAdjustments,
+  OrderManualDiscount,
+} from './draft-adjustments';
 
 export type DraftEditor = {
   client: ApiClientOptions & { environmentId: string };
   draft: DraftOrder;
   busy: boolean;
   canWrite: boolean;
+  /** `draft_orders:override_price`: staff prices of lines and delivery. */
+  canOverridePrice: boolean;
+  /** `discounts:apply_manual`: manual discounts of the order and its lines. */
+  canDiscount: boolean;
+  /** `customers:read`: the customer search. */
+  canReadCustomers: boolean;
   /** Runs one draft operation with the current version; resolves false when it failed. */
   change: (action: (version: number) => Promise<DraftOrder>) => Promise<boolean>;
 };
@@ -133,6 +145,7 @@ export function DraftProducts({ editor }: { editor: DraftEditor }) {
                 <p className="font-medium">{line.product_name}</p>
                 {line.variant_name ? <p className="text-muted-fg">{line.variant_name}</p> : null}
                 {line.sku ? <p className="text-muted-fg num text-xs">{line.sku}</p> : null}
+                <LineAdjustments editor={editor} line={line} />
               </div>
               <div className="flex shrink-0 items-center gap-3">
                 <span className="num text-muted-fg">{money(gross(draft, line.unit_price))}</span>
@@ -191,6 +204,7 @@ export function DraftCustomer({ editor }: { editor: DraftEditor }) {
   return (
     <section className={card}>
       <h2 className="mb-2 font-semibold">{t(m.customer.title)}</h2>
+      <CustomerPick editor={editor} />
       <label className="flex flex-col gap-1">
         <span>{t(m.customer.email)}</span>
         <Input
@@ -413,6 +427,7 @@ export function DraftDelivery({ editor }: { editor: DraftEditor }) {
           ))}
         </RadioGroup>
       )}
+      <DeliveryPrice editor={editor} />
     </section>
   );
 }
@@ -494,6 +509,7 @@ export function DraftDiscounts({ editor }: { editor: DraftEditor }) {
           </Button>
         </div>
       ) : null}
+      <OrderManualDiscount editor={editor} />
     </section>
   );
 }

@@ -51,6 +51,9 @@ export function DraftPage() {
     draft,
     busy,
     canWrite,
+    canOverridePrice: can(dashboard.permissions, 'draft_orders:override_price'),
+    canDiscount: can(dashboard.permissions, 'discounts:apply_manual'),
+    canReadCustomers: can(dashboard.permissions, 'customers:read'),
     change: async (action) => {
       setBusy(true);
       setProblem(null);
