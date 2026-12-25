@@ -1,12 +1,15 @@
 import { callOperation, operationQueryOptions } from '@commerce/api-client';
-import { seoAuditRunOp, seoAuditRuns, type SeoAuditRun } from '@commerce/contracts';
+import { seoAuditExport, seoAuditRunOp, seoAuditRuns, type SeoAuditRun } from '@commerce/contracts';
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useFormat, useT } from '../../../shared/i18n';
-import { ListPage, type ListSearch } from '../../../shared/list';
+import { downloadCsv } from '../../../shared/csv';
+import { ListPage, type ExportRequest, type ListSearch } from '../../../shared/list';
 import { Button, useToast } from '../../../shared/ui';
+import { seoSettingsQuery } from '../api/queries';
+import { SeoAuditSettingsDialog } from '../components/seo-audit-settings';
 import { contentMessages } from '../lib/messages';
 import { seoAuditList } from '../lib/seo-audit-list';
 
@@ -30,6 +33,8 @@ export function SeoAuditPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [running, setRunning] = useState(false);
+  const [configuring, setConfiguring] = useState(false);
+  const settings = useQuery(seoSettingsQuery(api, environmentId));
   const canWrite = can(context.permissions, 'seo:write');
   const last: SeoAuditRun | undefined = runs.data?.items[0];
 
@@ -48,6 +53,19 @@ export function SeoAuditPage() {
       toast.show({ message: t(m.runFailed) });
     } finally {
       setRunning(false);
+    }
+  };
+
+  const exportIssues = async ({ filter, search }: ExportRequest) => {
+    try {
+      const file = await callOperation(client, seoAuditExport, {
+        ...(filter === undefined ? {} : { filter }),
+        ...(search === undefined ? {} : { search }),
+      });
+      downloadCsv(file.filename, file.content);
+      toast.show({ message: t(m.exported, { count: file.rows }) });
+    } catch {
+      toast.show({ message: t(m.exportFailed) });
     }
   };
 
@@ -71,6 +89,15 @@ export function SeoAuditPage() {
               {t(m.lastRun, { date: format.dateTime(last.finished_at ?? last.created_at) })}
             </span>
           ) : null}
+          {canWrite && settings.data ? (
+            <Button
+              onClick={() => {
+                setConfiguring(true);
+              }}
+            >
+              {t(m.settings.open)}
+            </Button>
+          ) : null}
           {canWrite ? (
             <Button
               type="button"
@@ -86,7 +113,11 @@ export function SeoAuditPage() {
         </div>
       </div>
       <ListPage
-        definition={seoAuditList}
+        definition={seoAuditList({
+          channels: context.channels,
+          language: context.i18n.language,
+        })}
+        onExport={(request) => void exportIssues(request)}
         search={search}
         onSearchChange={(patch: Partial<ListSearch>) => {
           void navigate({ search: (previous) => ({ ...previous, ...patch }) });
@@ -104,6 +135,17 @@ export function SeoAuditPage() {
           void router.navigate({ href });
         }}
       />
+      {configuring && settings.data ? (
+        <SeoAuditSettingsDialog
+          settings={settings.data}
+          client={client}
+          environmentId={environmentId}
+          timeZone={context.store_settings.timezone}
+          onClose={() => {
+            setConfiguring(false);
+          }}
+        />
+      ) : null}
     </>
   );
 }

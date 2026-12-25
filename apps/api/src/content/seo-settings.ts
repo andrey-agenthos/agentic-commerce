@@ -4,6 +4,7 @@ import {
   encodePublicId,
   MAX_PATTERN_REDIRECTS,
   SeoOrganizationSchema,
+  SeoAuditConfigSchema,
   SitemapConfigSchema,
   urlPatternRule,
   type SeoSettings,
@@ -80,6 +81,7 @@ const REPLACED = [
   'robots_txt',
   'sitemap_config',
   'auto_redirect_on_slug_change',
+  'audit_config',
 ] as const;
 const FIELDS = [...MERGED, ...REPLACED] as const;
 
@@ -133,6 +135,7 @@ export function presentSeoSettings(row: LoadedSeoSettings): SeoSettings {
     // Rows written before F21.9 hold `{}`; anything unreadable counts as the defaults.
     sitemap_config: SitemapConfigSchema.catch({}).parse(row.sitemap_config),
     auto_redirect_on_slug_change: row.auto_redirect_on_slug_change,
+    audit_config: SeoAuditConfigSchema.catch({}).parse(row.audit_config),
     deleted_entity_behavior: deletedBehaviorOf(row),
     updated_at: row.updated_at ? row.updated_at.toISOString() : null,
     version: row.version,
@@ -245,6 +248,7 @@ export function seoSettingsHandlers(deps: ContentDependencies) {
       robots_txt: next.robots_txt,
       sitemap_config: next.sitemap_config,
       auto_redirect_on_slug_change: next.auto_redirect_on_slug_change,
+      audit_config: next.audit_config,
       deleted_entity_behavior: next.deleted_entity_behavior,
       updated_at: new Date(),
       updated_by_type: actor.type,

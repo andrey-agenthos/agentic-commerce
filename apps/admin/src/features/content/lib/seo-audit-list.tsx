@@ -22,7 +22,10 @@ function idsOf(request: BulkRequest): string[] {
 }
 
 /** The dashboard link of an audited item, where it has one. */
-export function entityHref(issue: Pick<SeoAuditIssue, 'entity'>, base: string): string {
+export function entityHref(
+  issue: Pick<SeoAuditIssue, 'entity'> & Partial<Pick<SeoAuditIssue, 'details'>>,
+  base: string,
+): string {
   const { type, id } = issue.entity;
   switch (type) {
     case 'page':
@@ -38,8 +41,12 @@ export function entityHref(issue: Pick<SeoAuditIssue, 'entity'>, base: string): 
     case 'seo_settings':
       return `${base}/settings/seo`;
     case 'product':
+      return `${base}/products/${id}`;
+    case 'menu_item': {
+      const menu = issue.details?.['menu'];
+      return typeof menu === 'string' ? `${base}/menus/${menu}` : `${base}/menus`;
+    }
     case 'product_variant':
-    case 'menu_item':
     case 'asset':
       return `${base}/marketing/seo/audit`;
   }
@@ -80,7 +87,14 @@ const STATUS_TONES = {
 } as const;
 
 /** `/marketing/seo/audit`: the issues of the SEO audit (F21 §12.7, slice F21.10). */
-export const seoAuditList: ListDefinition<IssueRow> = {
+export const seoAuditList = ({
+  channels,
+  language,
+}: {
+  channels: readonly { id: string; name: string }[];
+  /** The dashboard language, for the names of content languages. */
+  language: string;
+}): ListDefinition<IssueRow> => ({
   resourceKey: 'seo_audit_issues',
   operation: seoAuditIssues,
   title: m.title,
@@ -88,6 +102,7 @@ export const seoAuditList: ListDefinition<IssueRow> = {
   countLabel: m.count,
   rowLabel: (row) => row.entity.label,
   rowHref: (row, base) => entityHref(row, base),
+  export: { entity: 'seo_audit_issues', permission: 'exports:run' },
   defaultSort: [
     { field: 'severity', direction: 'asc' },
     { field: 'code', direction: 'asc' },
@@ -122,6 +137,19 @@ export const seoAuditList: ListDefinition<IssueRow> = {
       type: 'custom',
       default: true,
       render: (row) => detailsText((row as IssueRow).details),
+    },
+    {
+      key: 'where',
+      label: m.columns.where,
+      type: 'custom',
+      default: true,
+      render: (row) => {
+        const { channel_id: channelId, locale } = row as IssueRow;
+        if (locale !== null) {
+          return new Intl.DisplayNames([language], { type: 'language' }).of(locale) ?? locale;
+        }
+        return channels.find((channel) => channel.id === channelId)?.name ?? null;
+      },
     },
     {
       key: 'status',
@@ -192,4 +220,4 @@ export const seoAuditList: ListDefinition<IssueRow> = {
     },
   ],
   emptyState: { title: m.emptyTitle, body: m.emptyBody },
-};
+});

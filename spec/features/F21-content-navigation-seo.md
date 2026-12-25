@@ -1674,8 +1674,24 @@ With a `preview_token` (F21.3 part 2) the page it was made for answers at its ow
 - Checks built (no channel or locale yet; effective title and description from `titleOf` with the `default` template entry and the organization name as `{store_name}`): `MISSING_SEO_TITLE`, `MISSING_META_DESCRIPTION`, `TITLE_TOO_LONG/SHORT`, `DESCRIPTION_TOO_LONG/SHORT`, `DUPLICATE_TITLE/DESCRIPTION` (detail key = hash of the sorted ids), `THIN_CONTENT`, `SLUG_TOO_LONG`, `CONTENT_H1_PRESENT` (pages and descriptions), `BROKEN_INTERNAL_LINK` (entity links of page content to a trashed page or a missing product, category, collection or brand; `details.block_id`), `REDIRECT_TARGET_NOT_FOUND` (path target is the source of another enabled exact redirect, or the target entity is gone), `REDIRECT_UNUSED`, `MISSING_ORGANIZATION_DATA`. Thresholds are the §8.9.1 defaults; `audit_config.disabled_checks` is honoured. Score as §8.9.3.
 - `seo_audit.issues` lists open issues unless the filter names `status`; filters `code`, `severity`, `status`, `entity_type`; sort `severity` (error first), `code`, `last_seen_at`; `search` on the entity label. `group_by` is not built.
 - `seo_audit.ignore` / `seo_audit.unignore` (`issue_ids` ≤ 500, `reason`) answer `{ count }`.
-- Not built: `seo_audit.export`, the nightly schedule and `seo.audit_completed`, per channel/locale checks (`MISSING_ALT_TEXT`, translations, `LINK_TO_UNPUBLISHED`, menu checks, `CANONICAL_INVALID`, `OG_IMAGE_TOO_SMALL`, `EXTERNAL_VIDEO_UNAVAILABLE`, `ROBOTS_BLOCKS_SITEMAP_URLS`).
+- Not built here: export, schedule, products and menus, checks per channel and language; see part 2.
 - Dashboard (F21.14): *Marketing → SEO → Audit* (`/marketing/seo/audit`, linked from the redirects list): score, errors, warnings, notices and entities checked of the last run, *Run audit* (`seo:write`), and the issue list with filters (code, severity, status, entity type), a link to each entity and bulk *Ignore* / *Re-open*.
+
+### F21.10 as built, part 2 (products, menus, channels and languages, nightly run, export)
+
+- *Entities:* published products come through a port F07 implements (`products/seo-links.ts`); menu items are read from F21's own tables. Each item carries the active channels it is visible in. Variants and assets are not entities of an issue: a missing alt text is reported on the item that shows the image.
+- *Links and menus:* `LINK_TO_UNPUBLISHED` and `MENU_ITEM_UNPUBLISHED_TARGET` have one issue per channel where the source is visible and the target is not, and a single one without a channel when the target is visible nowhere. A menu item without its target is `BROKEN_INTERNAL_LINK`. `NOINDEX_IN_MENU` looks at the target's `noindex`. Hidden menu items and `url` links are skipped.
+- *Images and video:* `MISSING_ALT_TEXT` is one issue per item with `details {count, assets (≤ 20)}`; an empty alt text (decorative image) is not missing. `OG_IMAGE_TOO_SMALL` and `EXTERNAL_VIDEO_UNAVAILABLE` use the F09 dimensions and `external_status`.
+- *Translations:* `MISSING_TRANSLATION` (`details.fields`: `name`, and `seo_title` / `seo_description` where the source has its own) and `OUTDATED_TRANSLATION`, one issue per language of the channels the item is visible in.
+- *`CANONICAL_INVALID`:* an absolute canonical URL on a host that is none of the channels' storefront addresses. Canonical paths are not checked.
+- *`ROBOTS_BLOCKS_SITEMAP_URLS`:* production only, one issue per channel with `{count, rules, paths (≤ 5)}`, from the `User-agent: *` rules and the channel's sitemap settings.
+- *Settings:* `seo_settings.get/update` expose `audit_config {schedule {enabled, time}, thresholds, disabled_checks}`, replaced as a whole; what is left out takes the §8.9.1 default.
+- *Nightly run:* the worker job `content.seo_audit` ticks every 15 minutes; an active environment is audited once a day, at the first tick after `schedule.time` (default 03:00) in the store's timezone, with the trigger `schedule`.
+- *Event:* every completed run emits `seo.audit_completed {run_id, summary}`.
+- *Export:* `seo_audit.export` (GET `/seo-audit/export`, `seo:read` + `exports:run`) takes the filter and search of the list and answers the CSV in the response, at most 10 000 rows, until F23 has export jobs.
+- `seo.fix_issues` (F21.15) covers products too and takes its lengths from the settings.
+- *Dashboard:* the audit list shows the channel or language of an issue and links to products and menus; *Export* downloads the CSV, *Settings* (dialog, `seo:write`) sets the nightly run, its time and the checks. Thresholds are set through the API.
+- Not built: `REFERENCE_TO_UNPUBLISHED`, internal links written as paths, `group_by`, the `scope` of a run.
 
 ### F21.15 as built, part 1 (MCP composites)
 

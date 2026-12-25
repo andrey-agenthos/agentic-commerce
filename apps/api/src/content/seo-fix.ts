@@ -11,6 +11,8 @@ import {
   encodePublicId,
   pageGet,
   pageUpdate,
+  productGet,
+  productUpdate,
   SEO_FIXABLE_CODES,
   urlRedirectTest,
   type contentRouteDebug,
@@ -22,23 +24,26 @@ import type { z } from 'zod';
 import { environmentOf } from '../attributes/support.js';
 import { invoke } from '../gateway/invoke.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
-import { THRESHOLDS } from './seo-audit.js';
+import { thresholdsOf, type Thresholds } from './seo-audit-checks.js';
+import { loadSeoSettings, presentSeoSettings } from './seo-settings.js';
 
 type FixableCode = (typeof SEO_FIXABLE_CODES)[number];
 type Field = 'seo_title' | 'seo_description';
-type Kind = 'page' | 'category' | 'collection' | 'brand';
+type Kind = 'product' | 'page' | 'category' | 'collection' | 'brand';
 type FixInput = z.output<(typeof seoFixIssues)['input']>;
 type FixOutput = z.output<(typeof seoFixIssues)['output']>;
 type ItemError = NonNullable<FixOutput['results'][number]['error']>;
 
-const KINDS: readonly Kind[] = ['page', 'category', 'collection', 'brand'];
+const KINDS: readonly Kind[] = ['product', 'page', 'category', 'collection', 'brand'];
 const PREFIX: Record<Kind, string> = {
+  product: 'prd',
   page: 'pag',
   category: 'cat',
   collection: 'col',
   brand: 'brd',
 };
 const WRITE: Record<Kind, string> = {
+  product: 'products:write',
   page: 'pages:write',
   category: 'categories:write',
   collection: 'collections:write',
@@ -47,10 +52,10 @@ const WRITE: Record<Kind, string> = {
 
 const fieldOf = (code: FixableCode): Field =>
   code === 'MISSING_SEO_TITLE' || code.startsWith('TITLE_') ? 'seo_title' : 'seo_description';
-const limitsOf = (field: Field) =>
+const limitsOf = (field: Field, thresholds: Thresholds) =>
   field === 'seo_title'
-    ? { min: THRESHOLDS.title_min, max: THRESHOLDS.title_max }
-    : { min: THRESHOLDS.description_min, max: THRESHOLDS.description_max };
+    ? { min: thresholds.title_min, max: thresholds.title_max }
+    : { min: thresholds.description_min, max: thresholds.description_max };
 
 function itemError(error: unknown): ItemError {
   if (!(error instanceof ApiError)) throw error;
@@ -98,6 +103,8 @@ export function seoFixHandlers(handlers: OperationHandlers, debugRoute: DebugRou
 
   async function current(kind: Kind, id: string, context: OperationContext) {
     switch (kind) {
+      case 'product':
+        return invoke(handlers, productGet, { id }, context);
       case 'page':
         return invoke(handlers, pageGet, { id }, context);
       case 'category':
@@ -118,6 +125,14 @@ export function seoFixHandlers(handlers: OperationHandlers, debugRoute: DebugRou
   ): Promise<void> {
     const change = { id, [field]: value };
     switch (kind) {
+      case 'product':
+        await invoke(
+          handlers,
+          productUpdate,
+          { id, seo: field === 'seo_title' ? { title: value } : { description: value } },
+          context,
+        );
+        return;
       case 'page':
         await invoke(handlers, pageUpdate, change, context);
         return;
@@ -135,6 +150,9 @@ export function seoFixHandlers(handlers: OperationHandlers, debugRoute: DebugRou
 
   const fixIssues: OperationHandler<typeof seoFixIssues> = async (input: FixInput, context) => {
     const environment = environmentOf(context);
+    const limits = thresholdsOf(
+      presentSeoSettings(await loadSeoSettings(environment.id)).audit_config,
+    );
     const codes = input.codes ?? [...SEO_FIXABLE_CODES];
     const open = and(
       eq(schema.seoAuditIssue.environment_id, environment.id),
@@ -178,7 +196,7 @@ export function seoFixHandlers(handlers: OperationHandlers, debugRoute: DebugRou
           entity: { type: kind, id, label: row.entity_label },
           field,
           current: value,
-          ...limitsOf(field),
+          ...limitsOf(field, limits),
         });
       }
       return { proposals, results: [] };
@@ -210,7 +228,7 @@ export function seoFixHandlers(handlers: OperationHandlers, debugRoute: DebugRou
       }
       const kind = row.entity_type as Kind;
       const field = fieldOf(row.code as FixableCode);
-      const { min, max } = limitsOf(field);
+      const { min, max } = limitsOf(field, limits);
       if (fix.value.length < min || fix.value.length > max) {
         results.push({
           issue_id: fix.issue_id,
