@@ -11,6 +11,7 @@ import { uiMessages } from '../../../../lib/ui-messages';
 import { CheckoutForm, type DeliveryOption, type PaymentOption } from './checkout-form';
 import { Handoff } from './handoff';
 import { PendingPayment } from './pending-payment';
+import { PageLanguage } from '../../../../shared/ui/page-language';
 
 // F30 §8.3–§8.5: one page per checkout. Without a readable checkout the page first redeems the
 // handoff fragment (client side); a customer-owned checkout without a session shows only the
@@ -74,9 +75,10 @@ export default async function CheckoutPage({
   );
   if (!config.ok) {
     return (
-      <div className="hc-center">
+      <main className="hc-center" lang={ui.locale}>
+        <PageLanguage locale={ui.locale} />
         <h1>{t.t(m.unavailable)}</h1>
-      </div>
+      </main>
     );
   }
   const theme = config.data.theme;
@@ -125,18 +127,21 @@ export default async function CheckoutPage({
   );
 
   return (
-    <div className="hc-theme" style={style}>
+    <div className="hc-theme" style={style} lang={ui.locale}>
+      <PageLanguage locale={ui.locale} />
       {config.data.test_mode ? (
         <div className="hc-banner" role="status">
           {t.t(m.test_banner)}
         </div>
       ) : null}
       <header className="hc-header">
-        {logo?.ok ? (
-          <img className="hc-logo" src={logo.data.url} alt={logo.data.alt ?? t.t(m.title)} />
-        ) : (
-          <strong>{t.t(m.title)}</strong>
-        )}
+        <h1 className="hc-brand">
+          {logo?.ok ? (
+            <img className="hc-logo" src={logo.data.url} alt={logo.data.alt ?? t.t(m.title)} />
+          ) : (
+            t.t(m.title)
+          )}
+        </h1>
         {config.data.cart_url ? (
           <a href={config.data.cart_url}>{t.t(m.back_to_cart)}</a>
         ) : config.data.store_url ? (

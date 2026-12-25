@@ -2,7 +2,8 @@
   "extends": "@commerce/config/tsconfig/react.json",
   "compilerOptions": {
     "types": ["node"],
+    "allowImportingTsExtensions": true,
     "plugins": [{ "name": "next" }]
   },
-  "include": ["src", "test", "*.config.ts"]
+  "include": ["src", "test", "scripts", "*.config.ts"]
 }

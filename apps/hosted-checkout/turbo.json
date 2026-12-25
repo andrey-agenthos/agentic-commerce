@@ -4,6 +4,9 @@
   "tasks": {
     "build": {
       "outputs": [".next/**", "!.next/cache/**"]
+    },
+    "check:scripts": {
+      "dependsOn": ["build"]
     }
   }
 }

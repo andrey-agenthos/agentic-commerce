@@ -25,8 +25,9 @@ jobs:
             tasks: lint --filter=@commerce/admin -- --concurrency 3
           - name: Lint (all but API and admin)
             tasks: lint --filter=!@commerce/api --filter=!@commerce/admin --concurrency=3
+          # `check:scripts` opens the built checkout pages: script inventory and size budget (F30 §14).
           - name: Typecheck, build (all but API)
-            tasks: typecheck build --filter=!@commerce/api --concurrency=3
+            tasks: typecheck build check:scripts --filter=!@commerce/api --concurrency=3
           # Lint and typecheck each need an 8 GB heap, so they never share a runner.
           - name: Lint (API)
             tasks: lint --filter=@commerce/api

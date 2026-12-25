@@ -7,6 +7,7 @@ import { m } from '../../../../lib/messages';
 import { tendersOf } from '../../../../lib/summary';
 import { money, translator } from '../../../../lib/translate';
 import { uiMessages } from '../../../../lib/ui-messages';
+import { PageLanguage } from '../../../../shared/ui/page-language';
 
 // §8.6 hosted order page: the order by its token (F18 `order.get_by_token`); addresses stay
 // masked unless F18 unmasks them (BR-F30-51). It never lists other orders.
@@ -40,12 +41,14 @@ export default async function OrderPage({
     `/orders/by-token/${encodeURIComponent(token)}`,
   );
   const caller = { config, apiUrl: apiUrlFor(config, env), key };
-  const t = translator(await uiMessages(caller, found.ok ? found.data.customer_locale : null));
+  const ui = await uiMessages(caller, found.ok ? found.data.customer_locale : null);
+  const t = translator(ui);
   if (!found.ok) {
     return (
-      <div className="hc-center">
+      <main className="hc-center" lang={ui.locale}>
+        <PageLanguage locale={ui.locale} />
         <p>{t.t(m.order_expired)}</p>
-      </div>
+      </main>
     );
   }
   const order = found.data;
@@ -56,7 +59,8 @@ export default async function OrderPage({
     store_credit_applied: order.payment.store_credit_tender,
   });
   return (
-    <div className="hc-center">
+    <main className="hc-center" lang={ui.locale}>
+      <PageLanguage locale={ui.locale} />
       <h1>{t.t(m.thank_you)}</h1>
       <p>{t.t(m.order_number, { number: order.number ?? '' })}</p>
       <div className="hc-summary" style={{ textAlign: 'left' }}>
@@ -95,6 +99,6 @@ export default async function OrderPage({
           </>
         ) : null}
       </div>
-    </div>
+    </main>
   );
 }
