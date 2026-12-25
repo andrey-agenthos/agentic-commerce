@@ -260,7 +260,9 @@ body {
     opacity var(--hc-fold) 0.06s,
     visibility 0s;
 }
+/* Positioned, so it also clips absolutely placed content (the select's hidden native element). */
 .hc-fold-clip {
+  position: relative;
   min-height: 0;
   overflow: hidden;
 }
