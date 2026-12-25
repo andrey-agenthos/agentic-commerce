@@ -17,10 +17,14 @@ export const BUNDLE_RETURN_POLICY_VALUES = ['per_component', 'whole_bundle_only'
 export const BUNDLE_OPTION_SOURCE_VALUES = ['variants', 'product_variants', 'selector'] as const;
 /** §5.7: components per bundle variant. */
 export const MAX_BUNDLE_COMPONENTS = 30;
+/** §5.8: options a `selector` group offers, the first ones that match. */
+export const MAX_BUNDLE_SELECTOR_OPTIONS = 100;
 
 const Ref = z.string().min(1).max(100);
 const Decimal = z.string().regex(/^-?\d+(\.\d{1,4})?$/, 'decimal');
 const ChannelAmounts = z.record(z.string(), Decimal);
+const Selector = z.record(z.string(), z.unknown());
+const Locale = z.string().regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/);
 
 export const BundleDefinitionSchema = z.object({
   product_id: z.string(),
@@ -41,6 +45,25 @@ export const BundleDefinitionSchema = z.object({
 });
 export type BundleDefinition = z.infer<typeof BundleDefinitionSchema>;
 
+export const BundleChoiceGroupTranslationSchema = z.object({
+  locale: z.string(),
+  name: z.string().nullable(),
+  description: z.string().nullable(),
+  status: z.enum(['draft', 'published']),
+  translated_by: z.enum(['human', 'machine']),
+  /** The default-language name or description changed since this translation was written. */
+  is_outdated: z.boolean(),
+});
+export type BundleChoiceGroupTranslation = z.infer<typeof BundleChoiceGroupTranslationSchema>;
+
+const BundleChoiceGroupTranslationInputSchema = z.object({
+  locale: Locale,
+  name: z.string().trim().max(120).nullable().optional(),
+  description: z.string().trim().max(500).nullable().optional(),
+  status: z.enum(['draft', 'published']).optional(),
+  translated_by: z.enum(['human', 'machine']).optional(),
+});
+
 export const BundleChoiceGroupSchema = z.object({
   id: z.string(),
   bundle_product_id: z.string(),
@@ -49,11 +72,14 @@ export const BundleChoiceGroupSchema = z.object({
   option_source: z.enum(BUNDLE_OPTION_SOURCE_VALUES),
   option_variant_ids: z.array(z.string()),
   option_product_id: z.string().nullable(),
+  /** F13 catalogue predicate of a `selector` group. */
+  option_selector: Selector.nullable(),
   min_choices: z.number().int(),
   max_choices: z.number().int(),
   allow_duplicates: z.boolean(),
   option_surcharges: z.record(z.string(), z.record(z.string(), z.string())),
   sort_order: z.number().int(),
+  translations: z.array(BundleChoiceGroupTranslationSchema),
   version: z.number().int(),
 });
 export type BundleChoiceGroup = z.infer<typeof BundleChoiceGroupSchema>;
@@ -186,11 +212,13 @@ const ChoiceGroupFields = {
   option_source: z.enum(BUNDLE_OPTION_SOURCE_VALUES).optional(),
   option_variant_ids: z.array(Ref).max(500).optional(),
   option_product_id: Ref.nullable().optional(),
+  option_selector: Selector.nullable().optional(),
   min_choices: z.number().int().min(1).max(20).optional(),
   max_choices: z.number().int().min(1).max(20).optional(),
   allow_duplicates: z.boolean().optional(),
   option_surcharges: z.record(z.string(), ChannelAmounts).optional(),
   sort_order: z.number().int().min(0).optional(),
+  translations: z.array(BundleChoiceGroupTranslationInputSchema).max(100).optional(),
 };
 
 export const bundleChoiceGroupCreate = registry.define({
@@ -199,7 +227,7 @@ export const bundleChoiceGroupCreate = registry.define({
   kind: 'create',
   title: 'Create a bundle choice group',
   summary:
-    'A group of options the shopper picks from ("choose 2 shirts"): an explicit variant list or all variants of one product. Catalogue selectors are not supported yet.',
+    'A group of options the shopper picks from ("choose 2 shirts"): an explicit variant list, all variants of one product, or the variants that match a catalogue predicate (`option_selector`, F13; the first 100). `translations` replaces the stored ones.',
   input: z.object({ bundle_product_id: Ref, ...ChoiceGroupFields }),
   output: BundleChoiceGroupSchema,
   permissions: ['products:write'],
@@ -210,7 +238,7 @@ export const bundleChoiceGroupUpdate = registry.define({
   surface: 'admin',
   kind: 'update',
   title: 'Update a bundle choice group',
-  summary: 'Changes the name, options and choice limits of a group.',
+  summary: 'Changes the name, options, choice limits and translations of a group.',
   input: z.object({
     id: Ref,
     ...ChoiceGroupFields,
@@ -328,6 +356,7 @@ export const StorefrontBundleSchema = z.object({
     z.object({
       id: z.string(),
       name: z.string(),
+      description: z.string().nullable().optional(),
       min_choices: z.number().int(),
       max_choices: z.number().int(),
       options: z.array(StorefrontBundleItemSchema),

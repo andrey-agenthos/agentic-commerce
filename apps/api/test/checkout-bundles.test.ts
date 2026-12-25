@@ -571,4 +571,25 @@ describe('bundle choices (BR-F15-06, F11 §8.10.1)', () => {
     // (149 + 249) × 0.9 and (149 + 59) × 0.9.
     expect(parents.map((entry) => entry.total.gross)).toEqual(['358.20', '187.20']);
   });
+
+  it('checks a choice against the condition of its group (§5.8 selector)', async () => {
+    const { made, group } = await bundleWithChoice('Any', '300.00', {
+      price_strategy: 'fixed_price',
+    });
+    ok(
+      await t.call('PATCH', `/bundle-choice-group/${group.id}`, {
+        option_source: 'selector',
+        option_selector: { field: 'product', op: 'in', value: [shirt.id, square.id] },
+      }),
+    );
+    const line = (choice: Made) => ({
+      variant_id: variantOf(made),
+      quantity: 1,
+      bundle_choices: [{ choice_group_id: group.id, variant_ids: [variantOf(choice)] }],
+    });
+    const outside = await t.sf('/checkout', { channel: t.ba.id, lines: [line(suit)] });
+    expect(errorCode(outside)).toBe('BUNDLE_CHOICES_INVALID');
+    const checkout = (await t.create({ lines: [line(shirt)] })) as unknown as Checkout;
+    expect(parentOf(checkout).total.gross).toBe('320.00');
+  });
 });

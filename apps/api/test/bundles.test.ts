@@ -1,3 +1,4 @@
+import { decodePublicId } from '@commerce/contracts';
 import { db, newId, runInScope, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -8,6 +9,9 @@ import {
   roundPrice,
   toCents,
 } from '../src/merchandising/bundle-pricing.js';
+import { bundleHandlers } from '../src/merchandising/bundle.handlers.js';
+import { bundlePricesTick } from '../src/merchandising/bundle-price-sync.js';
+import { resolveMerchandisingDependencies } from '../src/merchandising/ports.js';
 import { generateToken } from '../src/api-keys/token.js';
 import { startCatalogApp, uniqueName, type CatalogApp, type Json } from './support/catalog-app.js';
 
@@ -109,6 +113,13 @@ let tie: Product;
 let square: Product;
 let wedding: Product;
 let shirts: Product;
+let bundleType: string;
+let categoryId: string;
+let make: (
+  name: string,
+  price: string,
+  options?: { type?: string; stock?: number },
+) => Promise<Product>;
 
 const post = (url: string, body: Json = {}) => app.call(admin, 'POST', url, body);
 const put = (url: string, body: Json) => app.call(admin, 'PUT', url, body);
@@ -152,11 +163,12 @@ beforeAll(async () => {
     await post('/product-type', { name: uniqueName('Wear'), has_variants: false }),
     201,
   );
-  const bundleType = ok<{ id: string }>(
+  bundleType = ok<{ id: string }>(
     await post('/product-type', { name: uniqueName('Set'), has_variants: false, kind: 'bundle' }),
     201,
-  );
+  ).id;
   const category = ok<{ id: string }>(await post('/category', { name: uniqueName('Wear') }), 201);
+  categoryId = category.id;
   const warehouse = ok<{ id: string }>(
     await post('/warehouse', {
       name: uniqueName('Main'),
@@ -175,11 +187,7 @@ beforeAll(async () => {
       warehouse_ids: [warehouse.id],
     }),
   );
-  const make = async (
-    name: string,
-    price: string,
-    options: { type?: string; stock?: number } = {},
-  ) => {
+  make = async (name: string, price: string, options: { type?: string; stock?: number } = {}) => {
     const product = ok<Product>(
       await post('/product', {
         product_type: options.type ?? standard.id,
@@ -243,8 +251,8 @@ beforeAll(async () => {
   shirt = await make('Shirt', '249.00', { stock: 10 });
   tie = await make('Tie', '149.00', { stock: 3 });
   square = await make('Square', '59.00', { stock: 10 });
-  wedding = await make('Wedding', '1500.00', { type: bundleType.id });
-  shirts = await make('Shirts', '399.00', { type: bundleType.id });
+  wedding = await make('Wedding', '1500.00', { type: bundleType });
+  shirts = await make('Shirts', '399.00', { type: bundleType });
 }, 240_000);
 
 afterAll(() => app.stop());
@@ -412,5 +420,115 @@ describe('bundles (F11.13)', () => {
     expect(containing.items.map((item) => item.bundle_variant_id).sort()).toEqual(
       [variantOf(wedding), variantOf(shirts)].sort(),
     );
+  });
+
+  it('translates a choice group and offers the variants a condition matches (§5.8, §5.9)', async () => {
+    const extra = await make('Belts', '20.00', { type: bundleType });
+    const inWear = { field: 'category', op: 'in', value: [categoryId] };
+    const body = {
+      bundle_product_id: extra.id,
+      name: 'Any wear',
+      description: 'Pick one',
+      option_source: 'selector',
+    };
+    expect(code(await post('/bundle-choice-group', body))).toBe('INVALID');
+    expect(
+      code(
+        await post('/bundle-choice-group', {
+          ...body,
+          option_selector: { field: 'nothing', op: 'in', value: [] },
+        }),
+      ),
+    ).toBe('INVALID');
+    const group = ok<{ id: string; option_selector: Json; translations: Json[] }>(
+      await post('/bundle-choice-group', {
+        ...body,
+        option_selector: inWear,
+        translations: [{ locale: 'en', name: 'Any wear (en)' }],
+      }),
+      201,
+    );
+    expect(group.option_selector).toMatchObject(inWear);
+    expect(group.translations).toMatchObject([
+      { locale: 'en', name: 'Any wear (en)', description: null, is_outdated: false },
+    ]);
+    ok(
+      await put(`/variant/${variantOf(extra)}/bundle-components`, {
+        components: [{ choice_group_id: group.id }],
+      }),
+    );
+    const shown = ok<{
+      choice_groups: {
+        name: string;
+        description: string | null;
+        options: { variant: { id: string } }[];
+      }[];
+    }>(await store(`/bundle/${extra.id}?channel=${channel.id}`));
+    // The other bundles are in the category too and are never options.
+    expect(shown.choice_groups[0]?.options.map((option) => option.variant.id)).toEqual(
+      [suit, shirt, tie, square].map(variantOf),
+    );
+    expect(shown.choice_groups[0]).toMatchObject({
+      name: 'Any wear (en)',
+      description: 'Pick one',
+    });
+    const containing = ok<{ items: { bundle_variant_id: string }[] }>(
+      await get(`/variant/${variantOf(square)}/bundles`),
+    );
+    expect(containing.items.map((item) => item.bundle_variant_id)).toContain(variantOf(extra));
+
+    const renamed = ok<{ translations: Json[] }>(
+      await patch(`/bundle-choice-group/${group.id}`, { name: 'Any piece' }),
+    );
+    expect(renamed.translations).toMatchObject([{ locale: 'en', is_outdated: true }]);
+    const twice = await patch(`/bundle-choice-group/${group.id}`, {
+      translations: [{ locale: 'en' }, { locale: 'en' }],
+    });
+    expect(code(twice)).toBe('INVALID');
+    const cleared = ok<{ translations: Json[]; option_selector: Json }>(
+      await patch(`/bundle-choice-group/${group.id}`, { translations: [] }),
+    );
+    expect(cleared.translations).toEqual([]);
+    expect(cleared.option_selector).toMatchObject(inWear);
+  });
+
+  it('writes managed prices again after an item price changed (`bundle_price_sync`)', async () => {
+    ok(
+      await post(`/variant/${variantOf(tie)}/update-channel-listings`, {
+        add_or_update: [{ channel: channel.id, price: '100.00' }],
+      }),
+    );
+    const listed = async () =>
+      ok<Variant>(await get(`/variant/${variantOf(wedding)}`)).channel_listings[0];
+    // Suit 1299 + 2 ties at 149, less 10 %.
+    expect((await listed())?.price).toBe('1437.30');
+    const runId = newId();
+    await app.inEnvironment(() =>
+      db.insert(schema.relationRuleRun).values({
+        id: runId,
+        job_type: 'bundle_price_sync',
+        trigger: 'product_change',
+        scope: {
+          variant_ids: [decodePublicId('var', variantOf(wedding))],
+          product_ids: [newId()],
+        },
+      }),
+    );
+    const handlers = app.handlers;
+    const products = resolveMerchandisingDependencies().products;
+    const errors: unknown[] = [];
+    const { syncManagedPrices } = bundleHandlers(handlers, resolveMerchandisingDependencies());
+    const tick = () => bundlePricesTick(products, syncManagedPrices, (error) => errors.push(error));
+    expect(await tick()).toBe(1);
+    expect(errors).toEqual([]);
+    expect(await listed()).toMatchObject({ price: '1349.10', compare_at: '1499.00' });
+    const [run] = await app.inEnvironment(() =>
+      db
+        .select()
+        .from(schema.relationRuleRun)
+        .where(sql`id = ${runId}`),
+    );
+    expect(run).toMatchObject({ status: 'completed', stats: { bundles: 1, prices_updated: 1 } });
+    expect(await tick()).toBe(0);
   });
 });

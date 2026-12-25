@@ -11,7 +11,9 @@ import type {
   CheckoutBundleVariant,
   CheckoutBundles,
 } from '../checkout/ports.js';
+import { F13MerchandisingCatalogue } from '../discounts/merchandising-links.js';
 import type { OperationContext } from '../gateway/handlers.js';
+import { matchesSelector } from './bundle-options.js';
 import {
   BundleResolveError,
   allocationWeights,
@@ -24,6 +26,7 @@ import {
   type GroupRules,
   type PriceDefinition,
 } from './bundle-pricing.js';
+import type { MerchandisingCatalogue } from './ports.js';
 
 // F11's side of BR-F15-06 (F11.14): the children of one bundle unit for the checkout, with the
 // §8.10.4 weights F15 allocates the parent's total by (step 5b), and the §8.10.2 price of a line
@@ -93,11 +96,12 @@ async function definitionOf(environmentId: string, productId: string) {
 /**
  * The rules of each group (public ids). An option of a `product_variants` group is a variant of
  * the group's product; `productOf` (raw variant → raw product) holds the variants the checkout
- * looked up.
+ * looked up. `matching` holds those of them that each `selector` group matches.
  */
 function rulesOf(
   groups: readonly schema.BundleChoiceGroupRow[],
   productOf: ReadonlyMap<string, string>,
+  matching: ReadonlyMap<string, readonly string[]> = new Map(),
 ): Map<string, GroupRules> {
   const rules = new Map<string, GroupRules>();
   for (const group of groups) {
@@ -106,7 +110,9 @@ function rulesOf(
         ? [...productOf]
             .filter(([, product]) => product === group.option_product_id)
             .map(([variant]) => encodePublicId('var', variant))
-        : group.option_variant_ids.map((id) => encodePublicId('var', id));
+        : (matching.get(group.id) ?? group.option_variant_ids).map((id) =>
+            encodePublicId('var', id),
+          );
     rules.set(encodePublicId('bcg', group.id), {
       id: encodePublicId('bcg', group.id),
       min_choices: group.min_choices,
@@ -135,6 +141,41 @@ function normalized(choices: readonly BundleSelection[]): BundleSelection[] {
 }
 
 export class F11CheckoutBundles implements CheckoutBundles {
+  readonly #catalogue: Pick<MerchandisingCatalogue, 'evaluate' | 'forProducts'>;
+
+  constructor(
+    catalogue: Pick<
+      MerchandisingCatalogue,
+      'evaluate' | 'forProducts'
+    > = new F13MerchandisingCatalogue(),
+  ) {
+    this.#catalogue = catalogue;
+  }
+
+  /** §5.8 `selector` groups: which of the looked up variants each one offers (raw ids). */
+  async #matching(
+    groups: readonly schema.BundleChoiceGroupRow[],
+    productOf: ReadonlyMap<string, string>,
+  ): Promise<Map<string, string[]>> {
+    const selectors = groups.flatMap((group) =>
+      group.option_source === 'selector' && group.option_selector
+        ? [{ id: group.id, selector: group.option_selector }]
+        : [],
+    );
+    if (selectors.length === 0 || productOf.size === 0) return new Map();
+    const facts = (await this.#catalogue.forProducts([...new Set(productOf.values())])).filter(
+      (variant) => productOf.has(variant.variant_id),
+    );
+    return new Map(
+      selectors.map(({ id, selector }) => [
+        id,
+        facts
+          .filter((variant) => matchesSelector(this.#catalogue, selector, variant))
+          .map((variant) => variant.variant_id),
+      ]),
+    );
+  }
+
   async composition(
     context: OperationContext,
     bundle: { variantId: string; productId: string },
@@ -164,11 +205,12 @@ export class F11CheckoutBundles implements CheckoutBundles {
     const known = await variants([...named]);
     const productOf = new Map<string, string>();
     for (const [id, variant] of known) if (variant) productOf.set(id, variant.productId);
+    const matching = await this.#matching(groups, productOf);
     let resolved;
     try {
       resolved = resolveChildren(
         components,
-        rulesOf(groups, productOf),
+        rulesOf(groups, productOf, matching),
         choices ?? [],
         '',
       ).children;

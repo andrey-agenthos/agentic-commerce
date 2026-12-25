@@ -412,7 +412,7 @@ CHECK exactly one of `component_variant_id`, `choice_group_id`. Unique `(environ
 | `option_source` | enum(variants, product_variants, selector) | N | `variants` | | `variants`: explicit list; `product_variants`: all variants of `option_product_id` (size choice); `selector`: catalogue predicate |
 | `option_variant_ids` | uuid[] | N | `'{}'` | each → `product_variant.id`; ≤ 500 | |
 | `option_product_id` | uuid | Y | | FK → `product.id` | "Pick your suit size" |
-| `option_selector` | jsonb | Y | | F13 catalogue predicate; materialized at read with ≤ 500 options | "Any shirt from collection X" |
+| `option_selector` | jsonb | Y | | F13 catalogue predicate; materialized at read, the first 100 matching variants (never bundles or gift cards) | "Any shirt from collection X" |
 | `min_choices` | smallint | N | 1 | 1–20 | |
 | `max_choices` | smallint | N | 1 | ≥ min, ≤ 20 | |
 | `allow_duplicates` | boolean | N | true | | Same variant chosen multiple times |
@@ -421,7 +421,7 @@ CHECK exactly one of `component_variant_id`, `choice_group_id`. Unique `(environ
 
 Index `(environment_id, bundle_product_id, sort_order)`.
 
-### 5.9 `bundle_choice_group_translation` — **NEW — not in registry**
+### 5.9 `bundle_choice_group_translation`
 
 | Column | Type | Null | Default | Constraints / FK | Description |
 |---|---|---|---|---|---|
@@ -1576,7 +1576,7 @@ attribute(order_line):
 | `ai_category_map` | manual | ≤ 500 leaf categories | — |
 | `score_refresh` | nightly 04:00 | all edges; updates `score`, `performance_factor`, 30 d caches | ≤ 20 min for 5 M edges |
 | `relation_pruning` | weekly | delete suggested edges older than 180 d without decision; delete edges whose target archived > 90 d | |
-| `bundle_price_sync` | `variant.price_changed` of components (debounce 1 min) | bundles with `price_managed` | seconds |
+| `bundle_price_sync` | `variant.price_changed` of components, base price only (queued; the API job `merchandising.bundle_prices` runs the queue every minute) | bundles with `price_managed` | seconds |
 | Recommendation cache warm | after score_refresh | top 1 000 products × PDP placements | |
 
 Read-path performance: p95 ≤ 60 ms cached / ≤ 200 ms uncached for `recommendations.get` (≤ 3 anchors, ≤ 7 steps); per-request candidate cap 500; per-environment rate limit (storefront) 50 req/s burst 200 (plan-dependent).
@@ -2019,7 +2019,7 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
 
 **F11.3 related products UI as built (part 1).** Until the product page takes the §12.1 card (an F07 page), the card's content is its own page *Catalog › Products › More › Bundles & relations* (F25 §12.2; `/merchandising/relations`, `merchandising:read`): pick a product, then its relations from `relation.list_for_product` (with suggestions) in the §12.1 section order, each section with its active count. Rows: target product (link), target variant, origin badge (`origin_detail`); with `merchandising:write` the pin switch (`relation.update`), Move up / Move down (`relation.reorder`, instead of drag) and the suggested sub-list with Approve, Approve all in section and Reject (reason select, `relation.reject`); with `merchandising:delete` Remove, or *Remove & don't suggest again* for automated rows (`relation.delete`, with confirmation). The conflict banner lists BR-F11-10 conflicts. **Add** modal: product multi-select, relation type (manual types), *Create the reverse link too* (only for symmetric types), `relation.bulk_create` with each failed item named. Not yet: thumbnails, prices, stock and performance per row, score bar, change type / variant / channels / validity from the row menu, Suggest with AI, Import, View evidence, Preview placements, the full-width Related tab.
 
-**F11.13 bundles core as built (MVP part).** The migration adds `bundle_definition`, `bundle_component` and `bundle_choice_group` with every §5.6–5.8 column. `bundle_choice_group_translation` (§5.9) and its operations are not built yet.
+**F11.13 bundles core as built (MVP part).** The migration adds `bundle_definition`, `bundle_component` and `bundle_choice_group` with every §5.6–5.8 column. `bundle_choice_group_translation` (§5.9) came with F11.14 (migration 0128).
 
 - **Admin operations (§9.1.3):**
   - `bundle.get` (`GET /product/{product_id}/bundle`): definition, choice groups, the components of every variant and the default-selection price per channel.
@@ -2030,12 +2030,17 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
   - The bundle product must have a product type of kind `bundle` (else `INVALID`).
   - A component cannot be a bundle (`BUNDLE_NESTING_NOT_ALLOWED`) or a gift card (`INVALID`). A bundle variant has at most 30 components (`PLAN_LIMIT_EXCEEDED`).
   - Products, variants and listing prices are read with F07 `product.get` / `variant.get`.
-- **Choice groups:** `option_source` `variants` and `product_variants` are built. `selector` answers `INVALID` until an F13 catalogue predicate read exists.
+- **Choice groups:** `option_source` `variants`, `product_variants` and `selector`.
+  - `option_selector` is an F13 catalogue predicate, checked like the selectors of relation rules (`INVALID` with the issues). It must be there for `selector` and is dropped for the other sources.
+  - Its options are the variants that match in the first channel they are published in, in catalogue order, at most 100. Bundles, gift cards and unpublished products are left out. The storefront keeps the list for a minute; the dashboard reads it fresh.
+  - The checkout checks only the variants the shopper chose against the predicate.
+  - `bundle.list_containing` finds selector groups too.
+- **Group translations (§5.9):** `translations` in `bundle_choice_group.create/update` replaces the stored ones (at most 100, one per locale). Reads add `is_outdated` when the default-language name or description changed since. The storefront shows the published translation of its locale, field by field, else the default text; its groups also have `description`.
 - **Resolution (§8.10.1) and prices (§8.10.2):** `resolveBundleLine` in `apps/api/src/merchandising/bundles.ts` computes the children, the unit price per strategy with `price_rounding`, and the §8.10.4 allocation (`list_price`; `cost` falls back to `list_price`; `manual_weight`). Its errors are `BUNDLE_CHOICES_REQUIRED`, `BUNDLE_CHOICES_INVALID` and `BUNDLE_COMPONENT_UNAVAILABLE`.
   - `bundle.price_preview` exposes the price and allocation (AC-F11-17).
   - The F15 hook is built as the port `CheckoutBundles` (`merchandising/checkout-bundles.ts`, F11.14): F15 asks for a bundle variant's composition and gets the children (fixed components and selected optional ones) with their §8.10.4 weights; F15 explodes it into parent and child lines (F15 build notes, bundle lines). The line's `bundle_choices` (§8.10.1 selections) pick the options of choice groups and switch optional components; `resolveChildren` checks them (`BUNDLE_CHOICES_REQUIRED` / `BUNDLE_CHOICES_INVALID`, field `lines.N.bundle_choices`) and the port returns them normalized for F15 to keep on the parent. `unitPrice` gives the §8.10.2 price of a line with choices from its components' listing prices (fixed price: the bundle's own price plus option surcharges and optional deltas of the channel); F15 uses it in step 1.
   - Component prices are the channel listing prices (`price`). Price lists and the customer come with F15 step 1.
-- **Managed price (BR-F11-20):** after `update_definition` or `set_components`, a bundle whose strategy is not `fixed_price` gets `price_managed = true`. F11 writes the default-selection price of each channel where every component has a price, with `compare_at` = Σ components, through F07 `variant.update_channel_listings`. Re-syncing when a component price changes (job `bundle_price_sync` on the F07 price event) is not built yet. Neither is the read-only price field in the F07 editor.
+- **Managed price (BR-F11-20):** after `update_definition` or `set_components`, a bundle whose strategy is not `fixed_price` gets `price_managed = true`. F11 writes the default-selection price of each channel where every component has a price, with `compare_at` = Σ components, through F07 `variant.update_channel_listings`. When a component's base price changes, the consumer `recommendations` queues the managed bundles that can contain the variant (fixed item, listed option, option product, or any selector group) as one `relation_rule_run` of job type `bundle_price_sync` per environment, merged while it is queued. The job writes the new prices as the system and counts `bundles` and `prices_updated`. A price change of a bundle itself queues nothing. In the F07 editor the price and compare-at of a managed bundle are read-only.
 - **Availability (§8.10.3):** F11 implements the F10 port `BundleComponents` (required fixed components and their quantities, and the bundles containing a variant). Choice-group components need a selection and are not counted yet. F10 `inventory.availability` already derives a bundle's availability from it, and `bundle.availability` returns that with the limiting component (AC-F11-19, availability part). The event `bundle.availability_changed` is not built: F10 has no availability change event yet.
 - **F07 publish gate (BR-F07-56):** the `bundlesWithoutComponents` hook in the F07 module still answers none; wiring it to F11 is an F07 change.
 - **Orders (F11.14):** F18 asks the port `OrderBundles` (`merchandising/order-bundles.ts`) for `ship_together` and `return_policy` of the bundle products of an order.
@@ -2046,7 +2051,8 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
   - **Items:** product variant picker, quantity, optional and its price change per channel. **Choices:** name, minimum and maximum, options and surcharges. **Settings:** price strategy, allocation, `ship_together`, return policy.
   - Summary per channel: the default-selection price, the sum of the items, the saving and, with `products:read_cost`, the margin over the variants' channel costs. Stock with the limiting item.
   - After a write that moves a managed price, the pricing table shows the new price and keeps what the user typed in other cells.
-- **Not built:** group name translations (§5.9), choice options by `selector`, `bundle_price_sync`, the read-only price field in the F07 editor.
+  - A choice group can also take its options from a condition (*Products that match conditions*, the F13 condition builder), and has a *Translations* section with the store's other languages.
+- **Not built:** a default selection that changes because a product starts or stops matching a selector is priced at the next price change or bundle edit, not at once.
 
 **F11.4 rules engine as built (part 1).** Migration 0118 adds `relation_rule` (§5.2) and `relation_rule_run` (§5.3, every column, public id `mjr_…`), and the foreign keys of `product_relation.rule_id` and `job_run_id` (`ON DELETE SET NULL`).
 
