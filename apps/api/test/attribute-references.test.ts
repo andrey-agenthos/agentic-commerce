@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { encodePublicId } from '@commerce/contracts';
+import { decodePublicId, encodePublicId } from '@commerce/contracts';
 import { closeDatabase, configureDatabase, db, newId, runInScope, schema, sql } from '@commerce/db';
 import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
 import { ensureEventPartitions, seedEventTypes } from '@commerce/events';
@@ -121,6 +121,13 @@ type ValueBody = {
   swatch: { hex: string | null } | null;
 };
 
+/** A product type for `reference_type_ids`, by raw id. */
+async function productType(): Promise<string> {
+  const made = await post('/product-type', { name: uniqueName('Type') });
+  expect(made.status, JSON.stringify(made.body)).toBe(201);
+  return decodePublicId('pty', made.body['id'] as string) as string;
+}
+
 async function createAttribute(body: Json): Promise<AttributeBody> {
   const result = await post('/attribute', { name: uniqueName('Attr'), ...body });
   expect(result.status, JSON.stringify(result.body)).toBe(201);
@@ -172,7 +179,13 @@ beforeAll(async () => {
   );
   await app.init();
   await app.listen({ port: 0, host: '0.0.0.0' });
-  writer = await seedKey(['attributes:read', 'attributes:write', 'attributes:delete']);
+  writer = await seedKey([
+    'attributes:read',
+    'attributes:write',
+    'attributes:delete',
+    'page_types:write',
+    'product_types:write',
+  ]);
 });
 
 afterAll(async () => {
@@ -282,7 +295,7 @@ describe('reference attributes over the API', () => {
     });
     expect(errorOf(missing)?.details).toMatchObject({ reason: 'required_for_reference' });
 
-    const typeId = newId();
+    const typeId = await productType();
     const created = await post('/attribute', {
       name: uniqueName('Accessories'),
       input_type: 'multi_reference',
@@ -296,14 +309,19 @@ describe('reference attributes over the API', () => {
     expect(created.body['input_config']).toMatchObject({ max_values: 5, min_values: 0 });
     expect(created.body['storefront_search_weight']).toBe('low');
 
+    const pageType = await post('/page-type', {
+      name: uniqueName('Designer'),
+      is_routable: false,
+    });
+    expect(pageType.status, JSON.stringify(pageType.body)).toBe(201);
     const page = await post('/attribute', {
       name: uniqueName('Designer'),
       input_type: 'reference',
       entity_type: 'page',
-      reference_type_ids: [encodePublicId('ptp', typeId)],
+      reference_type_ids: [pageType.body['id']],
     });
     expect(page.status, JSON.stringify(page.body)).toBe(201);
-    expect(page.body['reference_type_ids']).toEqual([encodePublicId('ptp', typeId)]);
+    expect(page.body['reference_type_ids']).toEqual([pageType.body['id']]);
   });
 
   it('refuses type filters of the wrong kind and on entities without types', async () => {
@@ -368,7 +386,7 @@ describe('reference attributes over the API', () => {
     const locked = await patch(`/attribute/${attribute.id}`, { entity_type: 'collection' });
     expect(errorOf(locked)?.details).toMatchObject({ reason: 'locked_by_values' });
 
-    const typeA = encodePublicId('pty', newId());
+    const typeA = encodePublicId('pty', await productType());
     const filtered = await createAttribute({
       name: uniqueName('Filtered'),
       input_type: 'reference',
@@ -393,7 +411,7 @@ describe('validating a reference (§8.2)', () => {
   }
 
   it('AC-F06-15: refuses a target of another type than the attribute allows', async () => {
-    const accessory = newId();
+    const accessory = await productType();
     const tshirt = newId();
     const attribute = await productAttribute({}, [accessory]);
     const strap = targets.add('product', 'Strap', 'strap', { typeId: accessory });

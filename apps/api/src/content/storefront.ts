@@ -14,7 +14,7 @@ import { jsonInput } from '../attributes/storefront.js';
 import { environmentOf } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { resolveStorefrontChannel } from '../storefront/channel.js';
-import { checkFilterable, filterableOf, heldBy, shownOnPages } from './page-attributes.js';
+import { checkFilterable, filterableOf, heldBy, withAttributes } from './page-attributes.js';
 import { pag, pagePath, prefixOf } from './pages.js';
 import type { PageAttributes } from './ports.js';
 
@@ -105,7 +105,7 @@ async function present(
     ];
     return {
       id: pag(row.id),
-      page_type: { slug: type.slug, name: type.name },
+      page_type: { slug: type.slug, name: type.name, roles: {} },
       title: t?.title ?? row.title,
       slug: t?.slug ?? row.slug,
       path: pagePath(type, slugsOf(row, locale), locale),
@@ -135,7 +135,7 @@ async function present(
         slug: inLocale(row, entry)?.slug ?? row.slug,
         path: pagePath(type, slugsOf(row, entry), entry),
       })),
-      // Filled by `storefront_page.get` and `.list`; the other readers do not show them.
+      // Filled, like the roles, by `storefront_page.get` and `.list` (`withAttributes`).
       attributes: [],
       metadata: row.metadata,
     };
@@ -300,8 +300,7 @@ export function storefrontPageHandlers(
       if (!page) throw notFound();
     }
     if (row) {
-      const shown = await shownOnPages(attributes, [row], channel);
-      page = { ...page, attributes: shown.get(row.id) ?? [] };
+      [page = page] = await withAttributes(attributes, [row], [page], channel);
     }
     const html = input.content_format === 'html';
     const assets = input.expand_assets === true;
@@ -354,13 +353,10 @@ export function storefrontPageHandlers(
         and ${VISIBLE(channel.id)} and ${matching}
       order by ${order} limit ${input.first + 1} offset ${offset}`);
     const pageRows = rows.rows.slice(0, input.first).map(dated);
-    const shown = await shownOnPages(attributes, pageRows, channel);
-    const items = (await present(pageRows, channel.locale, channel.defaultLocale, channel.id)).map(
+    const pages = await present(pageRows, channel.locale, channel.defaultLocale, channel.id);
+    const items = (await withAttributes(attributes, pageRows, pages, channel)).map(
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- summaries carry no content
-      ({ content: _content, ...summary }, index) => ({
-        ...summary,
-        attributes: shown.get(pageRows[index]?.id ?? '') ?? [],
-      }),
+      ({ content: _content, ...summary }) => summary,
     );
     const sign = (position: number) => context.cursors.sign(cursorQuery, [position]);
     return {

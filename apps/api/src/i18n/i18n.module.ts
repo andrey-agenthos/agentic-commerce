@@ -7,7 +7,7 @@ import {
   uiI18nRender,
   type ErrorBody,
 } from '@commerce/contracts';
-import { runInScope } from '@commerce/db';
+import { currentScope, runInScope } from '@commerce/db';
 import { RenderError } from '@commerce/messages/runtime';
 import { Inject, Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
 import { OperationHandlers } from '../gateway/handlers.js';
@@ -42,11 +42,13 @@ export class I18nModule implements OnModuleInit {
     const messages = new ServerMessages({
       storage,
       ...(options.version === undefined ? {} : { version: options.version }),
-      // Outside a request scope (the error filter), so it opens its own: `ui_locale` is global.
-      usableLocales: async () =>
-        runInScope({ kind: 'platform' }, async () =>
-          (await catalogs.usableLocales('api_messages')).map((l) => l.code),
-        ),
+      // `ui_locale` is global: read in the scope of the request, or in an own one outside of it (the
+      // error filter).
+      usableLocales: async () => {
+        const read = async () =>
+          (await catalogs.usableLocales('api_messages')).map((locale) => locale.code);
+        return currentScope() ? read() : runInScope({ kind: 'platform' }, read);
+      },
     });
     const localizer: ErrorLocalizer = {
       localize: (body: ErrorBody, header: string | undefined) =>

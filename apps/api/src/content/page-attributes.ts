@@ -2,10 +2,9 @@ import {
   ApiError,
   type AssignedAttribute,
   type Page,
-  type StorefrontAttributeSchema,
+  type StorefrontPage,
 } from '@commerce/contracts';
-import { db, eq, schema, sql, type SQL } from '@commerce/db';
-import type { z } from 'zod';
+import { db, eq, inArray, schema, sql, type SQL } from '@commerce/db';
 import { holds } from '../attributes/filters.js';
 import { refreshReferenceRows } from '../attributes/references.js';
 import { invalid } from '../attributes/support.js';
@@ -17,7 +16,6 @@ import type { PageAttributes } from './ports.js';
 // adds what publishing asks for and the reads of the page operations.
 
 type PageRow = schema.PageRow;
-export type StorefrontPageAttribute = z.infer<typeof StorefrontAttributeSchema>;
 type PageFilter = { slug: string; values: readonly string[] };
 
 /** The values of pages as the admin outputs embed them, by raw page id. */
@@ -32,19 +30,57 @@ export async function assignedToPages(
   return out;
 }
 
-/** What shoppers see of the values of pages in a channel and locale, by raw page id. */
-export async function shownOnPages(
+/** The storefront pages with the values shoppers see in the channel and the roles of their types. */
+export async function withAttributes(
   attributes: PageAttributes,
-  rows: readonly Pick<PageRow, 'id' | 'page_type_id'>[],
+  rows: readonly PageRow[],
+  pages: readonly StorefrontPage[],
   channel: { id: string; locale: string },
-): Promise<Map<string, StorefrontPageAttribute[]>> {
-  const out = new Map<string, StorefrontPageAttribute[]>();
-  for (const [typeId, ids] of idsByType(rows)) {
+): Promise<StorefrontPage[]> {
+  if (rows.length === 0) return [];
+  const byType = idsByType(rows);
+  const shown = new Map<string, StorefrontPage['attributes']>();
+  for (const [typeId, ids] of byType) {
     const found = await attributes.storefrontPages(typeId, ids, {
       locale: channel.locale,
       channelId: channel.id,
     });
-    for (const [id, values] of found) out.set(id, values.map(attributeView));
+    for (const [id, values] of found) shown.set(id, values.map(attributeView));
+  }
+  const roles = await rolesOf([...byType.keys()]);
+  return pages.map((page, index) => {
+    const row = rows[index] as PageRow;
+    return {
+      ...page,
+      page_type: { ...page.page_type, roles: roles.get(row.page_type_id) ?? {} },
+      attributes: shown.get(row.id) ?? [],
+    };
+  });
+}
+
+/** The role map of page types with attribute slugs in place of ids, by raw type id. */
+async function rolesOf(typeIds: readonly string[]): Promise<Map<string, Record<string, string>>> {
+  const rows = await db
+    .select({
+      typeId: schema.pageType.id,
+      roles: schema.pageType.role_attribute_map,
+      attributeId: schema.attribute.id,
+      slug: schema.attribute.slug,
+    })
+    .from(schema.pageType)
+    .innerJoin(
+      schema.pageTypeAttribute,
+      eq(schema.pageTypeAttribute.page_type_id, schema.pageType.id),
+    )
+    .innerJoin(schema.attribute, eq(schema.attribute.id, schema.pageTypeAttribute.attribute_id))
+    .where(inArray(schema.pageType.id, [...typeIds]));
+  const out = new Map<string, Record<string, string>>();
+  for (const row of rows) {
+    const roles = out.get(row.typeId) ?? {};
+    for (const [role, id] of Object.entries(row.roles)) {
+      if (id === row.attributeId) roles[role] = row.slug;
+    }
+    out.set(row.typeId, roles);
   }
   return out;
 }

@@ -70,7 +70,6 @@ On main. Small leftovers are in the "as built" notes of the feature spec.
 
 - F06.1 Core schema: attributes & values (predefined types)
 - F06.2 Free-value types & validation engine
-- F06.3 Reference types
 - F06.4 Attribute groups
 - F06.5 Product types
 - F06.6 Assignment service & publish gate
@@ -272,10 +271,12 @@ On main. Small leftovers are in the "as built" notes of the feature spec.
 
 - F21.1 Rich-text block model library
 - F21.2 Page types
+- F21.3 Pages core
 - F21.4 URL patterns & seo_settings core
 - F21.5 Redirect engine
 - F21.7 Menus
 - F21.8 SEO meta & structured data
+- F21.11 Storefront content APIs
 - F21.13 Dashboard: menus
 - F21.14 Dashboard: redirects, SEO settings, audit
 - F21.15 MCP composites
@@ -367,6 +368,12 @@ On main and usable, without the parts listed here.
 | Slice | Still missing |
 |---|---|
 | F05.5 Channel copy listings & currency change | Price conversion on a currency change |
+
+### F06 Attributes and product types: partly built
+
+| Slice | Still missing |
+|---|---|
+| F06.3 Reference types | New name of a renamed product, category, collection or brand in saved references (pages work), names in the shopper's language |
 
 ### F07 Products and variants: partly built
 
@@ -485,11 +492,9 @@ On main and usable, without the parts listed here.
 
 | Slice | Still missing |
 |---|---|
-| F21.3 Pages core | Attribute values of pages |
 | F21.6 Route resolution & auto redirects | Edge export |
 | F21.9 Sitemaps & robots | Settings per channel in the dashboard |
 | F21.10 SEO audit | Nightly run, export, products and menus, checks per channel and language |
-| F21.11 Storefront content APIs | Filters by attribute values |
 | F21.12 Dashboard: content models & pages | Attribute editors on pages, translation mode |
 
 ### F22 Search and analytics: partly built

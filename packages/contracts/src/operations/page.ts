@@ -528,7 +528,15 @@ export const pageList = registry.define({
   input: listInput({
     state: z.enum(PAGE_STATE_VALUES).optional(),
     include_trashed: z.boolean().optional(),
-    attributes: PageAttributeFilters,
+    /** An array, or its JSON text in a GET query. */
+    attributes: z.preprocess((value) => {
+      if (typeof value !== 'string') return value;
+      try {
+        return JSON.parse(value) as unknown;
+      } catch {
+        return value;
+      }
+    }, PageAttributeFilters),
   }),
   output: listOutput(PageSchema),
   permissions: ['pages:read'],
@@ -652,7 +660,12 @@ const STOREFRONT = { permissions: [] as const, mcp: { exclude: true } };
 
 export const StorefrontPageSchema = z.object({
   id: z.string(),
-  page_type: z.object({ slug: z.string(), name: z.string() }),
+  page_type: z.object({
+    slug: z.string(),
+    name: z.string(),
+    /** §5.1.1 role → slug of the attribute that plays it, e.g. `image` → `cover-image`. */
+    roles: z.record(z.string(), z.string()),
+  }),
   title: z.string(),
   slug: z.string(),
   /** Root-relative path, locale prefix not included. */
