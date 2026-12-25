@@ -1,3 +1,4 @@
+import { DEFAULT_MERCHANDISING_SETTINGS } from '@commerce/contracts';
 import type { schema } from '@commerce/db';
 
 // F11 §8.4–8.5 layers 3–4 as pure functions: baskets from stored order facts, time-decayed pair
@@ -30,36 +31,11 @@ export type CoviewSettings = {
   auto_status: 'active' | 'suggested';
 };
 
-/** §5.14 defaults. */
-export const COPURCHASE_DEFAULTS: CopurchaseSettings = {
-  window_days: 365,
-  recent_window_days: 30,
-  half_life_days: 90,
-  min_pair_orders: 3,
-  min_confidence: 0.02,
-  min_lift: 1.5,
-  max_basket_size: 50,
-  merge_customer_orders_hours: 24,
-  top_k: 50,
-  auto_status: 'active',
-  schedule: 'daily',
-};
-export const COVIEW_DEFAULTS: CoviewSettings = {
-  enabled: true,
-  window_days: 60,
-  session_gap_minutes: 30,
-  max_views_per_session: 50,
-  min_pair_sessions: 5,
-  auto_status: 'suggested',
-};
-export const ORIGIN_WEIGHT_DEFAULTS: Record<string, number> = {
-  manual: 1.0,
-  rule: 0.85,
-  copurchase: 0.75,
-  llm: 0.6,
-  embedding_similarity: 0.4,
-  coview: 0.35,
-};
+/** §5.14 defaults, from the settings contract (`merchandising_settings.get` shows the same). */
+export const COPURCHASE_DEFAULTS: CopurchaseSettings = DEFAULT_MERCHANDISING_SETTINGS.copurchase;
+export const COVIEW_DEFAULTS: CoviewSettings = DEFAULT_MERCHANDISING_SETTINGS.coview;
+export const ORIGIN_WEIGHT_DEFAULTS: Record<string, number> =
+  DEFAULT_MERCHANDISING_SETTINGS.origin_weights;
 
 /** Stored settings over the defaults; values of the wrong type fall back to the default. */
 export function withDefaults<T extends Record<string, unknown>>(

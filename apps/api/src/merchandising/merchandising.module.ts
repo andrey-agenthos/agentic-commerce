@@ -50,6 +50,8 @@ import {
   relationRuleUpdate,
   relationUnreject,
   relationUpdate,
+  merchandisingSettingsGet,
+  merchandisingSettingsUpdate,
 } from '@commerce/contracts';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import {
@@ -77,6 +79,7 @@ import { relationHandlers } from './relation.handlers.js';
 import { ruleHandlers } from './rule.handlers.js';
 import { MERCHANDISING_RULES_JOB, merchandisingRulesTick } from './rule-runs.js';
 import { placementHandlers } from './placement.handlers.js';
+import { settingsHandlers } from './settings.handlers.js';
 
 const MERCHANDISING_DEPENDENCIES = Symbol('MERCHANDISING_DEPENDENCIES');
 
@@ -134,6 +137,9 @@ export class MerchandisingModule
     this.handlers.implement(merchandisingJobList, rules.jobList);
     this.handlers.implement(merchandisingJobGet, rules.jobGet);
     this.handlers.implement(merchandisingJobCancel, rules.jobCancel);
+    const settings = settingsHandlers(this.deps);
+    this.handlers.implement(merchandisingSettingsGet, settings.get);
+    this.handlers.implement(merchandisingSettingsUpdate, settings.update);
     const mining = miningHandlers(this.deps);
     this.handlers.implement(copurchaseRun, mining.run);
     this.handlers.implement(copurchaseStats, mining.stats);
