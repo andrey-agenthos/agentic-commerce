@@ -1,3 +1,4 @@
+import { decodePublicId } from '@commerce/contracts';
 import { db, newId, runInScope, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateToken } from '../src/api-keys/token.js';
@@ -388,6 +389,119 @@ describe('pages (F21 §9.2)', () => {
     expect(errorOf(deleting)).toMatchObject({
       code: 'CONFIRMATION_REQUIRED',
       details: { affected: { child_pages: 1 } },
+    });
+  });
+
+  it('narrows the list by states, channel, dates, language and audit issues (§12.3)', async () => {
+    const type = await pageType({ name: uniqueName('Lists'), url_prefix: 'lists' });
+    const make = async (extra: Json) => {
+      const made = await app.call(publisher, 'POST', '/page', {
+        page_type_id: type.id,
+        title: uniqueName('Listed'),
+        ...extra,
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      return made.body as { id: string };
+    };
+    const draft = await make({});
+    const live = await make({ status: 'published' });
+    const german = await make({
+      status: 'published',
+      channel_visibility: 'selected',
+      channel_ids: [de.id],
+    });
+    const ids = async (params: Record<string, unknown>, ...filters: Json[]) => {
+      const query = new URLSearchParams({
+        filter: JSON.stringify({ and: [{ page_type_id: { eq: type.id } }, ...filters] }),
+      });
+      for (const [key, value] of Object.entries(params)) query.set(key, String(value));
+      const found = await app.call(publisher, 'GET', `/page?${query.toString()}`);
+      expect(found.status, JSON.stringify(found.body)).toBe(200);
+      return (found.body as { items: { id: string }[] }).items.map((item) => item.id).sort();
+    };
+    const sorted = (...pages: { id: string }[]) => pages.map((page) => page.id).sort();
+
+    expect(await ids({ state: 'published' })).toEqual(sorted(live, german));
+    expect(await ids({ state: 'draft,published' })).toEqual(sorted(draft, live, german));
+    expect(await ids({ state: 'draft,archived' })).toEqual(sorted(draft));
+    expect(await ids({ channel: pl.id })).toEqual(sorted(draft, live));
+    expect(await ids({ channel: `${pl.id},${de.id}` })).toEqual(sorted(draft, live, german));
+    const hourAgo = new Date(Date.now() - hour).toISOString();
+    expect(await ids({}, { published_at: { gte: hourAgo } })).toEqual(sorted(live, german));
+    expect(await ids({}, { published_at: { is_null: true } })).toEqual(sorted(draft));
+
+    const translated = await app.call(publisher, 'POST', `/page/${live.id}/translate`, {
+      locale: 'sr',
+      title: 'Lista',
+    });
+    expect(translated.status, JSON.stringify(translated.body)).toBe(200);
+    expect(await ids({ missing_translation: 'sr' })).toEqual(sorted(draft, german));
+    expect(await ids({ missing_translation: 'sr,hr' })).toEqual(sorted(draft, live, german));
+
+    await app.inEnvironment(async () => {
+      const [run] = await db
+        .insert(schema.seoAuditRun)
+        .values({ trigger: 'manual', status: 'completed' })
+        .returning();
+      await db.insert(schema.seoAuditIssue).values({
+        fingerprint: 'page-list-test',
+        code: 'THIN_CONTENT',
+        severity: 'info',
+        entity_type: 'page',
+        entity_id: decodePublicId('pag', live.id) ?? '',
+        entity_label: 'Listed',
+        details: {},
+        details_hash: '',
+        first_seen_run_id: run?.id ?? '',
+        last_seen_run_id: run?.id ?? '',
+        first_seen_at: new Date(),
+        last_seen_at: new Date(),
+      });
+    });
+    expect(await ids({ has_audit_issues: true })).toEqual(sorted(live));
+    expect(await ids({ has_audit_issues: false })).toEqual(sorted(draft, german));
+  });
+
+  it('publishes, unpublishes and trashes pages in bulk, each on its own (§9.2)', async () => {
+    const type = await pageType({
+      name: uniqueName('Bulk'),
+      url_prefix: 'bulk',
+      is_hierarchical: true,
+    });
+    const make = async (extra: Json = {}) =>
+      (
+        (
+          await app.call(publisher, 'POST', '/page', {
+            page_type_id: type.id,
+            title: uniqueName('Bulk'),
+            ...extra,
+          })
+        ).body as { id: string }
+      ).id;
+    const parent = await make();
+    const child = await make({ parent_page_id: parent });
+    const other = await make();
+    const below = await make({ parent_page_id: other });
+    const bulk = (action: string, ids: string[], key = publisher) =>
+      app.call(key, 'POST', `/page/bulk-${action}`, { ids });
+
+    expect((await bulk('publish', [parent], editor)).status).toBe(403);
+    const missing = 'pag_01hzzzzzzzzzzzzzzzzzzzzzzz';
+    expect((await bulk('publish', [parent, child, missing])).body).toMatchObject({
+      done: 2,
+      errors: [{ id: missing, code: 'NOT_FOUND' }],
+    });
+    expect((await bulk('unpublish', [parent, other])).body).toMatchObject({
+      done: 1,
+      errors: [{ id: other, code: 'STATE_TRANSITION' }],
+    });
+    // The parent goes with its child; one whose child is not selected stays.
+    expect((await bulk('delete', [parent, child, other])).body).toMatchObject({
+      done: 2,
+      errors: [{ id: other, code: 'CONFIRMATION_REQUIRED' }],
+    });
+    expect((await app.call(publisher, 'GET', `/page/${below}`)).body).toMatchObject({
+      state: 'draft',
     });
   });
 

@@ -495,7 +495,7 @@ On main and usable, without the parts listed here.
 | F21.6 Route resolution & auto redirects | Edge export |
 | F21.9 Sitemaps & robots | Choice of page types, leaving out sold-out products, images and language alternates in the entries, cached files |
 | F21.10 SEO audit | References to unpublished items in attributes, links written as paths, issues grouped by check, a run for part of the store |
-| F21.12 Dashboard: content models & pages | Attribute columns and filters in the pages list; translation of text attributes, machine translation; snippet preview |
+| F21.12 Dashboard: content models & pages | Translation of text attributes, machine translation; snippet preview; tree and manual order in the pages list |
 
 ### F22 Search and analytics: partly built
 

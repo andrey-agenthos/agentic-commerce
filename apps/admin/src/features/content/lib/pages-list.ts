@@ -1,7 +1,6 @@
 import { callOperation } from '@commerce/api-client';
 import {
   menuList,
-  pageList,
   pageTypeList,
   REDIRECT_MATCH_TYPE_VALUES,
   REDIRECT_ORIGIN_VALUES,
@@ -11,13 +10,11 @@ import {
   urlRedirectList,
   type MenuSummary,
   type UrlRedirect,
-  type Page,
   type PageType,
 } from '@commerce/contracts';
 import type { BulkRequest, ListDefinition, ListRow } from '../../../shared/list';
 import { contentMessages as m } from './messages';
 
-type PageRow = Page & ListRow;
 type PageTypeRow = PageType & ListRow;
 type MenuListRow = MenuSummary & ListRow;
 type RedirectRow = UrlRedirect & ListRow;
@@ -25,57 +22,6 @@ type RedirectRow = UrlRedirect & ListRow;
 function idsOf(request: BulkRequest): string[] {
   return request.kind === 'ids' ? [...request.ids] : [];
 }
-
-const STATES = {
-  draft: { label: m.state.draft, tone: 'neutral' },
-  scheduled: { label: m.state.scheduled, tone: 'info' },
-  published: { label: m.state.published, tone: 'ok' },
-  expired: { label: m.state.expired, tone: 'warn' },
-  archived: { label: m.state.archived, tone: 'neutral' },
-  trashed: { label: m.state.trashed, tone: 'bad' },
-} as const;
-
-/** F21 §12.3 pages list on the F25.4 framework. */
-export const pagesList: ListDefinition<PageRow> = {
-  resourceKey: 'pages',
-  operation: pageList,
-  title: m.pages.title,
-  resourceName: m.pages.resource,
-  countLabel: m.pages.count,
-  rowLabel: (row) => row.title,
-  rowHref: (row, base) => `${base}/pages/${row.id}`,
-  defaultSort: [{ field: 'updated_at', direction: 'desc' }],
-  columns: [
-    { key: 'title', label: m.pages.columns.title, type: 'link', sortable: true, default: true },
-    { key: 'page_type.name', label: m.pages.columns.type, type: 'text', default: true },
-    {
-      key: 'state',
-      label: m.pages.columns.state,
-      type: 'status',
-      statuses: STATES,
-      default: true,
-    },
-    { key: 'path', label: m.pages.columns.path, type: 'text', default: true },
-    {
-      key: 'updated_at',
-      label: m.pages.columns.updatedAt,
-      type: 'datetime',
-      sortable: true,
-      default: true,
-    },
-  ],
-  filterFields: [{ key: 'title', label: m.pages.filters.title, editor: 'text', ops: ['contains'] }],
-  primaryAction: {
-    label: m.pages.create,
-    href: (base) => `${base}/pages/new`,
-    permission: 'pages:write',
-  },
-  emptyState: {
-    title: m.pages.emptyTitle,
-    body: m.pages.emptyBody,
-    cta: { label: m.pages.create, href: (base) => `${base}/pages/new`, permission: 'pages:write' },
-  },
-};
 
 /** F21 §12.1 content models list. */
 export const pageTypesList: ListDefinition<PageTypeRow> = {
