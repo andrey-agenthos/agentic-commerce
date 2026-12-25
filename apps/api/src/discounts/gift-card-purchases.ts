@@ -14,7 +14,8 @@ import { loadSettings } from './settings.js';
 // `metadata.gift_card.amount` the shopper entered (checked at checkout); recipient, sender,
 // message and `send_at` from the line's `metadata.gift_card` (§8.11.5 checkout line metadata).
 // Physical cards (a gift-card line that requires shipping) are issued `pending` at payment, whatever
-// `gift_card_issue_on` says, and activated as their units are fulfilled (§7.4, §8.11.5).
+// `gift_card_issue_on` says, and activated as their units are fulfilled (§7.4, §8.11.5). Pending
+// cards of units cancelled since (the order cancelled, or units removed by an edit) are deactivated.
 
 export const GIFT_CARDS_ISSUE_JOB = 'gift_cards.issue';
 const MAX_ATTEMPTS = 5;
@@ -22,7 +23,10 @@ const BATCH = 100;
 
 type Environment = { id: string; organization_id: string; store_id: string; type: string };
 type WorkRow = schema.GiftCardOrderWorkRow;
-type Cards = Pick<ReturnType<typeof giftCardHandlers>, 'issuePurchased' | 'activate'>;
+type Cards = Pick<
+  ReturnType<typeof giftCardHandlers>,
+  'issuePurchased' | 'activate' | 'deactivate'
+>;
 type Kind = 'paid' | 'fulfilled';
 
 type Line = Order['lines'][number];
@@ -122,8 +126,38 @@ export async function issueOrderCards(
     }
     if (physical && kind === 'fulfilled')
       done += await activateFulfilled(line, lineId, cards, context);
+    if (physical) done += await deactivateCancelled(order, line, lineId, cards, context);
   }
   return done;
+}
+
+/**
+ * §7.4 pending → deactivated: a line keeps at most as many live cards as units not cancelled; the
+ * newest pending cards beyond that are deactivated (reason `order_cancelled`, or
+ * `order_line_cancelled` when the order lives on). Active cards are never touched here.
+ */
+async function deactivateCancelled(
+  order: Order,
+  line: Line,
+  lineId: string,
+  cards: Cards,
+  context: OperationContext,
+): Promise<number> {
+  const rows = await db
+    .select({ id: schema.giftCard.id, status: schema.giftCard.status })
+    .from(schema.giftCard)
+    .where(eq(schema.giftCard.source_order_line_id, lineId))
+    .orderBy(asc(schema.giftCard.created_at), asc(schema.giftCard.id));
+  const active = rows.filter((row) => row.status === 'active').length;
+  const pending = rows.filter((row) => row.status === 'pending');
+  const keep = Math.max(0, unitsDue(line, 'payment') - active);
+  const reason = order.status === 'cancelled' ? 'order_cancelled' : 'order_line_cancelled';
+  let deactivated = 0;
+  for (const row of pending.slice(keep).reverse()) {
+    await cards.deactivate({ id: encodePublicId('gc', row.id), reason }, context);
+    deactivated += 1;
+  }
+  return deactivated;
 }
 
 /** §7.4 pending → active: as many physical cards of the line as it has fulfilled units. */

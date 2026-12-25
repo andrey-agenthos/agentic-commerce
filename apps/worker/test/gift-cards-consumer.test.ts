@@ -33,6 +33,19 @@ describe('giftCardWorkOf', () => {
     ).toEqual({ orderId: order, kind: 'fulfilled' });
   });
 
+  it('reads a cancelled or edited order again, so pending cards of cancelled units go', () => {
+    const order = newId();
+    const id = encodePublicId('ord', order);
+    expect(giftCardWorkOf(envelope('order.cancelled', { id }))).toEqual({
+      orderId: order,
+      kind: 'paid',
+    });
+    expect(giftCardWorkOf(envelope('order.edited', { order_id: id }))).toEqual({
+      orderId: order,
+      kind: 'paid',
+    });
+  });
+
   it('ignores other events and malformed ids', () => {
     expect(giftCardWorkOf(envelope('order.created', { id: encodePublicId('ord', newId()) }))).toBe(
       null,

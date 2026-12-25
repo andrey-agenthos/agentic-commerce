@@ -440,6 +440,61 @@ describe('purchased cards (§8.11.5)', () => {
       ),
     ).toHaveLength(2);
   });
+
+  it('deactivates the pending cards of cancelled units, never an active one (§7.4)', async () => {
+    const orderId = await paidOrder([{ gross: '50.0000', quantity: 3, shipped: true }]);
+    await queue(orderId, 'paid');
+    const job = module().giftCardPurchases();
+    expect(await job.tick()).toBe(3);
+    const requeue = (change: ReturnType<typeof sql>) =>
+      app.inEnvironment(async () => {
+        await db.execute(change);
+        await db.execute(
+          sql`update gift_card_order_work set processed_at = null where order_id = ${orderId}::uuid`,
+        );
+      });
+    await requeue(
+      sql`update order_line set quantity_fulfilled = 1 where order_id = ${orderId}::uuid`,
+    );
+    await queue(orderId, 'fulfilled');
+    expect(await job.tick()).toBe(1);
+
+    // An edit cancels one unit: the newest pending card goes.
+    await requeue(
+      sql`update order_line set quantity_cancelled = 1 where order_id = ${orderId}::uuid`,
+    );
+    expect(await job.tick()).toBe(1);
+    let cards = await cardsOf(orderId);
+    expect(cards.map((card) => [card.status, card.deactivation_reason])).toEqual([
+      ['active', null],
+      ['pending', null],
+      ['deactivated', 'order_line_cancelled'],
+    ]);
+
+    // The order is cancelled: the last pending card goes, the shipped (active) one stays.
+    await requeue(sql`update sales_order set status = 'cancelled' where id = ${orderId}::uuid`);
+    await app.inEnvironment(() =>
+      db.execute(
+        sql`update order_line set quantity_cancelled = 2 where order_id = ${orderId}::uuid`,
+      ),
+    );
+    expect(await job.tick()).toBe(1);
+    cards = await cardsOf(orderId);
+    expect(cards.map((card) => [card.status, card.deactivation_reason])).toEqual([
+      ['active', null],
+      ['deactivated', 'order_cancelled'],
+      ['deactivated', 'order_line_cancelled'],
+    ]);
+    const deactivated = await app.eventsOf('gift_card.deactivated');
+    expect(
+      deactivated.filter((row) =>
+        cards.some((card) => (row.data as { id?: string }).id === encodePublicId('gc', card.id)),
+      ),
+    ).toHaveLength(2);
+    // Nothing more on a rerun.
+    await requeue(sql`select 1`);
+    expect(await job.tick()).toBe(0);
+  });
 });
 
 describe('expiry and reminders (§7.4, §8.12.1)', () => {

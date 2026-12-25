@@ -5,10 +5,14 @@ import type { ConsumerDefinition } from '@commerce/events';
 /**
  * F13.13 §8.11.5: a paid order or a new fulfillment becomes a row of `gift_card_order_work`; the
  * `gift_cards.issue` job (API) reads the order and issues the cards its gift-card lines bought.
+ * A cancelled or edited order is read again (as `paid` work) so the physical cards still pending
+ * for cancelled units are deactivated (§7.4 `pending → deactivated`).
  */
 const ORDER_WORK: Record<string, 'paid' | 'fulfilled'> = {
   'order.paid': 'paid',
   'order.fulfillment.created': 'fulfilled',
+  'order.cancelled': 'paid',
+  'order.edited': 'paid',
 };
 
 type OrderEventData = { id?: string; order_id?: string; order?: { id?: string } };
@@ -28,10 +32,13 @@ export function giftCardWorkOf(
 export async function queueGiftCardOrder(envelope: EventEnvelope): Promise<boolean> {
   const work = giftCardWorkOf(envelope);
   if (!work) return false;
+  // A later event of the same kind (another fulfillment, a cancellation after payment) queues the
+  // order again: the job is idempotent per order line and unit.
   const inserted = await db.execute(sql`
     insert into gift_card_order_work (id, order_id, kind)
     values (gen_random_uuid(), ${work.orderId}::uuid, ${work.kind})
-    on conflict (environment_id, order_id, kind) do nothing`);
+    on conflict (environment_id, order_id, kind)
+      do update set processed_at = null, attempts = 0, last_error = null`);
   return (inserted.rowCount ?? 0) > 0;
 }
 
