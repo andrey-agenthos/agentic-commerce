@@ -947,12 +947,14 @@ export function pageHandlers(deps: ContentDependencies) {
         } catch (error) {
           if (!(error instanceof ApiError)) throw error;
           throw new ApiError(
-            error.items.map(({ code, field, message, details }) => ({
+            error.items.map(({ code, field, message, message_key, details }) => ({
               code,
               field: `moves[${String(index)}].${field ?? 'id'}`,
               message,
+              messageKey: message_key,
               ...(details === undefined ? {} : { details }),
             })),
+            { status: error.status },
           );
         }
       }

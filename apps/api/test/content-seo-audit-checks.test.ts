@@ -381,6 +381,9 @@ describe('SEO audit of products, menus, files and languages (F21 §8.9.2)', () =
     const total = async () => (await list('include_total=true'))['total_count'];
     expect(await total()).toBe(before.length);
 
+    const [some] = before;
+    const ofOne = (await list(`entity=${some?.entity.id ?? ''}`))['items'] as Issue[];
+    expect(new Set(ofOne.map((issue) => issue.entity.id))).toEqual(new Set([some?.entity.id]));
     const grouped = await list('group_by=code');
     const groups = grouped['groups'] as { code: string; severity: string; count: number }[];
     expect(grouped['items']).toEqual([]);

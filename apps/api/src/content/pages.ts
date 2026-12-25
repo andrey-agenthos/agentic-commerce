@@ -354,7 +354,7 @@ export async function withSeoIssues(environmentId: string, pages: Page[]): Promi
   return pages.map((page) => {
     const counts = { error: 0, warning: 0, info: 0 };
     for (const row of rows) {
-      if (row.id !== null && pag(row.id) === page.id) counts[row.severity] = Number(row.n);
+      if (pag(row.id) === page.id) counts[row.severity] = Number(row.n);
     }
     return { ...page, seo_issues: counts };
   });

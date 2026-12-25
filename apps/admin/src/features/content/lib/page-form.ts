@@ -1,7 +1,12 @@
 import type { Page } from '@commerce/contracts';
 import { docFromBlocks } from '../../attributes';
 import { draftsOf, type AttributeDrafts } from '../../products';
-import { deepEqual } from '../../../shared/form';
+import {
+  deepEqual,
+  entriesFromObject,
+  entriesToObject,
+  type MetadataEntry,
+} from '../../../shared/form';
 import type { PickerOption, RichTextEditor } from '../../../shared/inputs';
 
 export type PageFormValues = {
@@ -24,9 +29,37 @@ export type PageFormValues = {
   og_image: string | null;
   canonical_url: string;
   noindex: boolean;
+  /** Separated by commas. */
+  keywords: string;
+  /** JSON text, "" for none. */
+  structured_data: string;
+  metadata: MetadataEntry[];
+  private_metadata: MetadataEntry[];
 };
 
 export const optionalText = (text: string) => (text.trim() === '' ? null : text.trim());
+
+const keywordsOf = (text: string) => [
+  ...new Set(
+    text
+      .split(',')
+      .map((word) => word.trim())
+      .filter((word) => word !== ''),
+  ),
+];
+
+/** The structured data of the JSON text; null when it is no JSON object. */
+export function overridesFrom(text: string): Record<string, unknown> | null {
+  if (text.trim() === '') return {};
+  try {
+    const value = JSON.parse(text) as unknown;
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 export function pageFormValues(
   page: Page | null,
@@ -51,6 +84,13 @@ export function pageFormValues(
     og_image: page?.seo.og_image_asset_id ?? null,
     canonical_url: page?.seo.canonical_url ?? '',
     noindex: page?.seo.noindex ?? false,
+    keywords: page?.seo.keywords.join(', ') ?? '',
+    structured_data:
+      Object.keys(page?.seo.structured_data_overrides ?? {}).length === 0
+        ? ''
+        : JSON.stringify(page?.seo.structured_data_overrides, null, 2),
+    metadata: entriesFromObject(page?.metadata ?? {}),
+    private_metadata: entriesFromObject(page?.private_metadata ?? {}),
   };
 }
 
@@ -78,5 +118,15 @@ export function changedSettings(next: PageFormValues, base: PageFormValues) {
     ...(next.canonical_url.trim() === base.canonical_url
       ? {}
       : { canonical_url: optionalText(next.canonical_url) }),
+    ...(next.keywords === base.keywords ? {} : { seo_keywords: keywordsOf(next.keywords) }),
+    ...(next.structured_data === base.structured_data
+      ? {}
+      : { structured_data_overrides: overridesFrom(next.structured_data) ?? {} }),
+    ...(deepEqual(next.metadata, base.metadata)
+      ? {}
+      : { metadata: entriesToObject(next.metadata) }),
+    ...(deepEqual(next.private_metadata, base.private_metadata)
+      ? {}
+      : { private_metadata: entriesToObject(next.private_metadata) }),
   };
 }

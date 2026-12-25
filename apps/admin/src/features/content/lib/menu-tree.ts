@@ -63,8 +63,10 @@ export function treeFromRows(rows: readonly MenuRow[]): MenuItemInput[] {
   return roots;
 }
 
+type Nested = { depth: number };
+
 /** The index range of a row and its subtree. */
-function subtree(rows: readonly MenuRow[], index: number): [number, number] {
+function subtree(rows: readonly Nested[], index: number): [number, number] {
   const depth = rows[index]?.depth ?? 0;
   let end = index + 1;
   while (end < rows.length && (rows[end]?.depth ?? 0) > depth) end += 1;
@@ -72,7 +74,11 @@ function subtree(rows: readonly MenuRow[], index: number): [number, number] {
 }
 
 /** Indents a row (and its subtree) under its previous sibling, within `maxDepth`. */
-export function indent(rows: readonly MenuRow[], index: number, maxDepth: number): MenuRow[] {
+export function indent<Row extends Nested>(
+  rows: readonly Row[],
+  index: number,
+  maxDepth: number,
+): Row[] {
   const row = rows[index];
   const previous = rows[index - 1];
   if (!row || !previous || previous.depth < row.depth) return [...rows];
@@ -83,7 +89,7 @@ export function indent(rows: readonly MenuRow[], index: number, maxDepth: number
 }
 
 /** Moves a row (and its subtree) one level up. */
-export function outdent(rows: readonly MenuRow[], index: number): MenuRow[] {
+export function outdent<Row extends Nested>(rows: readonly Row[], index: number): Row[] {
   const row = rows[index];
   if (!row || row.depth === 0) return [...rows];
   const [start, end] = subtree(rows, index);
@@ -91,7 +97,11 @@ export function outdent(rows: readonly MenuRow[], index: number): MenuRow[] {
 }
 
 /** Swaps a row (and its subtree) with its previous (`-1`) or next (`1`) sibling. */
-export function move(rows: readonly MenuRow[], index: number, direction: -1 | 1): MenuRow[] {
+export function move<Row extends Nested>(
+  rows: readonly Row[],
+  index: number,
+  direction: -1 | 1,
+): Row[] {
   const row = rows[index];
   if (!row) return [...rows];
   const [start, end] = subtree(rows, index);
