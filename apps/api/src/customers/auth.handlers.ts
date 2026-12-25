@@ -129,6 +129,34 @@ export function authHandlers(deps: CustomerDependencies) {
     return { ...tokens, customer: await presentStorefrontCustomer(fresh) };
   }
 
+  /**
+   * F20.11 the friend's code: used at once, or kept on the login until the email is proven, so
+   * nobody collects welcome rewards with addresses that are not theirs.
+   */
+  async function signupReferral(
+    context: OperationContext,
+    customer: CustomerRow,
+    loginId: string,
+    code: string,
+    channelId: string,
+    options: { confirmFirst: boolean },
+  ): Promise<'applied' | 'pending_confirmation' | 'not_applied'> {
+    if (!options.confirmFirst) {
+      const applied = await deps.signupReferrals.apply(context, {
+        customerId: customer.id,
+        code,
+        channelId,
+      });
+      return applied ? 'applied' : 'not_applied';
+    }
+    if (!(await deps.signupReferrals.usable(code))) return 'not_applied';
+    await db
+      .update(schema.customerLogin)
+      .set({ pending_referral: { code: code.trim(), channel_id: channelId } })
+      .where(eq(schema.customerLogin.id, loginId));
+    return 'pending_confirmation';
+  }
+
   /** A token of `kinds` for a live customer whose email is still the token's target. */
   async function tokenCustomer(raw: string, kinds: readonly schema.CustomerTokenKind[]) {
     const token = await consumeToken(raw, kinds, deps.now());
@@ -275,9 +303,15 @@ export function authHandlers(deps: CustomerDependencies) {
           })
         : null;
       const presented = tokens?.customer ?? (await presentStorefrontCustomer(customer));
+      const referral = input.referral_code
+        ? await signupReferral(actor, customer, login.id, input.referral_code, channel.id, {
+            confirmFirst: requiresConfirmation,
+          })
+        : null;
       return {
         customer: presented,
         requires_confirmation: requiresConfirmation,
+        referral,
         tokens: tokens
           ? {
               token: tokens.token,

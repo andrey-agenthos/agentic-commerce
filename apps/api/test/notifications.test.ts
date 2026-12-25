@@ -19,7 +19,9 @@ import type { AutomationDependencies } from '../src/automations/ports.js';
 import { seededChannels } from '../src/automations/notification-templates.js';
 import { MessageDispatcher } from '../src/automations/sending.js';
 import { AUTOMATION_DEPENDENCIES } from '../src/automations/tokens.js';
+import { jobContext } from '../src/checkout/auto-complete.js';
 import { AdapterRegistry, type Adapter } from '../src/integrations/adapters.js';
+import { F19ReferralInviteSender } from '../src/loyalty/invite-sender.js';
 import { errorOf, startCatalogApp, type CatalogApp, type Json } from './support/catalog-app.js';
 
 /**
@@ -511,6 +513,75 @@ describe('dispatch of domain events (§8.16)', () => {
       .sort();
     expect(plUsers).toEqual([owner, plOnly].sort());
     expect(inbox[0]?.title).toContain(pl.number);
+  });
+});
+
+describe('loyalty and referrals (F20.11)', () => {
+  const htmlFor = (email: string) =>
+    sends
+      .filter((send) => JSON.stringify(send.input['to']).includes(email))
+      .map((send) => String(send.input['html']));
+
+  it('sends a member their reward code and the referrer their reward', async () => {
+    const email = 'anna.referrer@example.com';
+    const made = ok<{ id: string }>(
+      await app.call(admin, 'POST', '/customer', { email, first_name: 'Anna' }),
+      201,
+    );
+    const reward = {
+      customer_id: made.id,
+      reward_type: 'voucher',
+      points: null,
+      amount: null,
+      voucher_code: 'REF-ANNA-1',
+    };
+    await storeEvent('loyalty.points_redeemed', { ...reward, voucher_code: null }, null);
+    await storeEvent('referral.rewarded', { ...reward, party: 'referee' }, null);
+    await drain();
+    expect(htmlFor(email)).toEqual([]);
+
+    await storeEvent('referral.rewarded', { ...reward, party: 'referrer' }, null);
+    await storeEvent('loyalty.points_redeemed', { ...reward, voucher_code: 'LOY-ANNA-2' }, null);
+    await drain();
+    const html = htmlFor(email);
+    expect(html).toHaveLength(2);
+    expect(html.join()).toContain('REF-ANNA-1');
+    expect(html.join()).toContain('LOY-ANNA-2');
+  });
+
+  it('invites a friend with the referrer’s words as plain text', async () => {
+    const email = 'friend@example.com';
+    await app.inEnvironment(() =>
+      new F19ReferralInviteSender(deps()).send(
+        jobContext({
+          id: app.env.id,
+          organization_id: app.orgId,
+          store_id: app.env.storeId,
+          type: 'production',
+        }),
+        {
+          id: randomUUID(),
+          email,
+          channelId: plChannel.uuid,
+          locale: 'bs',
+          referrerName: 'Anna',
+          message: '<b>Treniraj</b> sa mnom',
+          inviteUrl: 'https://shop.test/?ref=ANNA-FIT',
+          reward: {
+            type: 'store_credit',
+            points: null,
+            amount: { amount: '5.00', currency: 'BAM' },
+          },
+        },
+      ),
+    );
+    const [message] = await messagesFor('referral.invitation');
+    expect(message).toMatchObject({ message_class: 'transactional', locale: 'bs' });
+    await app.inEnvironment(() => dispatcher().dispatchOne(environment(), message?.id ?? ''));
+    const [html] = htmlFor(email);
+    expect(html).toContain('Prihvati poziv');
+    expect(html).toContain('&lt;b&gt;Treniraj&lt;/b&gt;');
+    expect(html).toMatch(/5,00\sKM/);
   });
 });
 

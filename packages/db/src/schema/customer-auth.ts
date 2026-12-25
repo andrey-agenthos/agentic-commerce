@@ -45,6 +45,8 @@ export const customerLogin = pgTable(
     email: citext('email').notNull(),
     is_email_confirmed: boolean('is_email_confirmed').notNull().default(false),
     name: text('name').notNull().default(''),
+    /** F20.11: a friend's referral code given at registration, used once the e-mail is proven. */
+    pending_referral: jsonb('pending_referral').$type<{ code: string; channel_id: string }>(),
   },
   (t) => [
     tenantIsolation('environment'),

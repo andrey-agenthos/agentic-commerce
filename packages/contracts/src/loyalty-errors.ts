@@ -175,6 +175,16 @@ export const LOYALTY_ERRORS = {
       ui_element: 'message',
     }),
   },
+  REFERRAL_INVITE_LIMIT: {
+    status: 429,
+    message: defineMessage({
+      key: 'errors.REFERRAL_INVITE_LIMIT',
+      source: 'Too many invitations. Try again later.',
+      description:
+        'Message of the referral error code REFERRAL_INVITE_LIMIT (10 invitations a day or 50 in 30 days), shown to developers and in the shop when a request fails.',
+      ui_element: 'message',
+    }),
+  },
   REFERRAL_CODE_TAKEN: {
     status: 409,
     message: defineMessage({

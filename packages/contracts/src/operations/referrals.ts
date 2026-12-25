@@ -1,5 +1,5 @@
-// F20 §9.4 and §9.6 referrals (slice F20.11, part 1): the referral program, referrals with their
-// review, referral codes, and the shopper's code, link and friends. Operation names have two parts
+// F20 §9.4 and §9.6 referrals (slice F20.11): the referral program, referrals with their review,
+// referral codes, and the shopper's code, link, friends and invitations. Operation names have two parts
 // (`referral_program.get` for the spec's `referral.program.get`). Handlers: apps/api/src/loyalty.
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
@@ -54,7 +54,10 @@ export const ReferralRewardSchema = z.discriminatedUnion('type', [
 ]);
 export type ReferralReward = z.infer<typeof ReferralRewardSchema>;
 
-/** §5.11.2 fraud settings; part 1 scores the e-mail signals and velocity. */
+/**
+ * §5.11.2 fraud settings. Scored: e-mail signals, velocity, same delivery address and payment with
+ * gift cards only.
+ */
 export const ReferralFraudSettingsSchema = z.object({
   block_disposable_email: z.boolean(),
   normalize_email: z.boolean(),
@@ -85,6 +88,7 @@ const ProgramFields = {
   code_length: z.number().int().min(6).max(16).optional(),
   share_url_template: z.string().min(6).max(500).includes('{code}').optional(),
   share_message: z.string().max(500).nullable().optional(),
+  allow_invites_by_email: z.boolean().optional(),
   terms_url: z.url().max(2000).nullable().optional(),
 };
 
@@ -106,6 +110,7 @@ export const ReferralProgramSchema = z.object({
   code_length: z.number().int(),
   share_url_template: z.string(),
   share_message: z.string().nullable(),
+  allow_invites_by_email: z.boolean(),
   terms_url: z.string().nullable(),
   version: z.number().int(),
   created_at: Timestamp,
@@ -188,11 +193,22 @@ const FraudSignalSchema = z.object({
   detail: z.string().nullable(),
 });
 
+const ReferralPersonSchema = z.object({
+  first_name: z.string().nullable(),
+  last_name: z.string().nullable(),
+  email: z.string(),
+});
+
+const ReferralAmountSchema = z.object({ amount: z.string(), currency: z.string() });
+
 export const ReferralSchema = z.object({
   id: z.string(),
   code: z.string(),
   referrer_customer_id: z.string(),
   referee_customer_id: z.string().nullable(),
+  /** Name and e-mail of both sides; null without `customers:read`. */
+  referrer: ReferralPersonSchema.nullable(),
+  referee: ReferralPersonSchema.nullable(),
   referee_email: z.string().nullable(),
   source: z.enum(REFERRAL_SOURCE_VALUES),
   status: z.enum(REFERRAL_STATUS_VALUES),
@@ -210,6 +226,10 @@ export const ReferralSchema = z.object({
   referrer_reward: ReferralRewardSchema.nullable(),
   referee_reward: ReferralRewardSchema.nullable(),
   referee_reward_issued_at: Timestamp.nullable(),
+  /** The friend's welcome code (F13), when the welcome reward is a voucher. */
+  referee_voucher_code_id: z.string().nullable(),
+  referrer_store_credit: ReferralAmountSchema.nullable(),
+  referee_store_credit: ReferralAmountSchema.nullable(),
   version: z.number().int(),
   created_at: Timestamp,
   updated_at: Timestamp,
@@ -222,9 +242,13 @@ export const referralList = registry.define({
   kind: 'list',
   title: 'List referrals',
   summary:
-    'Referrals, newest first: filter by `status` (the review queue is `on_hold`), `referrer_customer_id` and `referee_customer_id`.',
+    'Referrals, newest first (or by `fraud_score`): filter by `status` (the review queue is `on_hold`), `source`, `min_fraud_score`, `created_from`, `created_to`, `referrer_customer_id` and `referee_customer_id`.',
   input: listInput({
     status: z.enum(REFERRAL_STATUS_VALUES).optional(),
+    source: z.enum(REFERRAL_SOURCE_VALUES).optional(),
+    min_fraud_score: z.coerce.number().int().min(0).max(100).optional(),
+    created_from: Timestamp.optional(),
+    created_to: Timestamp.optional(),
     referrer_customer_id: Ref.optional(),
     referee_customer_id: Ref.optional(),
   }),
@@ -264,17 +288,42 @@ export const referralReject = registry.define({
   kind: 'action',
   title: 'Reject a referral',
   summary:
-    'Rejects a referral that is not rewarded yet (reason `manual`); the referrer gets nothing and the friend keeps a reward already given. STATE_TRANSITION once rewarded, rejected or expired.',
-  input: z.object({ id: Ref, note: z.string().max(1000).optional() }),
-  output: ReferralSchema,
+    'Rejects a referral that is not rewarded yet (`reason`: `manual` by default, or `fraud`); the referrer gets nothing. The friend keeps a reward already given, unless `revoke_referee_voucher` turns off their welcome code; a code that was used stays (`referee_voucher_revoked: false`). STATE_TRANSITION once rewarded, rejected or expired.',
+  input: z.object({
+    id: Ref,
+    reason: z.enum(['manual', 'fraud']).optional(),
+    note: z.string().max(1000).optional(),
+    revoke_referee_voucher: z.boolean().optional(),
+  }),
+  output: ReferralSchema.extend({ referee_voucher_revoked: z.boolean() }),
   permissions: ['loyalty:manage_referrals'],
   destructive: true,
   http: { method: 'POST', path: '/referrals/{id}/reject' },
 });
 
+export const referralCreateManual = registry.define({
+  name: 'referral.create_manual',
+  surface: 'admin',
+  kind: 'create',
+  title: 'Add a referral',
+  summary:
+    'Links a friend to a referrer when the code was not used (source `admin`). The rules of a code apply: REFERRAL_SELF_REFERRAL, REFERRAL_NOT_ELIGIBLE, REFERRAL_ALREADY_REFERRED, REFERRAL_PROGRAM_INACTIVE. A welcome reward on signup is given at once; store credit needs `channel_id` for the currency. `skip_fraud` gives score 0 and the first order is not held for review.',
+  input: z.object({
+    referrer_customer_id: Ref,
+    referee_customer_id: Ref,
+    channel_id: Ref.optional(),
+    skip_fraud: z.boolean().optional(),
+  }),
+  output: ReferralSchema,
+  permissions: ['loyalty:manage_referrals'],
+  http: { method: 'POST', path: '/referrals', success: 201 },
+});
+
 export const ReferralCodeSchema = z.object({
   id: z.string(),
   customer_id: z.string(),
+  /** Name and e-mail of the referrer; null without `customers:read`. */
+  customer: ReferralPersonSchema.nullable(),
   code: z.string(),
   is_vanity: z.boolean(),
   status: z.enum(['active', 'disabled']),
@@ -313,6 +362,25 @@ export const referralCodeRegenerate = registry.define({
   http: { method: 'POST', path: '/referrals/codes/regenerate' },
 });
 
+export const referralCodeSetVanity = registry.define({
+  name: 'referral_code.set_vanity',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Give a referrer a readable code',
+  summary:
+    'Gives the customer a readable code (4 to 32 letters, digits and dashes, e.g. ANNA-FIT) next to their random one; it replaces an earlier readable code. REFERRAL_CODE_TAKEN when another customer or a discount code has it, or it is reserved.',
+  input: z.object({
+    customer_id: Ref,
+    code: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9-]{4,32}$/),
+  }),
+  output: ReferralCodeSchema,
+  permissions: ['loyalty:write'],
+  http: { method: 'PUT', path: '/referrals/codes/vanity' },
+});
+
 export const referralCodeDisable = registry.define({
   name: 'referral_code.disable',
   surface: 'admin',
@@ -341,6 +409,8 @@ export const StorefrontReferralMeSchema = z.object({
   referrer_reward: RewardSummarySchema,
   referee_reward: RewardSummarySchema,
   terms_url: z.string().nullable(),
+  /** Invitations by e-mail, when the program allows them. */
+  invites: z.object({ enabled: z.boolean(), remaining_today: z.number().int() }),
   stats: z.object({
     clicks: z.number().int(),
     signups: z.number().int(),
@@ -353,6 +423,8 @@ export const StorefrontReferralMeSchema = z.object({
       masked_email: z.string().nullable(),
       status: z.enum(REFERRAL_STATUS_VALUES),
       created_at: Timestamp,
+      /** The shopper's own discount code for this friend, once rewarded. */
+      reward_code: z.string().nullable(),
     }),
   ),
 });
@@ -420,6 +492,23 @@ export const storefrontReferralApplyCode = registry.define({
   }),
   permissions: [],
   http: { method: 'POST', path: '/referrals/me/apply' },
+});
+
+export const storefrontReferralInviteSend = registry.define({
+  name: 'storefront_referral.invite_send',
+  surface: 'storefront',
+  kind: 'action',
+  title: 'Invite friends by e-mail',
+  summary:
+    "Sends the signed-in shopper's friends an invitation with the share link and an optional message without links. At most 5 addresses at once, 10 a day and 50 in 30 days (REFERRAL_INVITE_LIMIT, nothing is sent); an address invited in the last 30 days gets nothing again. The answer never says whether an address has an account. REFERRAL_PROGRAM_INACTIVE also when the program does not allow invitations.",
+  input: z.object({
+    channel: Ref,
+    emails: z.array(z.email().max(320)).min(1).max(5),
+    message: z.string().trim().max(300).optional(),
+  }),
+  output: z.object({ ok: z.literal(true), remaining_today: z.number().int() }),
+  permissions: [],
+  http: { method: 'POST', path: '/referrals/me/invites' },
 });
 
 const SAMPLE = 'rfl_2KqX7mQ2nWc9RtYb1KzLpE';
@@ -492,6 +581,8 @@ export const referralRewarded = eventRegistry.define({
     reward_type: z.enum(['points', 'voucher', 'store_credit']),
     points: z.number().int().nullable(),
     voucher_code_id: z.string().nullable(),
+    /** The personal code, for the reward e-mail (subscribers need loyalty:read). */
+    voucher_code: z.string().nullable(),
     store_credit_amount: z.object({ amount: z.string(), currency: z.string() }).nullable(),
   }),
   sample: {
@@ -501,6 +592,7 @@ export const referralRewarded = eventRegistry.define({
     reward_type: 'points',
     points: 500,
     voucher_code_id: null,
+    voucher_code: null,
     store_credit_amount: null,
   },
   requiredPermission: 'loyalty:read',

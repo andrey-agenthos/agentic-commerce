@@ -801,6 +801,24 @@ export async function requestsFor(
     return out;
   }
 
+  // F20: the member's reward code, points that became available and the referrer's reward.
+  if (trigger.event_type.startsWith('loyalty.') || trigger.event_type === 'referral.rewarded') {
+    const customerId = rawId('cus', data['customer_id']);
+    if (!customerId) return [];
+    if (trigger.event_type === 'referral.rewarded' && data['party'] !== 'referrer') return [];
+    const code = data['voucher_code'];
+    if (trigger.event_type === 'loyalty.points_redeemed' && typeof code !== 'string') return [];
+    return entries
+      .filter((entry) => entry.audience === 'customer')
+      .map((entry) => ({
+        ...base,
+        key: entry.key,
+        recipient: { customerId },
+        data: { trigger: { ...data, code: code ?? null } },
+        subjectId: customerId,
+      }));
+  }
+
   // Staff alerts on other events (stock.low, review.submitted, payment.dispute.opened, …).
   for (const entry of entries) {
     if (entry.audience !== 'staff') continue;

@@ -24,6 +24,7 @@ import {
   timestamptz,
   type ActorType,
 } from '../columns.js';
+import { newId } from '../id.js';
 import { channel } from './channels.js';
 import { customer } from './customers.js';
 import { giftCard, promotion, storeCreditAccount, voucher, voucherCode } from './discounts.js';
@@ -1057,6 +1058,29 @@ export const referralCode = pgTable(
   ],
 );
 
+/** F20.11 part 2: invitations sent, for the limits per customer and per friend; no address is kept. */
+export const referralInvitation = pgTable(
+  'referral_invitation',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    referral_program_id: uuid('referral_program_id')
+      .notNull()
+      .references(() => referralProgram.id, { onDelete: 'cascade' }),
+    customer_id: uuid('customer_id')
+      .notNull()
+      .references(() => customer.id, { onDelete: 'cascade' }),
+    /** sha256 of the normalized e-mail (§8.11 `norm_email`). */
+    email_hash: text('email_hash').notNull(),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    index('referral_invitation_customer').on(t.environment_id, t.customer_id, t.created_at.desc()),
+    index('referral_invitation_email').on(t.environment_id, t.email_hash, t.created_at.desc()),
+  ],
+);
+
 export const REFERRAL_SOURCES = [
   'link',
   'code_at_signup',
@@ -1132,6 +1156,7 @@ export const referral = pgTable(
     ),
     referrer_voucher_code_id: uuid('referrer_voucher_code_id').references(() => voucherCode.id),
     referee_voucher_code_id: uuid('referee_voucher_code_id').references(() => voucherCode.id),
+    referrer_voucher_code: text('referrer_voucher_code'),
     referee_voucher_code: text('referee_voucher_code'),
     referrer_store_credit_amount: numeric('referrer_store_credit_amount', {
       precision: 19,

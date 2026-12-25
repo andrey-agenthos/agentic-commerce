@@ -133,9 +133,12 @@ import { GROUPS_JOB, groupsTick } from './groups.js';
 import { REVIEW_REQUESTS_JOB, reviewRequestsTick } from './review-requests.js';
 import { noteHandlers } from './note.handlers.js';
 import {
+  LateBoundSignupReferrals,
   resolveCustomerDependencies,
+  SIGNUP_REFERRALS,
   type CustomerDependencies,
   type CustomersModuleOptions,
+  type SignupReferrals,
 } from './ports.js';
 import { customerTokenValidator } from './shopper-sessions.js';
 import { RFM_JOB, rfmTick, statsHandlers } from './stats.js';
@@ -182,6 +185,15 @@ export class CustomersModule
         this.deps.marketingOptIn.bind(this.moduleRef.get(MarketingOptInService, { strict: false }));
       } catch {
         // No automations module (narrow test apps): the box records nothing.
+      }
+    }
+    if (this.deps.signupReferrals instanceof LateBoundSignupReferrals) {
+      try {
+        this.deps.signupReferrals.bind(
+          this.moduleRef.get<SignupReferrals>(SIGNUP_REFERRALS, { strict: false }),
+        );
+      } catch {
+        // No loyalty module (narrow test apps): referral codes are not used.
       }
     }
     const c = customerHandlers(this.deps);

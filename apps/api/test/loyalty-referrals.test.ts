@@ -1,5 +1,5 @@
 import { encodePublicId, type Order } from '@commerce/contracts';
-import { db, newId, runInScope, schema } from '@commerce/db';
+import { db, newId, runInScope, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateToken } from '../src/api-keys/token.js';
 import { jobContext } from '../src/checkout/auto-complete.js';
@@ -9,10 +9,11 @@ import { referralOrderWork } from '../src/loyalty/referrals.js';
 import { errorOf, startCatalogApp, type CatalogApp, type Json } from './support/catalog-app.js';
 
 /**
- * F20.11 referrals (part 1): the shopper's code and link, a friend using it with the welcome
+ * F20.11 referrals: the shopper's code and link, a friend using it with the welcome
  * reward, self-referral by normalized e-mail (AC-F20-27), the first order qualifying after the
  * return window and the referrer rewarded (AC-F20-25), the minimum, the referrer cap (AC-F20-28)
- * and a referral held for review. Orders are given as `order.get` would answer them.
+ * and a referral held for review; the code at registration, readable codes, referrals added by staff,
+ * invitations by e-mail and the delivery address and gift card fraud signals. Orders are given as `order.get` would answer them.
  */
 
 const PASSWORD = 'Crveni konj 2026!';
@@ -29,7 +30,7 @@ const ok = <T>(result: Result, status = 200): T => {
   expect(result.status, JSON.stringify(result.body)).toBe(status);
   return result.body as unknown as T;
 };
-const call = (method: 'GET' | 'POST' | 'PATCH', url: string, body?: Json) =>
+const call = (method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, body?: Json) =>
   app.call(admin, method, url, body);
 const code = (result: Result) => errorOf(result)?.code;
 
@@ -50,13 +51,20 @@ async function sf(path: string, token?: string, body?: Json, method: 'GET' | 'PO
 
 type Shopper = { id: string; token: string };
 
-async function register(email: string, firstName = 'Ana'): Promise<Shopper> {
-  const made = ok<{ customer: { id: string } }>(
+type Registered = { customer: { id: string }; referral: string | null };
+
+async function register(
+  email: string,
+  firstName = 'Ana',
+  referralCode?: string,
+): Promise<Shopper & { referral: string | null }> {
+  const made = ok<Registered>(
     await sf('/customer/register', undefined, {
       email,
       password: PASSWORD,
       first_name: firstName,
       channel: channelId,
+      ...(referralCode ? { referral_code: referralCode } : {}),
     }),
   );
   const requested = (await app.eventsOf('customer.confirmation_requested'))
@@ -65,13 +73,13 @@ async function register(email: string, firstName = 'Ana'): Promise<Shopper> {
   const confirmed = ok<{ tokens: { token: string } }>(
     await sf('/customer/confirm-account', undefined, { token: requested?.['token'] }),
   );
-  return { id: made.customer.id, token: confirmed.tokens.token };
+  return { id: made.customer.id, token: confirmed.tokens.token, referral: made.referral };
 }
 
 const apply = (shopper: Shopper, value: string) =>
   sf('/referrals/me/apply', shopper.token, { code: value, channel: channelId });
 
-function order(customerId: string, net: string): Order {
+function order(customerId: string, net: string, extra: Partial<Order> = {}): Order {
   return {
     id: encodePublicId('ord', newId()),
     origin: 'checkout',
@@ -96,9 +104,12 @@ function order(customerId: string, net: string): Order {
       shipping: { net: '0.00', gross: '0.00' },
       total: { net: '1000.00', gross: '1000.00' },
     },
+    payment: { gift_card_tender: '0.00', store_credit_tender: '0.00' },
+    shipping_address: null,
     refunds: [],
     placed_at: new Date().toISOString(),
     created_at: new Date().toISOString(),
+    ...extra,
   } as unknown as Order;
 }
 
@@ -129,6 +140,11 @@ type Referral = {
   rejected_reason: string | null;
   qualifies_at: string | null;
   fraud_score: number;
+  fraud_signals: { signal: string }[];
+  source: string;
+  referee: { first_name: string | null; email: string } | null;
+  referee_voucher_code_id: string | null;
+  referee_store_credit: { amount: string } | null;
 };
 const referralOf = async (customerId: string) => {
   const list = ok<{ items: (Referral & { referee_customer_id: string })[] }>(
@@ -149,6 +165,11 @@ beforeAll(async () => {
     'loyalty:write',
     'loyalty:manage_referrals',
     'customers:read',
+    'customers:write',
+    'customers:configure',
+    'discounts:read',
+    'discounts:write',
+    'discounts:publish',
   ]);
   const channel = await app.seedChannel('RFL', 'BAM');
   channelId = channel.id;
@@ -361,5 +382,319 @@ describe('F20.11 referrals', () => {
     }>(await sf(`/referrals/me?channel=${channelId}`, anna.token, undefined, 'GET'));
     expect(me.stats).toMatchObject({ signups: 4, rewarded: 1, points_earned: 500 });
     expect(me.referrals.map((item) => item.masked_email)).toContain('m***@example.com');
+  });
+});
+
+type Me = {
+  code: string;
+  invites: { enabled: boolean; remaining_today: number };
+  stats: { signups: number };
+  referrals: { reward_code: string | null }[];
+};
+const meOf = async (shopper: Shopper) =>
+  ok<Me>(await sf(`/referrals/me?channel=${channelId}`, shopper.token, undefined, 'GET'));
+
+describe('F20.11 referral code at registration', () => {
+  it('keeps the code until the e-mail is proven, and never stops a registration', async () => {
+    const before = (await app.eventsOf('store_credit.credited')).length;
+    const made = ok<Registered>(
+      await sf('/customer/register', undefined, {
+        email: 'lana@example.com',
+        password: PASSWORD,
+        first_name: 'Lana',
+        channel: channelId,
+        referral_code: annaCode.toLowerCase(),
+      }),
+    );
+    expect(made.referral).toBe('pending_confirmation');
+    expect(await app.eventsOf('store_credit.credited')).toHaveLength(before);
+    const requested = (await app.eventsOf('customer.confirmation_requested'))
+      .map((row) => row.data as Json)
+      .find((data) => data['customer_id'] === made.customer.id || data['id'] === made.customer.id);
+    ok(await sf('/customer/confirm-account', undefined, { token: requested?.['token'] }));
+    expect(await referralOf(made.customer.id)).toMatchObject({
+      status: 'pending',
+      source: 'code_at_signup',
+      referee: { first_name: 'Lana', email: 'lana@example.com' },
+      referee_store_credit: { amount: '5.00' },
+    });
+    expect(await app.eventsOf('store_credit.credited')).toHaveLength(before + 1);
+
+    expect((await register('dino@example.com', 'Dino', 'NOPE1234')).referral).toBe('not_applied');
+    // The referrer's own second address waits like any other and gives nothing.
+    const twin = await register('ann.a@gmail.com', 'Anna', annaCode);
+    expect(twin.referral).toBe('pending_confirmation');
+    await expect(referralOf(twin.id)).rejects.toThrow('no referral');
+  });
+
+  it('uses the code at once when shoppers sign in without confirmation', async () => {
+    ok(await call('PATCH', '/customer-account-settings', { require_email_confirmation: false }));
+    const signUp = async (email: string, referralCode?: string) =>
+      ok<Registered>(
+        await sf('/customer/register', undefined, {
+          email,
+          password: PASSWORD,
+          channel: channelId,
+          ...(referralCode ? { referral_code: referralCode } : {}),
+        }),
+      );
+    const made = await signUp('sara@example.com', annaCode);
+    expect(made.referral).toBe('applied');
+    expect((await referralOf(made.customer.id)).status).toBe('pending');
+    expect((await signUp('an.na@gmail.com', annaCode)).referral).toBe('not_applied');
+    expect((await signUp('ivo@example.com')).referral).toBeNull();
+    ok(await call('PATCH', '/customer-account-settings', { require_email_confirmation: true }));
+  });
+});
+
+describe('F20.11 codes and referrals by staff', () => {
+  const vanity = (customer: Shopper, value: string) =>
+    call('PUT', '/referrals/codes/vanity', { customer_id: customer.id, code: value });
+
+  it('gives a referrer one readable code next to the random one', async () => {
+    ok(
+      await call('POST', '/voucher', {
+        name: 'Zima',
+        type: 'entire_order',
+        reward_value_type: 'percentage',
+        reward_value: '10',
+        codes: [{ code: 'ZIMA-2026' }],
+        channel_listings: [{ channel_id: channelId }],
+      }),
+      201,
+    );
+    const first = ok<{ code: string; is_vanity: boolean; customer: { email: string } }>(
+      await vanity(anna, 'anna-fit'),
+    );
+    expect(first).toMatchObject({
+      code: 'ANNA-FIT',
+      is_vanity: true,
+      customer: { email: 'anna+x@gmail.com' },
+    });
+    expect((await meOf(anna)).code).toBe('ANNA-FIT');
+    const other = await register('vedran@example.com', 'Vedran');
+    expect(code(await vanity(other, 'Anna-Fit'))).toBe('REFERRAL_CODE_TAKEN');
+    expect(code(await vanity(other, 'zima-2026'))).toBe('REFERRAL_CODE_TAKEN');
+    expect(code(await vanity(other, 'admin'))).toBe('REFERRAL_CODE_TAKEN');
+
+    ok(await vanity(anna, 'ANNA-GYM'));
+    expect(code(await apply(other, 'ANNA-FIT'))).toBe('REFERRAL_CODE_INVALID');
+    ok(await vanity(anna, 'ANNA-FIT'));
+    const signups = (await meOf(anna)).stats.signups;
+    ok(await apply(other, 'anna-fit'));
+    // The random code still works and the counts cover every code.
+    const random = await register('goran@example.com', 'Goran');
+    ok(await apply(random, annaCode));
+    expect((await meOf(anna)).stats.signups).toBe(signups + 2);
+  });
+
+  it('adds a referral without the fraud hold, under the same rules', async () => {
+    const friend = await register('mia@mailinator.com', 'Mia');
+    const add = (body: Json) =>
+      call('POST', '/referrals', {
+        referrer_customer_id: anna.id,
+        referee_customer_id: friend.id,
+        skip_fraud: true,
+        ...body,
+      });
+    expect(errorOf(await add({}))).toMatchObject({ code: 'INVALID', field: 'channel_id' });
+    expect(code(await add({ referee_customer_id: anna.id, channel_id: channelId }))).toBe(
+      'REFERRAL_SELF_REFERRAL',
+    );
+    const added = ok<Referral>(await add({ channel_id: channelId }), 201);
+    expect(added).toMatchObject({
+      source: 'admin',
+      status: 'pending',
+      fraud_score: 0,
+      referee_store_credit: { amount: '5.00' },
+    });
+    expect(code(await add({ channel_id: channelId }))).toBe('REFERRAL_ALREADY_REFERRED');
+    await work('paid', order(friend.id, '120.00'));
+    expect((await referralOf(friend.id)).status).toBe('awaiting_qualification');
+  });
+
+  it('filters, sorts and rejects with the unused welcome code turned off', async () => {
+    const voucher = async (activate: boolean) =>
+      ok<{ id: string }>(
+        await call('POST', '/voucher', {
+          name: 'Dobrodošli',
+          type: 'entire_order',
+          reward_value_type: 'percentage',
+          reward_value: '10',
+          channel_listings: [{ channel_id: channelId }],
+          activate,
+        }),
+        201,
+      );
+    const draft = await voucher(false);
+    const refused = await call('PATCH', '/referrals/program', {
+      referee_reward: { type: 'voucher', voucher_template_id: draft.id, validity_days: 30 },
+    });
+    expect(errorOf(refused)?.field).toBe('referee_reward.voucher_template_id');
+    const template = await voucher(true);
+    ok(
+      await call('PATCH', '/referrals/program', {
+        referee_reward: { type: 'voucher', voucher_template_id: template.id, validity_days: 30 },
+      }),
+    );
+    const friend = await register('tea@example.com', 'Tea');
+    const applied = ok<{ referee_voucher_code: string }>(await apply(friend, annaCode));
+    expect(applied.referee_voucher_code).toBeTruthy();
+    const referral = await referralOf(friend.id);
+    expect(referral.referee_voucher_code_id).toMatch(/^vcc_/);
+    const rejected = ok<Referral & { referee_voucher_revoked: boolean }>(
+      await call('POST', `/referrals/${referral.id}/reject`, {
+        reason: 'fraud',
+        revoke_referee_voucher: true,
+      }),
+    );
+    expect(rejected).toMatchObject({ rejected_reason: 'fraud', referee_voucher_revoked: true });
+    const codes = ok<{ items: { code: string; is_active: boolean }[] }>(
+      await call('GET', `/voucher/${template.id}/codes`),
+    );
+    expect(codes.items.find((item) => item.code === applied.referee_voucher_code)?.is_active).toBe(
+      false,
+    );
+
+    const list = async (query: string) =>
+      ok<{ items: Referral[] }>(await call('GET', `/referrals?${query}`)).items;
+    expect((await list('source=admin')).map((item) => item.source)).toEqual(['admin']);
+    const scored = await list(
+      `min_fraud_score=1&sort=${encodeURIComponent('[{"field":"fraud_score","direction":"desc"}]')}`,
+    );
+    expect(scored.length).toBeGreaterThan(0);
+    expect(scored.map((item) => item.fraud_score)).toEqual(
+      scored.map((item) => item.fraud_score).sort((a, b) => b - a),
+    );
+    expect(await list(`created_from=${new Date(Date.now() + DAY).toISOString()}`)).toEqual([]);
+  });
+});
+
+describe('F20.11 fraud signals of the first order (§8.11)', () => {
+  it('finds the referrer’s address and an order paid with gift cards only', async () => {
+    ok(
+      await sf('/customer/me/addresses', anna.token, {
+        first_name: 'Anna',
+        last_name: 'Anić',
+        street_address_1: 'Đure Đakovića 12',
+        city: 'Sarajevo',
+        postal_code: '71000',
+        country: 'BA',
+      }),
+      201,
+    );
+    ok(
+      await call('PATCH', '/referrals/program', {
+        referee_reward: { type: 'none' },
+        fraud_settings: {
+          block_disposable_email: true,
+          normalize_email: true,
+          checks: {},
+          velocity: { max_referrals_per_referrer_per_day: 1000 },
+          weights: { same_address: 30, gift_card_only_payment: 15 },
+          hold_threshold: 40,
+          reject_threshold: 90,
+          auto_reject: false,
+        },
+      }),
+    );
+    const near = await register('luka@example.com', 'Luka');
+    ok(await apply(near, annaCode));
+    await work(
+      'paid',
+      order(near.id, '1000.00', {
+        shipping_address: {
+          street_address_1: 'DURE DAKOVICA, 12',
+          postal_code: '71 000',
+          country: 'BA',
+        } as Order['shipping_address'],
+        payment: { gift_card_tender: '900.00', store_credit_tender: '100.00' } as Order['payment'],
+      }),
+    );
+    const held = await referralOf(near.id);
+    expect(held).toMatchObject({ status: 'on_hold', fraud_score: 45 });
+    expect(held.fraud_signals.map((signal) => signal.signal).sort()).toEqual([
+      'gift_card_only_payment',
+      'same_address',
+    ]);
+    const far = await register('ema@example.com', 'Ema');
+    ok(await apply(far, annaCode));
+    await work(
+      'paid',
+      order(far.id, '1000.00', {
+        shipping_address: {
+          street_address_1: 'Titova 1',
+          postal_code: '71000',
+          country: 'BA',
+        } as Order['shipping_address'],
+      }),
+    );
+    expect(await referralOf(far.id)).toMatchObject({
+      status: 'awaiting_qualification',
+      fraud_score: 0,
+    });
+  });
+});
+
+describe('F20.11 invitations by e-mail', () => {
+  const invite = (shopper: Shopper, emails: string[], message?: string) =>
+    sf('/referrals/me/invites', shopper.token, {
+      channel: channelId,
+      emails,
+      ...(message ? { message } : {}),
+    });
+  const sent = async () =>
+    (
+      await app.inEnvironment(() =>
+        db
+          .select()
+          .from(schema.message)
+          .where(sql`notification_key = 'referral.invitation'`),
+      )
+    ).length;
+
+  it('sends them only when the program allows it, without links', async () => {
+    expect((await meOf(anna)).invites).toEqual({ enabled: false, remaining_today: 0 });
+    expect(code(await invite(anna, ['x1@example.com']))).toBe('REFERRAL_PROGRAM_INACTIVE');
+    ok(await call('PATCH', '/referrals/program', { allow_invites_by_email: true }));
+    expect(code(await invite(anna, ['x1@example.com'], 'Vidi https://zlo.example'))).toBe(
+      'INVALID',
+    );
+    expect(await sent()).toBe(0);
+  });
+
+  it('invites a friend once in 30 days, up to 10 a day', async () => {
+    const friends = ['x1@example.com', 'X1@example.com', 'x2@example.com', 'anna@gmail.com'];
+    const first = ok<{ remaining_today: number }>(await invite(anna, friends, 'Treniraj sa mnom'));
+    expect(first.remaining_today).toBe(8);
+    expect(await sent()).toBe(2);
+    // Again, and from someone else: the answer is the same, no second e-mail goes out.
+    expect(ok<{ remaining_today: number }>(await invite(anna, ['x1@example.com']))).toMatchObject({
+      remaining_today: 7,
+    });
+    const other = await register('nedim@example.com', 'Nedim');
+    ok(await invite(other, ['x2@example.com']));
+    expect(await sent()).toBe(2);
+    ok(
+      await invite(
+        anna,
+        ['y1', 'y2', 'y3', 'y4', 'y5'].map((name) => `${name}@example.com`),
+      ),
+    );
+    expect(
+      code(
+        await invite(
+          anna,
+          ['z1', 'z2', 'z3'].map((name) => `${name}@example.com`),
+        ),
+      ),
+    ).toBe('REFERRAL_INVITE_LIMIT');
+    expect(await sent()).toBe(7);
+    expect((await meOf(anna)).invites).toEqual({ enabled: true, remaining_today: 2 });
+    const stored = await app.inEnvironment(() => db.select().from(schema.referralInvitation));
+    expect(JSON.stringify(stored)).not.toContain('@');
+
+    const friend = await register('x1@example.com', 'Iks', annaCode);
+    expect((await referralOf(friend.id)).source).toBe('email_invite');
   });
 });

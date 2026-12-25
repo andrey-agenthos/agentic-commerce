@@ -228,7 +228,7 @@ export async function proveEmail(
   if (!login.is_email_confirmed) {
     await db
       .update(schema.customerLogin)
-      .set({ is_email_confirmed: true })
+      .set({ is_email_confirmed: true, pending_referral: null })
       .where(eq(schema.customerLogin.id, login.id));
   }
   if (customer.is_email_confirmed && !customer.is_guest_profile) return customer;
@@ -259,6 +259,14 @@ export async function proveEmail(
     await emit(context, 'customer.account_claimed', customer.id, {
       customer_id: cus(customer.id),
       orders_linked: ordersLinked,
+    });
+  }
+  // F20.11: the friend's code given at registration waited for this proof.
+  if (login.pending_referral) {
+    await deps.signupReferrals.apply(context, {
+      customerId: customer.id,
+      code: login.pending_referral.code,
+      channelId: login.pending_referral.channel_id,
     });
   }
   return updated;

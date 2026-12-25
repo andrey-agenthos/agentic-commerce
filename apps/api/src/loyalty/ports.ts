@@ -1,5 +1,6 @@
 import type { Redis } from 'ioredis';
 import type { AuditWriter } from '../audit/ports.js';
+import type { OperationContext } from '../gateway/handlers.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { DatabaseLoyaltyChannels } from '../channels/loyalty-links.js';
 import { DatabaseLoyaltyCustomers } from '../customers/loyalty-links.js';
@@ -17,7 +18,17 @@ export type LoyaltyCustomer = {
   status: string;
 };
 
+/** The parts of an address the referral fraud score compares (§8.11 `address_hash`). */
+export type ComparableAddress = {
+  street_address_1?: string | null;
+  street_address_2?: string | null;
+  postal_code?: string | null;
+  country?: string | null;
+};
+
 export interface LoyaltyCustomers {
+  /** The saved addresses of a customer (at most 100). */
+  addresses(environmentId: string, customerId: string): Promise<ComparableAddress[]>;
   /** The customers among `ids` (raw uuids) of the environment. */
   find(environmentId: string, ids: readonly string[]): Promise<Map<string, LoyaltyCustomer>>;
   /**
@@ -64,12 +75,42 @@ export interface LoyaltyChannels {
   timezone(environmentId: string): Promise<string>;
 }
 
+/** One invitation of a referrer to a friend (§9.6 `referral.invite_send`). */
+export type ReferralInvitation = {
+  id: string;
+  email: string;
+  channelId: string;
+  locale: string | null;
+  referrerName: string;
+  message: string | null;
+  inviteUrl: string;
+  /** What the friend gets, as `referral.validate_code` answers it. */
+  reward: {
+    type: 'points' | 'voucher' | 'store_credit' | 'none';
+    points: number | null;
+    amount: { amount: string; currency: string } | null;
+  };
+};
+
+export interface ReferralInviteSender {
+  /** Queues the F19 notification `referral.invitation` (nothing when the store turned it off). */
+  send(context: OperationContext, invitation: ReferralInvitation): Promise<void>;
+}
+
+/** Without F19 wired in (narrow test apps) invitations go nowhere. */
+class NoReferralInvites implements ReferralInviteSender {
+  send(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
 export type LoyaltyDependencies = {
   audit: AuditWriter;
   customers: LoyaltyCustomers;
   channels: LoyaltyChannels;
   /** F13 catalogue facts of variants (category tree, brand, collections, tags) for rule selectors. */
   catalogue: CatalogueFactsSource;
+  invites: ReferralInviteSender;
   jobsConnection?: Redis;
 };
 
@@ -87,5 +128,6 @@ export function resolveLoyaltyDependencies(
     customers: options.customers ?? new DatabaseLoyaltyCustomers(),
     channels: options.channels ?? new DatabaseLoyaltyChannels(),
     catalogue: options.catalogue ?? new DbCatalogueFacts(),
+    invites: options.invites ?? new NoReferralInvites(),
   };
 }

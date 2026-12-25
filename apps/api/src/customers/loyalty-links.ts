@@ -21,6 +21,20 @@ export class DatabaseLoyaltyCustomers implements LoyaltyCustomers {
     return new Map(rows.map((row) => [row.id, row]));
   }
 
+  async addresses(environmentId: string, customerId: string) {
+    const a = schema.customerAddress;
+    return db
+      .select({
+        street_address_1: a.street_address_1,
+        street_address_2: a.street_address_2,
+        postal_code: a.postal_code,
+        country: a.country,
+      })
+      .from(a)
+      .where(and(eq(a.environment_id, environmentId), eq(a.customer_id, customerId)))
+      .limit(100);
+  }
+
   async registeredAfter(
     environmentId: string,
     after: string | null,

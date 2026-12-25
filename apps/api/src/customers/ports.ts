@@ -14,6 +14,7 @@ import { decodePublicId } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import type { Redis } from 'ioredis';
 import type { EventContext } from '../attributes/support.js';
+import type { OperationContext } from '../gateway/handlers.js';
 import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { PriceListGroupReferences } from '../price-lists/group-references.js';
@@ -190,6 +191,36 @@ export interface CustomerGroupReferences {
   detach(context: EventContext, groupId: string): Promise<number>;
 }
 
+/**
+ * F20.11 `referral_code` of `customer.register` (BR-F20-61). F20 implements it; `LoyaltyModule`
+ * provides it under `SIGNUP_REFERRALS`. Neither call ever fails the registration.
+ */
+export interface SignupReferrals {
+  /** Whether the code can be used now (an active program and code). */
+  usable(code: string): Promise<boolean>;
+  /** Creates the referral of a customer whose account is usable; false when it was refused. */
+  apply(
+    context: OperationContext,
+    input: { customerId: string; code: string; channelId: string },
+  ): Promise<boolean>;
+}
+
+export const SIGNUP_REFERRALS = Symbol.for('commerce.customers.signup_referrals');
+
+/** Bound by the module to F20's service; without a loyalty module no code is ever used. */
+export class LateBoundSignupReferrals implements SignupReferrals {
+  #target: SignupReferrals | undefined;
+  bind(target: SignupReferrals): void {
+    this.#target ??= target;
+  }
+  usable(code: string): Promise<boolean> {
+    return this.#target?.usable(code) ?? Promise.resolve(false);
+  }
+  apply(...args: Parameters<SignupReferrals['apply']>): Promise<boolean> {
+    return this.#target?.apply(...args) ?? Promise.resolve(false);
+  }
+}
+
 export type CustomerDependencies = {
   audit: AuditWriter;
   references: CustomerReferences;
@@ -207,6 +238,8 @@ export type CustomerDependencies = {
   reviewPurchases: ReviewPurchases;
   /** F19 `consent.capture` for the marketing box of registration (03 C-28). */
   marketingOptIn: MarketingOptIn;
+  /** F20.11: a friend's referral code given at registration. */
+  signupReferrals: SignupReferrals;
   now: () => Date;
 };
 
@@ -236,6 +269,7 @@ export function resolveCustomerDependencies(
     reviewCatalog: options.reviewCatalog ?? new DatabaseReviewCatalog(),
     reviewPurchases: options.reviewPurchases ?? new NoReviewPurchases(),
     marketingOptIn: options.marketingOptIn ?? new LateBoundMarketingOptIn(),
+    signupReferrals: options.signupReferrals ?? new LateBoundSignupReferrals(),
     now: options.now ?? (() => new Date()),
   };
 }
