@@ -12,6 +12,7 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { can, dashboardContextQuery } from '../../dashboard';
+import { StoreCreditPanel, storeCreditMessages } from '../../store-credit';
 import { useFormat, useT } from '../../../shared/i18n';
 import {
   Button,
@@ -33,7 +34,7 @@ import { customerName } from '../lib/types';
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/customers/$customerId');
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
 
-type Tab = 'activity' | 'addresses' | 'profile';
+type Tab = 'activity' | 'addresses' | 'store_credit' | 'profile';
 type Values = {
   email: string;
   first_name: string;
@@ -62,6 +63,8 @@ export function CustomerPage() {
   const canWrite = can(dashboard.permissions, 'customers:write') && editable;
   const canDelete = can(dashboard.permissions, 'customers:delete');
   const [tab, setTab] = useState<Tab>('activity');
+  // F13 §12.12, §12.14: the store credit card of a registered customer.
+  const showCredit = can(dashboard.permissions, 'store_credit:read') && !customer.is_guest_profile;
   const [problem, setProblem] = useState<string | null>(null);
   const [disabling, setDisabling] = useState(false);
   const [reason, setReason] = useState('');
@@ -204,6 +207,9 @@ export function CustomerPage() {
             <TabsList>
               <TabsTrigger value="activity">{t(m.detail.tabs.activity)}</TabsTrigger>
               <TabsTrigger value="addresses">{t(m.detail.tabs.addresses)}</TabsTrigger>
+              {showCredit ? (
+                <TabsTrigger value="store_credit">{t(storeCreditMessages.tab)}</TabsTrigger>
+              ) : null}
               <TabsTrigger value="profile">{t(m.detail.tabs.profile)}</TabsTrigger>
             </TabsList>
           </Tabs>
@@ -212,6 +218,17 @@ export function CustomerPage() {
           ) : null}
           {tab === 'addresses' ? (
             <AddressesPanel client={client} customerId={customer.id} canWrite={canWrite} />
+          ) : null}
+          {tab === 'store_credit' && showCredit ? (
+            <StoreCreditPanel
+              client={client}
+              customerId={customer.id}
+              currencies={[
+                ...new Set(dashboard.channels.map((channel) => channel.currency)),
+              ].sort()}
+              canWrite={can(dashboard.permissions, 'store_credit:write') && editable}
+              canReadSettings={can(dashboard.permissions, 'discounts:read')}
+            />
           ) : null}
           {tab === 'profile' ? (
             <form
