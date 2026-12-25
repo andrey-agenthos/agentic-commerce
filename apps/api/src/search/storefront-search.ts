@@ -8,6 +8,7 @@ import {
   storefrontBrandProducts,
   storefrontCategoryGet,
   storefrontCategoryProducts,
+  storefrontCategoryTree,
   storefrontCollectionGet,
   storefrontCollectionProducts,
   storefrontPageGet,
@@ -64,11 +65,13 @@ import type { SearchSegments } from './ports.js';
 import {
   isBotAgent,
   maskQuery,
+  popularCandidates,
   truncateIp,
   userAgentFamily,
   type QueryLogWriter,
 } from './query-log.js';
 import { stopWordsFor } from './stop-words.js';
+import { flattenCategories, type CategoryTreeNode } from './suggest.js';
 import { normalizeQuery, rawId } from './support.js';
 
 // F22 §8.3–§8.6 and §9.1.1/§9.1.2 (slice F22.5): `products.search` and `products.list` over the
@@ -83,8 +86,15 @@ import { normalizeQuery, rawId } from './support.js';
 export const MAX_QUERY_LENGTH = 512;
 export const MAX_QUERY_TOKENS = 32;
 export const MAX_SYNONYM_EXPANSIONS = 50;
+/** §5.1.2: a synonym term has at most this many words. */
+const MAX_SYNONYM_WORDS = 5;
 /** BR-F22-017: pins apply to page positions up to this one. */
 export const MAX_PIN_POSITION = 100;
+
+/** Categories counted for a hierarchical category facet (the built-in engine's own cap). */
+const MAX_TREE_CATEGORIES = 200;
+const isTree = (facet: Facet) =>
+  facet.source === 'category' && facet.type === 'term' && facet.hierarchical === true;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -104,7 +114,11 @@ const RETRY_AFTER_SECONDS = '5';
 /** Labels of facet values, from the modules that own them (raw ids in, raw ids as keys). */
 export interface SearchFacetLabels {
   brands(ids: readonly string[], locale: string): Promise<Map<string, string>>;
-  categories(ids: readonly string[], locale: string): Promise<Map<string, string>>;
+  /** Visible categories only; `path` holds the raw ids from the root to the category itself. */
+  categories(
+    ids: readonly string[],
+    locale: string,
+  ): Promise<Map<string, { name: string; path: string[] }>>;
   collections(ids: readonly string[], locale: string): Promise<Map<string, string>>;
   tags(ids: readonly string[]): Promise<Map<string, string>>;
   attributes(
@@ -182,6 +196,31 @@ export function editDistance(a: string, b: string): number {
   }
   return previous[b.length] ?? 0;
 }
+
+/**
+ * §8.7 `suggested_category`: how much of a category's name the query covers, 0 to 1. Two words
+ * match when they are equal, one edit apart (4+ letters), or share at least 4 letters at the start
+ * that are 70 % of the longer one (inflected forms).
+ */
+export function categoryNameScore(query: string, name: string): number {
+  const wordsOf = (text: string) =>
+    fold(text)
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((word) => word.length > 1);
+  const close = (a: string, b: string) => {
+    if (a === b) return true;
+    const longer = Math.max(a.length, b.length);
+    if (Math.min(a.length, b.length) < 4) return false;
+    let shared = 0;
+    while (shared < longer && a[shared] === b[shared]) shared += 1;
+    return (shared >= 4 && shared / longer >= 0.7) || editDistance(a, b) <= 1;
+  };
+  const typed = wordsOf(query);
+  const words = wordsOf(name);
+  if (words.length === 0) return 0;
+  return words.filter((word) => typed.some((entry) => close(entry, word))).length / words.length;
+}
+
 type Doc = Record<string, unknown>;
 type SearchInput = z.output<(typeof productsSearch)['input']>;
 type ListInput = z.output<(typeof productsList)['input']>;
@@ -316,6 +355,53 @@ export function categoryAttributeFacets(
   return out;
 }
 
+type CategoryNode = { name: string; path: readonly string[] };
+type TreeValue = { value: string; count: number; parent: string | null; depth: number };
+
+/**
+ * §8.5 hierarchical category facet: the counted categories as a tree in reading order (a parent
+ * before its children, siblings in the engine's order, at most `maxValues` per parent). The top
+ * level is always listed; children only below an opened category: a selected one, an ancestor of
+ * a selected one, or the browsed one (`root`), whose subtree is then the whole tree. Raw ids.
+ */
+export function categoryTreeValues(input: {
+  counts: readonly { id: string; count: number }[];
+  nodes: ReadonlyMap<string, CategoryNode>;
+  selected: readonly string[];
+  root: string | null;
+  maxValues: number;
+}): TreeValue[] {
+  const { nodes, root } = input;
+  const listed = input.counts.filter(({ id }) => {
+    const path = nodes.get(id)?.path;
+    return path !== undefined && (root === null || (id !== root && path.includes(root)));
+  });
+  const ids = new Set(listed.map((entry) => entry.id));
+  // A hidden category is not listed; its children belong to the nearest listed ancestor.
+  const parentOf = (id: string) =>
+    nodes
+      .get(id)
+      ?.path.slice(0, -1)
+      .findLast((ancestor) => ids.has(ancestor)) ?? null;
+  const opened = new Set(input.selected.flatMap((id) => nodes.get(id)?.path ?? []));
+  const children = new Map<string | null, { id: string; count: number }[]>();
+  for (const entry of listed) {
+    const parent = parentOf(entry.id);
+    children.set(parent, [...(children.get(parent) ?? []), entry]);
+  }
+  const out: TreeValue[] = [];
+  const visit = (parent: string | null, depth: number) => {
+    const siblings = children.get(parent) ?? [];
+    siblings.forEach((entry, index) => {
+      if (index >= input.maxValues && !opened.has(entry.id)) return;
+      out.push({ value: entry.id, count: entry.count, parent, depth });
+      if (opened.has(entry.id)) visit(entry.id, depth + 1);
+    });
+  };
+  visit(null, 0);
+  return out;
+}
+
 const and = (nodes: FilterNode[]): FilterNode | undefined =>
   nodes.length === 0 ? undefined : nodes.length === 1 ? nodes[0] : { and: nodes };
 
@@ -390,11 +476,14 @@ export function storefrontSearchHandlers(
       .split(' ')
       .filter((word) => fold(word).length > 0)
       .slice(0, MAX_QUERY_TOKENS);
-    if (!query.includes('"')) {
-      const stop = stopWordsFor(channel.locale, settings.stop_words);
-      const kept = words.filter((word) => !stop.has(fold(word)));
-      if (kept.length > 0) words = kept;
-    }
+    const stop = query.includes('"')
+      ? new Set<string>()
+      : stopWordsFor(channel.locale, settings.stop_words);
+    const withoutStopWords = (list: string[]) => {
+      const kept = list.filter((word) => !stop.has(fold(word)));
+      return kept.length > 0 ? kept : list;
+    };
+    words = withoutStopWords(words);
     words = words.map((word) => word.replaceAll('"', '')).filter((word) => word.length > 0);
     if (words.length === 0) return [];
     const synonyms = await db
@@ -411,21 +500,46 @@ export function storefrontSearchHandlers(
       (row) => row.locale === null || localeMatches([row.locale], channel.locale),
     );
     let budget = MAX_SYNONYM_EXPANSIONS;
-    return words.map((word): QueryToken => {
-      const folded = fold(word);
+    // A term of several words (at most 5) matches as a run of the query's words, both without
+    // stop words.
+    const keyOf = (term: string) => withoutStopWords(term.split(' ')).map(fold).join(' ');
+    const longest = Math.min(
+      MAX_SYNONYM_WORDS,
+      Math.max(
+        1,
+        ...relevant.flatMap((row) =>
+          [...(row.terms ?? []), ...(row.input_terms ?? [])].map((term) => term.split(' ').length),
+        ),
+      ),
+    );
+    const expansionsOf = (folded: string): string[] => {
       const out = new Set<string>();
       for (const row of relevant) {
         if (row.type === 'equivalent') {
           const terms = row.terms ?? [];
-          if (terms.some((term) => fold(term) === folded)) terms.forEach((term) => out.add(term));
-        } else if ((row.input_terms ?? []).some((term) => fold(term) === folded)) {
+          if (terms.some((term) => keyOf(term) === folded)) terms.forEach((term) => out.add(term));
+        } else if ((row.input_terms ?? []).some((term) => keyOf(term) === folded)) {
           (row.synonyms ?? []).forEach((term) => out.add(term));
         }
       }
-      const expansions = [...out].filter((term) => fold(term) !== folded).slice(0, budget);
+      return [...out].filter((term) => fold(term) !== folded);
+    };
+    const tokens: QueryToken[] = [];
+    for (let at = 0; at < words.length;) {
+      let size = Math.min(longest, words.length - at);
+      let text = words.slice(at, at + size).join(' ');
+      let found = expansionsOf(fold(text));
+      while (found.length === 0 && size > 1) {
+        size -= 1;
+        text = words.slice(at, at + size).join(' ');
+        found = expansionsOf(fold(text));
+      }
+      const expansions = found.slice(0, budget);
       budget -= expansions.length;
-      return { text: word, expansions };
-    });
+      tokens.push({ text, expansions });
+      at += size;
+    }
+    return tokens;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -543,6 +657,7 @@ export function storefrontSearchHandlers(
   // The query
 
   type Plan = {
+    environmentId: string;
     channel: StorefrontChannel;
     settings: Settings;
     index: LiveIndex;
@@ -566,6 +681,8 @@ export function storefrontSearchHandlers(
     pinFilter: FilterNode | undefined;
     /** A browse context (category, collection, brand) narrows the organic results. */
     contextual: boolean;
+    /** The browsed category (raw id): the root of a hierarchical category facet. */
+    categoryRoot: string | null;
     sort: string;
     relevance: boolean;
     page: number;
@@ -841,7 +958,8 @@ export function storefrontSearchHandlers(
             key: facet.key,
             type: 'terms' as const,
             path: facet.variant_level === true ? path : path,
-            size: Math.min(facet.max_values ?? 20, 100),
+            // A tree needs every level: it is cut per parent once built.
+            size: isTree(facet) ? MAX_TREE_CATEGORIES : Math.min(facet.max_values ?? 20, 100),
             selected: selected.get(facet.key) ?? [],
             order: facet.sort === 'alpha' ? ('alpha' as const) : ('count' as const),
           },
@@ -871,6 +989,7 @@ export function storefrontSearchHandlers(
 
     const filter = and([...always, ...contextFilters]);
     return {
+      environmentId: context.environment?.id ?? '',
       channel,
       settings,
       index,
@@ -900,6 +1019,7 @@ export function storefrontSearchHandlers(
       explain: options.explain,
       pinFilter: and(always),
       contextual: contextFilters.length > 0,
+      categoryRoot: trigger.kind === 'browse' ? (trigger.category?.id ?? null) : null,
       sort,
       relevance,
       page,
@@ -1208,7 +1328,7 @@ export function storefrontSearchHandlers(
       const text = String(value);
       const lookups: Record<string, [string, Map<string, string>]> = {
         brand: ['brd', brands],
-        category: ['cat', categories],
+        category: ['cat', new Map([...categories].map(([id, node]) => [id, node.name]))],
         collection: ['col', collections],
         tag: ['tag', tags],
       };
@@ -1224,6 +1344,29 @@ export function storefrontSearchHandlers(
         return found ?? { label: text, swatch: null, slug: null };
       }
       return { label: text, swatch: null, slug: null };
+    };
+    /** A term facet's values; those of a hierarchical category facet with their place in the tree. */
+    const valuesOf = (
+      facet: Facet,
+      result: FacetResult & { type: 'terms' },
+    ): {
+      value: FilterValue;
+      count: number;
+      tree?: { parent: string | null; depth: number };
+    }[] => {
+      if (!isTree(facet)) return result.values;
+      const raw = (value: FilterValue) => rawOf('cat', String(value)) ?? '';
+      return categoryTreeValues({
+        counts: result.values.map((value) => ({ id: raw(value.value), count: value.count })),
+        nodes: categories,
+        selected: (plan.selected.get(facet.key) ?? []).map(raw),
+        root: plan.categoryRoot,
+        maxValues: facet.max_values ?? 20,
+      }).map(({ value, count, parent, depth }) => ({
+        value: encodePublicId('cat', value),
+        count,
+        tree: { parent: parent === null ? null : encodePublicId('cat', parent), depth },
+      }));
     };
     const out: Facets = [];
     for (const { facet, label, display, attributeSlug } of plan.facetDefs) {
@@ -1241,7 +1384,7 @@ export function storefrontSearchHandlers(
         out.push({
           ...common,
           type: 'term',
-          values: result.values.map((value) => {
+          values: valuesOf(facet, result).map((value) => {
             const { label: text, swatch, slug } = labelOf(facet.source, value.value);
             return {
               value: String(value.value),
@@ -1250,6 +1393,7 @@ export function storefrontSearchHandlers(
               count: value.count,
               selected: chosen.includes(String(value.value)),
               swatch,
+              ...(value.tree ?? {}),
             };
           }),
         });
@@ -1569,7 +1713,9 @@ export function storefrontSearchHandlers(
           corrected !== null
             ? 'corrected'
             : result.fallback !== null
-              ? 'popular'
+              ? result.fallback.type === 'suggested_category'
+                ? 'category'
+                : 'popular'
               : trace.relaxed
                 ? 'relaxed'
                 : 'none',
@@ -1650,7 +1796,11 @@ export function storefrontSearchHandlers(
       collection: null,
       brand: null,
     };
-    const planFor = (text: string, shopper: CommonInput = input) =>
+    const planFor = (
+      text: string,
+      shopper: CommonInput = input,
+      contextFilters: FilterNode[] = [],
+    ) =>
       plan(
         shopper,
         context,
@@ -1661,6 +1811,7 @@ export function storefrontSearchHandlers(
         baseFilters(now),
         [],
         options,
+        contextFilters,
       );
     const planned = await planFor(query);
     let body = await respond(planned, query.length === 0, started);
@@ -1707,8 +1858,11 @@ export function storefrontSearchHandlers(
       }
     }
     let fallback: SearchResults['fallback'] = null;
-    if (body.total === 0 && zero.fallback === 'popular_in_channel') {
-      // The shopper's filters stay; the list is the channel's best sellers (or its browse default).
+    if (body.total === 0 && zero.fallback !== 'none') {
+      // The shopper's filters stay; the list is the best sellers (or the browse default) of the
+      // category whose name is closest to the query, else of the channel.
+      const suggested =
+        zero.fallback === 'suggested_category' ? await categoryNear(query, context, channel) : null;
       const popularSort = planned.settings.sort_options.enabled.includes('best_selling')
         ? ('best_selling' as const)
         : undefined;
@@ -1716,16 +1870,29 @@ export function storefrontSearchHandlers(
       delete shopper.after;
       delete shopper.page;
       delete shopper.sort;
-      const popular = await respond(
-        await planFor('', {
-          ...shopper,
-          per_page: zero.fallback_limit,
-          ...(popularSort ? { sort: popularSort } : {}),
-        }),
-        true,
-        started,
-      );
-      if (popular.hits.length > 0) fallback = { type: 'popular_in_channel', items: popular.hits };
+      const listOf = async (category: { id: string } | null) =>
+        respond(
+          await planFor(
+            '',
+            {
+              ...shopper,
+              per_page: zero.fallback_limit,
+              ...(popularSort ? { sort: popularSort } : {}),
+            },
+            category === null
+              ? []
+              : [{ terms: { path: 'categories.path_ids', values: [category.id] } }],
+          ),
+          true,
+          started,
+        );
+      const inCategory = suggested === null ? [] : (await listOf(suggested)).hits;
+      if (suggested !== null && inCategory.length > 0) {
+        fallback = { type: 'suggested_category', category: suggested, items: inCategory };
+      } else {
+        const { hits } = await listOf(null);
+        if (hits.length > 0) fallback = { type: 'popular_in_channel', items: hits };
+      }
     }
     return {
       ...body,
@@ -1735,7 +1902,39 @@ export function storefrontSearchHandlers(
     } satisfies SearchResults;
   }
 
-  /** §8.7 did-you-mean: each word replaced by a close, frequent word of the index, if any. */
+  /** §8.7: the visible category whose name the query covers best (then the fuller one), or null. */
+  async function categoryNear(
+    query: string,
+    context: OperationContext,
+    channel: StorefrontChannel,
+  ): Promise<{ id: string; name: string; slug: string } | null> {
+    const tree = await invoke(
+      handlers,
+      storefrontCategoryTree,
+      {
+        channel: encodePublicId('chn', channel.id),
+        locale: channel.locale,
+        max_depth: 5,
+        with_counts: true,
+      },
+      context,
+    );
+    const [best] = flattenCategories(tree.items as CategoryTreeNode[])
+      .map(({ node }) => ({ node, score: categoryNameScore(query, node.name) }))
+      .filter(({ score }) => score > 0)
+      .sort(
+        (x, y) => y.score - x.score || (y.node.product_count ?? 0) - (x.node.product_count ?? 0),
+      );
+    return best === undefined
+      ? null
+      : { id: best.node.id, name: best.node.name, slug: best.node.slug };
+  }
+
+  /**
+   * §8.7 did-you-mean, for a query with a word the index does not know: the best popular query
+   * close to the whole query, else each unknown word replaced by a close, frequent word of the
+   * index, if any.
+   */
   async function spellSuggest(
     planned: Plan,
     query: string,
@@ -1744,6 +1943,7 @@ export function storefrontSearchHandlers(
     const engine = ports.engine();
     const words = query.split(/\s+/).filter((word) => word.length > 0);
     let changed = false;
+    let unknown = false;
     const out: string[] = [];
     for (const word of words) {
       const folded = fold(word);
@@ -1756,6 +1956,7 @@ export function storefrontSearchHandlers(
         out.push(word);
         continue;
       }
+      unknown = true;
       let best: string | null = null;
       let bestScore = 0;
       for (const candidate of candidates) {
@@ -1774,7 +1975,42 @@ export function storefrontSearchHandlers(
         changed = true;
       }
     }
-    return changed ? out.join(' ') : null;
+    if (!unknown) return null;
+    return (await popularNear(planned, query, maxEdit)) ?? (changed ? out.join(' ') : null);
+  }
+
+  /** §8.7 (b): the popular query closest to `query` by `freq / (1 + distance²)`, or null. */
+  async function popularNear(
+    planned: Plan,
+    query: string,
+    maxEdit: number,
+  ): Promise<string | null> {
+    const { channel, settings } = planned;
+    const environmentId = planned.environmentId;
+    const typed = fold(query);
+    const popular = await popularCandidates({
+      environmentId,
+      channelId: channel.id,
+      locale: channel.locale,
+      minFrequency: settings.suggestions.min_query_frequency_30d,
+      blocklist: settings.suggestions.blocklist,
+      now: ports.now(),
+    });
+    let best: string | null = null;
+    let bestScore = 0;
+    for (const { text, searches } of popular) {
+      const candidate = fold(text);
+      const ratio = candidate.length / typed.length;
+      if (candidate[0] !== typed[0] || ratio < 0.7 || ratio > 1.4) continue;
+      const distance = editDistance(typed, candidate);
+      if (distance === 0 || distance > maxEdit) continue;
+      const score = searches / (1 + distance * distance);
+      if (score > bestScore) {
+        best = text;
+        bestScore = score;
+      }
+    }
+    return best;
   }
 
   // ---------------------------------------------------------------------------------------------

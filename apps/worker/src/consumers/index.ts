@@ -15,7 +15,7 @@ import { inventoryAvailabilityConsumer, inventoryPrivacyConsumer } from './inven
 import { storefrontLayoutCleanupConsumer } from './layouts.js';
 import { redirectSlugChangeConsumer } from './redirects.js';
 import { reviewRequestConsumer } from './reviews.js';
-import { searchIndexingConsumer } from './search.js';
+import { searchIndexingConsumer, searchPrivacyConsumer } from './search.js';
 import { webhookConsumer } from './webhooks.js';
 import { wishlistPriceDropConsumer } from './wishlists.js';
 
@@ -59,6 +59,8 @@ export const consumers: ConsumerDefinition[] = [
   analyticsSalesConsumer,
   // F22.4 §8.11: catalogue changes become search index tasks.
   searchIndexingConsumer,
+  // F22.10: an erased customer's searches lose the person.
+  searchPrivacyConsumer,
   // F19.14: events that start, stop or convert automations.
   journeyConsumer,
   // F19.20: order events that count an order for an email or correct the count.

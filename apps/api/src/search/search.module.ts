@@ -24,6 +24,8 @@ import {
   searchIndexList,
   searchIndexReindex,
   searchIndexReindexEntities,
+  searchAnalyticsBrowse,
+  searchAnalyticsQuery,
   searchAnalyticsSummary,
   searchIndexRollback,
   searchSuggest,
@@ -251,6 +253,9 @@ export class SearchModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     h.implement(searchIndexDocument, indexes.document);
     h.implement(searchIndexReindexEntities, indexes.reindexEntities);
 
-    h.implement(searchAnalyticsSummary, searchAnalyticsHandlers(this.deps).summary);
+    const analytics = searchAnalyticsHandlers(this.deps);
+    h.implement(searchAnalyticsSummary, analytics.summary);
+    h.implement(searchAnalyticsQuery, analytics.query);
+    h.implement(searchAnalyticsBrowse, analytics.browse);
   }
 }

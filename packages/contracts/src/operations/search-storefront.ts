@@ -125,6 +125,10 @@ export const SearchFacetSchema = z.object({
         count: z.number().int(),
         selected: z.boolean(),
         swatch: z.string().nullable(),
+        /** Hierarchical category facet only: the listed parent category (null at the top level). */
+        parent: z.string().nullable().optional(),
+        /** Hierarchical category facet only: the level in the listed tree, 0 at the top. */
+        depth: z.number().int().optional(),
       }),
     )
     .optional(),
@@ -162,10 +166,12 @@ const SearchResultsShape = {
   banners: z.array(
     z.object({ key: z.string(), position: z.string(), data: z.record(z.string(), z.unknown()) }),
   ),
-  /** §8.7: with zero results, a list to show instead (the channel's best sellers). */
+  /** §8.7: with zero results, a list to show instead: the best sellers or a category's products. */
   fallback: z
     .object({
       type: z.enum(['popular_in_channel', 'suggested_category']),
+      /** With `suggested_category`: the category the products are of. */
+      category: z.object({ id: z.string(), name: z.string(), slug: z.string() }).optional(),
       items: z.array(SearchHitSchema),
     })
     .nullable(),

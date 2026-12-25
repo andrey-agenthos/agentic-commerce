@@ -401,6 +401,119 @@ describe('F22.10 rollup and popular queries', () => {
     expect((await suggest(word.slice(0, 6))).queries).toEqual([]);
   });
 
+  it('takes a popular query as did-you-mean where no index word is close (§8.7)', async () => {
+    await settings({
+      suggestions: {
+        min_chars: 2,
+        sections: ['queries', 'categories', 'brands', 'products'],
+        limits: { queries: 5, categories: 3, brands: 3, products: 5 },
+        min_query_frequency_30d: 3,
+        blocklist: [],
+      },
+    });
+    clearPopularQueries();
+    type Answer = { query: { corrected: string | null; did_you_mean: string | null } };
+    const suggestionFor = async (q: string) => {
+      const { query: info } = ok<Answer>(
+        await store(`/search/products?${query({ channel: channel.id, q })}`),
+      );
+      return info.corrected ?? info.did_you_mean;
+    };
+    // `kosk` starts with another letter than `skok`: only the whole query is close.
+    expect(await suggestionFor(`${word} kosk`)).toBe(popular);
+    // Every word is known: nothing to correct.
+    expect(await suggestionFor(`${word} skok`)).toBeNull();
+  });
+
+  it('details one query: days, filters and corrections (§12.7)', async () => {
+    await search({ q: popular, visitor_id: 'vis-f', filters: { price: { min: '10.00' } } });
+    await searchQueryLog.flush();
+    await rollupSearchQueries({ timezone: storeTimezone });
+    const detail = ok<{
+      totals: { searches: number };
+      days: { date: string; searches: number }[];
+      filters: { key: string; searches: number }[];
+      rules: unknown[];
+      corrected_to: unknown[];
+    }>(await post('/search-analytics/query', { query: popular.toUpperCase(), days: 7 }));
+    expect(detail.totals.searches).toBe(6);
+    expect(detail.days).toHaveLength(7);
+    expect(detail.days.at(-1)).toMatchObject({ searches: 6 });
+    expect(detail.filters).toEqual([{ key: 'price', searches: 1 }]);
+    expect(detail.rules).toEqual([]);
+  });
+
+  it('summarizes browse: categories, filters used, combinations without products', async () => {
+    const browse = async (params: Json) => {
+      ok(await store(`/search/browse?${query({ channel: channel.id, ...params })}`));
+    };
+    await browse({ category: category.id, filters: { price: { max: '1.00' } } });
+    await browse({ category: category.id, filters: { price: { max: '1.00' } } });
+    await browse({ filters: { category_ids: [category.id] } });
+    await searchQueryLog.flush();
+    type Row = {
+      type: string;
+      id: string | null;
+      name: string | null;
+      views: number;
+      filtered_views: number;
+      zero_result_views: number;
+      top_filters: { key: string; searches: number }[];
+    };
+    const body = ok<{
+      sample_rate: number;
+      contexts: Row[];
+      zero_result_filters: { type: string; name: string | null; filters: Json[]; views: number }[];
+    }>(await post('/search-analytics/browse', { channel: channel.id }));
+    expect(body.sample_rate).toBe(1);
+    expect(body.contexts.find((row) => row.id === category.id)).toEqual({
+      type: 'category',
+      id: category.id,
+      name: `Igre ${run}`,
+      views: 3,
+      filtered_views: 2,
+      zero_result_views: 2,
+      top_filters: [{ key: 'price', searches: 2 }],
+    });
+    expect(body.contexts.find((row) => row.type === 'all')).toMatchObject({
+      id: null,
+      name: null,
+      top_filters: [{ key: 'category_ids', searches: 1 }],
+    });
+    expect(body.zero_result_filters).toEqual([
+      expect.objectContaining({
+        type: 'category',
+        name: `Igre ${run}`,
+        filters: [{ key: 'price', values: ['–1.00'] }],
+        views: 2,
+      }),
+    ]);
+    const reader = await app.seedKey(['search_settings:read']);
+    for (const path of ['browse', 'query']) {
+      const refused = await app.call(reader, 'POST', `/search-analytics/${path}`, { query: 'x' });
+      expect(refused.status).toBe(403);
+    }
+  });
+
+  it("keeps the day's sessions when an erased customer's rows lose theirs (AC-F22-44)", async () => {
+    const sessions = async () => {
+      await rollupSearchQueries({ timezone: storeTimezone });
+      const rows = await app.inEnvironment(() =>
+        db.execute<{ searches: number; unique_sessions: number }>(sql`
+          select searches, unique_sessions from analytics_daily_search
+          where query_normalized = ${popular} and source = 'search'`),
+      );
+      return rows.rows[0];
+    };
+    const before = await sessions();
+    await app.inEnvironment(() =>
+      db.execute(sql`
+        update search_query_log set visitor_id = null, session_id = null
+        where visitor_id = 'vis-c'`),
+    );
+    expect(await sessions()).toEqual(before);
+  });
+
   it('deletes rows past the retention (query_log.retention_days)', async () => {
     const old = newId();
     const created = new Date(Date.now() - 40 * 24 * 3_600_000);

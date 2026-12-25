@@ -409,8 +409,8 @@ export class PostgresSearchEngine implements SearchEngine {
       const tokenSql = tokens.map((token, index) => {
         const last = index === tokens.length - 1;
         const terms = [token.text, ...(token.expansions ?? expand(token.text, target.settings))];
-        const queries = terms.map((term) =>
-          term.includes(' ')
+        const queries = terms.map((term, position) =>
+          position > 0 && term.includes(' ')
             ? sql`phraseto_tsquery(${config}::regconfig, ${fold(term)})`
             : sql`plainto_tsquery(${config}::regconfig, ${fold(term)})`,
         );

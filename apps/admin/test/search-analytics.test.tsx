@@ -29,6 +29,21 @@ const stat = (query: string, searches: number, zero: number, actions: string[]) 
   suggested_actions: actions,
 });
 
+const SYNONYM = {
+  id: 'syn_1',
+  type: 'one_way',
+  locale: null,
+  terms: null,
+  input_terms: ['tegovi'],
+  synonyms: ['bucice'],
+  is_enabled: true,
+  source: 'manual',
+  note: null,
+  version: 1,
+  created_at: '2026-12-24T10:00:00.000Z',
+  updated_at: '2026-12-24T10:00:00.000Z',
+};
+
 function render(permissions = READER) {
   const sent: { path: string; body: unknown }[] = [];
   renderDashboard(PATH, {
@@ -52,6 +67,65 @@ function render(permissions = READER) {
           low_ctr_queries: [],
         });
       }
+      if (path === '/search-analytics/query') {
+        return json(200, {
+          query: 'tegovi',
+          from: '2026-12-23',
+          to: '2026-12-24',
+          totals: kpis(40, 30),
+          days: [
+            { date: '2026-12-23', searches: 10, zero_result_searches: 8 },
+            { date: '2026-12-24', searches: 30, zero_result_searches: 22 },
+          ],
+          filters: [
+            { key: 'price', searches: 5 },
+            { key: 'boja', searches: 2 },
+          ],
+          rules: [{ id: 'smr_1', name: 'Zimska akcija', searches: 4 }],
+          corrected_to: [{ query: 'teg', searches: 3 }],
+        });
+      }
+      if (path === '/search-analytics/browse') {
+        return json(200, {
+          from: '2026-11-25',
+          to: '2026-12-24',
+          sample_rate: 0.5,
+          contexts: [
+            {
+              type: 'category',
+              id: 'cat_1',
+              name: 'Obuća',
+              views: 90,
+              filtered_views: 30,
+              zero_result_views: 4,
+              top_filters: [{ key: 'price', searches: 20 }],
+            },
+            {
+              type: 'all',
+              id: null,
+              name: null,
+              views: 12,
+              filtered_views: 0,
+              zero_result_views: 0,
+              top_filters: [],
+            },
+          ],
+          zero_result_filters: [
+            {
+              type: 'category',
+              id: 'cat_1',
+              name: 'Obuća',
+              filters: [
+                { key: 'boja', values: ['Plava', 'Crvena'] },
+                { key: 'on_sale', values: ['true'] },
+              ],
+              views: 4,
+              last_seen: '2026-12-20',
+            },
+          ],
+        });
+      }
+      if (path === '/search-synonym' && init?.method === 'POST') return json(201, SYNONYM);
       return undefined;
     },
   });
@@ -71,16 +145,61 @@ describe('search insights (F22 §12.7)', () => {
     expect(within(table).queryByRole('link', { name: 'Create rule' })).toBeNull();
   });
 
-  it('lists zero-result queries with links to fix them', async () => {
+  it('fixes a zero-result query with a synonym without leaving the page (BR-F25-56)', async () => {
     const user = userEvent.setup();
-    render([...READER, 'search_settings:read', 'search_settings:write']);
+    const sent = render([...READER, 'search_settings:read', 'search_settings:write']);
     await screen.findByRole('table', { name: 'Top queries' });
     await user.click(screen.getByRole('tab', { name: 'Zero results' }));
     const table = await screen.findByRole('table', { name: 'Zero results' });
-    const synonym = within(table).getByRole('link', { name: 'Add synonym' });
-    expect(synonym.getAttribute('href')).toContain('/settings/search');
-    expect(synonym.getAttribute('href')).toContain('tab=synonyms');
-    expect(synonym.getAttribute('href')).toContain('q=tegovi');
+    await user.click(within(table).getByRole('checkbox', { name: 'Select tegovi' }));
+    await user.click(screen.getByRole('button', { name: 'Create synonyms (1)' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('tegovi')).toBeTruthy();
+    await user.type(within(dialog).getByLabelText('Also search for'), 'bucice{Enter}');
+    await user.click(within(dialog).getByRole('button', { name: 'Save synonym' }));
+    expect(await screen.findByText('Synonyms saved.')).toBeTruthy();
+    expect(sent.find((entry) => entry.path === '/search-synonym')?.body).toMatchObject({
+      type: 'one_way',
+      input_terms: ['tegovi'],
+      synonyms: ['bucice'],
+    });
+    expect(screen.queryByRole('button', { name: /Create synonyms/ })).toBeNull();
+    await user.click(within(table).getByRole('button', { name: 'Add redirect' }));
+    expect(within(await screen.findByRole('dialog')).getByDisplayValue('tegovi')).toBeTruthy();
+  });
+
+  it('opens the details of a query', async () => {
+    const user = userEvent.setup();
+    const sent = render();
+    await screen.findByRole('table', { name: 'Top queries' });
+    await user.click(screen.getByRole('button', { name: 'Details of tegovi' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Search “tegovi”' });
+    const filters = await within(sheet).findByRole('region', { name: 'Filters used' });
+    expect(within(filters).getByText('Price')).toBeTruthy();
+    expect(within(filters).getByText('boja')).toBeTruthy();
+    expect(within(sheet).getByRole('link', { name: 'Zimska akcija' })).toBeTruthy();
+    expect(within(sheet).getByText('teg')).toBeTruthy();
+    expect(
+      within(sheet).getByRole('button', { name: /With results 8, Zero results 22/ }),
+    ).toBeTruthy();
+    expect(sent.find((entry) => entry.path === '/search-analytics/query')?.body).toEqual({
+      days: 30,
+      query: 'tegovi',
+    });
+  });
+
+  it('shows the listings, their filters and the combinations without products', async () => {
+    const user = userEvent.setup();
+    render();
+    await screen.findByRole('table', { name: 'Top queries' });
+    await user.click(screen.getByRole('tab', { name: 'Browse' }));
+    const listings = await screen.findByRole('table', { name: 'Listings opened' });
+    expect(within(listings).getByText('Obuća')).toBeTruthy();
+    expect(within(listings).getByText('All products')).toBeTruthy();
+    expect(within(listings).getByText('Price (20)')).toBeTruthy();
+    const empty = screen.getByRole('table', { name: 'Filter combinations without products' });
+    expect(within(empty).getByText('boja: Plava, Crvena · On sale')).toBeTruthy();
+    expect(screen.getByText(/^Counted from 50\s?% of the opened listings/)).toBeTruthy();
   });
 
   it('asks for the chosen period and explains the empty low-CTR list', async () => {
@@ -97,5 +216,18 @@ describe('search insights (F22 §12.7)', () => {
     await waitFor(() => {
       expect(sent.some((entry) => (entry.body as { days?: number } | null)?.days === 7)).toBe(true);
     });
+  });
+
+  it('takes fixed dates and a language', async () => {
+    const user = userEvent.setup();
+    const sent = render();
+    await screen.findByRole('table', { name: 'Top queries' });
+    await user.click(screen.getByRole('combobox', { name: 'Period' }));
+    await user.click(await screen.findByRole('option', { name: 'Custom dates' }));
+    await waitFor(() => {
+      expect(sent.at(-1)?.body).toMatchObject({ from: '2026-11-25', to: '2026-12-24' });
+    });
+    expect(screen.getByLabelText('From')).toBeTruthy();
+    expect(screen.getByLabelText('To')).toBeTruthy();
   });
 });

@@ -1,7 +1,7 @@
 import { searchFacetAttributes, searchFacetValueLabels } from '../attributes/search-documents.js';
 import { resolveFilters } from '../attributes/storefront-facets.js';
 import { searchBrands, searchTagNames } from '../brands/search-documents.js';
-import { searchCategoryNames } from '../categories/search-documents.js';
+import { searchCategoryNodes } from '../categories/search-documents.js';
 import { searchCollectionNames } from '../collections/search-documents.js';
 import { db, schema, sql } from '@commerce/db';
 import type { SearchFacetLabels } from './storefront-search.js';
@@ -14,7 +14,7 @@ export const databaseFacetLabels: SearchFacetLabels = {
     const found = await searchBrands(ids, locale);
     return new Map([...found].map(([id, brand]) => [id, brand.name]));
   },
-  categories: searchCategoryNames,
+  categories: searchCategoryNodes,
   collections: searchCollectionNames,
   tags: searchTagNames,
   attributes: searchFacetAttributes,

@@ -3,7 +3,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateToken } from '../src/api-keys/token.js';
 import { searchIndexBuilder } from '../src/search/index-builder.js';
 import { largestDiscount } from '../src/search/projection.js';
-import { categoryAttributeFacets, decimalOf, minorOf } from '../src/search/storefront-search.js';
+import {
+  categoryAttributeFacets,
+  categoryNameScore,
+  categoryTreeValues,
+  decimalOf,
+  minorOf,
+} from '../src/search/storefront-search.js';
 import { stopWordsFor } from '../src/search/stop-words.js';
 import { startCatalogApp, uniqueName, type CatalogApp, type Json } from './support/catalog-app.js';
 
@@ -31,7 +37,14 @@ type Facet = {
   label?: string | null;
   attribute_slug?: string | null;
   count_true?: number;
-  values?: { value: string; slug?: string | null; count: number; selected: boolean }[];
+  values?: {
+    value: string;
+    slug?: string | null;
+    count: number;
+    selected: boolean;
+    parent?: string | null;
+    depth?: number;
+  }[];
   stats?: { min: string | null; max: string | null };
 };
 type Search = {
@@ -370,6 +383,19 @@ describe('F22.5 products.search (§9.1.1)', () => {
       expect.arrayContaining(['Sneakers Run']),
     );
     expect(names(await search({ q: 'łóżko i' }))).toContain('Łóżko drewniane');
+    // A set of several words matches as a run of the query's words (Search insights).
+    ok(
+      await post('/search-synonym', {
+        type: 'one_way',
+        input_terms: [`obuca i trcanje${run}`],
+        synonyms: ['sneakers'],
+      }),
+      201,
+    );
+    expect(names(await search({ q: `obuca i trcanje${run}` }))).toEqual(
+      expect.arrayContaining(['Sneakers Run', 'Sneakers Walk']),
+    );
+    expect(names(await search({ q: `obuca i trcanje${run} run` }))).toEqual(['Sneakers Run']);
   });
 
   it('filters by facets and explains unknown ones (§8.5, E-07)', async () => {
@@ -477,6 +503,44 @@ describe('F22.8 zero results (§8.7)', () => {
     expect(result.fallback?.type).toBe('popular_in_channel');
     expect(result.fallback?.items.length ?? 0).toBeGreaterThan(0);
   });
+
+  it('answers the products of the category closest to the query (suggested_category)', async () => {
+    expect(categoryNameScore('muške patika', 'Patike')).toBe(1);
+    expect(categoryNameScore('patike', 'Patike i cipele')).toBeCloseTo(0.5);
+    expect(categoryNameScore('pas', 'Patike')).toBe(0);
+    const zero = async (fallback: string | null) => {
+      const updated = ok<{ version: number }>(
+        await patch('/search-settings', {
+          expected_version: settingsVersion,
+          zero_results:
+            fallback === null
+              ? null
+              : {
+                  relax_operator: false,
+                  did_you_mean: false,
+                  max_edit_distance: 2,
+                  fallback,
+                  fallback_limit: 12,
+                },
+        }),
+      );
+      settingsVersion = updated.version;
+    };
+    await zero('suggested_category');
+    try {
+      const result = await search({ q: `mebla ${run} qqxxzzwv` });
+      expect(result.total).toBe(0);
+      expect(result.fallback).toMatchObject({
+        type: 'suggested_category',
+        category: { id: category.id },
+      });
+      expect(result.fallback?.items).toHaveLength(1);
+      // No category is close: the channel's best sellers.
+      expect((await search({ q: 'qqxxzzwv' })).fallback?.type).toBe('popular_in_channel');
+    } finally {
+      await zero(null);
+    }
+  });
 });
 
 describe('F22.6 products.facets (§9.1.3)', () => {
@@ -528,6 +592,51 @@ describe('F22.5 products.list (§9.1.2)', () => {
     const result = await browse({}, other);
     expect(result.flags.degraded).toBe(true);
     expect(result.facets).toEqual([]);
+  });
+});
+
+describe('F22.6 part 3: the category tree (§8.5)', () => {
+  const nodes = new Map(
+    Object.entries({
+      food: ['food'],
+      bars: ['food', 'bars'],
+      vegan: ['food', 'bars', 'vegan'],
+      drinks: ['food', 'drinks'],
+      gear: ['gear'],
+    }).map(([id, path]) => [id, { name: id, path }]),
+  );
+  const counts = [
+    { id: 'food', count: 9 },
+    { id: 'bars', count: 6 },
+    { id: 'gear', count: 4 },
+    { id: 'drinks', count: 3 },
+    { id: 'vegan', count: 2 },
+    { id: 'hidden', count: 2 },
+  ];
+  const tree = (selected: string[], root: string | null = null, maxValues = 20) =>
+    categoryTreeValues({ counts, nodes, selected, root, maxValues }).map(
+      (entry) => `${'-'.repeat(entry.depth)}${entry.value}`,
+    );
+
+  it('lists the top level, and children below opened categories only', () => {
+    expect(tree([])).toEqual(['food', 'gear']);
+    expect(tree(['food'])).toEqual(['food', '-bars', '-drinks', 'gear']);
+    expect(tree(['bars'])).toEqual(['food', '-bars', '--vegan', '-drinks', 'gear']);
+  });
+
+  it('starts below the browsed category', () => {
+    expect(tree([], 'food')).toEqual(['bars', 'drinks']);
+    expect(tree(['bars'], 'food')).toEqual(['bars', '-vegan', 'drinks']);
+  });
+
+  it('cuts each level but never a selected branch, and passes over a hidden parent', () => {
+    expect(tree(['drinks'], null, 1)).toEqual(['food', '-bars', '-drinks']);
+    const without = counts.filter((entry) => entry.id !== 'bars');
+    expect(
+      categoryTreeValues({ counts: without, nodes, selected: ['food'], root: null, maxValues: 20 })
+        .filter((entry) => entry.parent === 'food')
+        .map((entry) => entry.value),
+    ).toEqual(['drinks', 'vegan']);
   });
 });
 
@@ -696,6 +805,14 @@ describe('F22.6 part 2: shop facets and the discount sort', () => {
       filters: { [material.slug]: [oakValue?.value ?? ''] },
     });
     expect(names(byId)).toEqual(['Stół dębowy']);
+    // The tree of a selected subcategory: its parent, then itself, with their places.
+    const opened = await search({ filters: { category: [wood.id] }, facets: 'category' });
+    const top = opened.facets.find((entry) => entry.key === 'category')?.values ?? [];
+    expect(top.find((entry) => entry.value === wood.id)).toMatchObject({
+      parent: null,
+      depth: 0,
+      selected: true,
+    });
     const unknown = await browse({ category: wood.id, filters: { [material.slug]: ['teak'] } });
     expect(unknown.total).toBe(0);
     const facets = ok<{ total: number }>(
