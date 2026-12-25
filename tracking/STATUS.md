@@ -306,7 +306,7 @@ On main. Small leftovers are in the "as built" notes of the feature spec.
 
 ### F25 Dashboard shell
 
-- F25.1 Shell & routing
+- F25.1 Shell & routing (the context carries the channels and content languages of the environment; the plan and per-member channel limits still wait for F03 and F02.19)
 - F25.2 Navigation & permission-aware UI
 - F25.3 Org dashboard screens layout
 - F25.4 List page framework

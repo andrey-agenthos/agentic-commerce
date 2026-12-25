@@ -217,7 +217,7 @@ function VariantEditor({ productId, variant }: { productId: string; variant: Var
     },
   });
   const listed = store.channels.filter((channel) =>
-    product.channel_listings.some((listing) => listing.channel === channel.slug),
+    product.channel_listings.some((listing) => listing.channel === channel.id),
   );
   const crumbs: Crumb[] = [
     { label: t(m.back), href: `${base}/products` },
@@ -395,7 +395,7 @@ function VariantEditor({ productId, variant }: { productId: string; variant: Var
               <ul className="flex flex-col gap-1 text-sm">
                 {variant.channel_listings.map((listing) => (
                   <li key={listing.id} className="flex items-center gap-2">
-                    {store.channels.find((item) => item.slug === listing.channel)?.name ??
+                    {store.channels.find((item) => item.id === listing.channel)?.name ??
                       listing.channel}
                     <StatusBadge tone={listing.purchasable ? 'ok' : 'neutral'}>
                       {listing.purchasable

@@ -132,6 +132,28 @@ describe('the dev user reaches the dashboard through the real gateway (F02.13 ac
 
   it('opens dashboard.context and dashboard.navigation of the production environment', async () => {
     const production = targets.environments.find((e) => e.type === 'production');
+    await runInScope(
+      {
+        kind: 'environment',
+        organizationId: decodePublicId('org', targets.organizations[0]?.id ?? '') ?? '',
+        environmentId: decodePublicId('env', production?.id ?? '') ?? '',
+      },
+      async () => {
+        await db.insert(schema.channel).values({
+          name: 'Web shop',
+          slug: 'web-shop',
+          code: 'WEB',
+          currency_code: 'BAM',
+          default_country: 'BA',
+          default_locale: 'en',
+          status: 'active',
+        });
+        await db.insert(schema.environmentLocale).values([
+          { locale: 'hr', sort_order: 1 },
+          { locale: 'sl', is_active: false },
+        ]);
+      },
+    );
     const context = await admin(session, '/dashboard/context', production?.id ?? '');
     expect(context.status).toBe(200);
     expect(context.body).toMatchObject({
@@ -143,6 +165,19 @@ describe('the dev user reaches the dashboard through the real gateway (F02.13 ac
     });
     expect(context.body['permissions']).toContain('dashboard:read');
     expect(context.body['permissions']).toContain('org.stores:write');
+    // F05: the channels and content languages every store screen works with.
+    const channels = context.body['channels'] as { id: string }[];
+    expect(channels).toEqual([
+      expect.objectContaining({
+        name: 'Web shop',
+        slug: 'web-shop',
+        code: 'WEB',
+        currency: 'BAM',
+        status: 'active',
+      }),
+    ]);
+    expect(channels[0]?.id).toMatch(/^chn_/);
+    expect(context.body).toMatchObject({ content_locales: ['en', 'hr'], default_locale: 'en' });
     const navigation = await admin(session, '/dashboard/navigation', production?.id ?? '');
     expect(navigation.status).toBe(200);
   });

@@ -21,7 +21,7 @@ type ProductHeaderProps = {
   client: ApiClientOptions;
   product: Product;
   base: string;
-  channelName: (slug: string) => string;
+  channelName: (id: string) => string;
   canWrite: boolean;
   canPublish: boolean;
   canDelete: boolean;
@@ -37,7 +37,7 @@ const STATUS_TONE = { draft: 'neutral', active: 'ok', archived: 'warn' } as cons
 function issueText(
   t: ReturnType<typeof useT>,
   issue: ReadinessIssue,
-  channelName: (slug: string) => string,
+  channelName: (id: string) => string,
 ) {
   switch (issue.kind) {
     case 'required_attributes':

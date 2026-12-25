@@ -59,7 +59,7 @@ export type ListPageProps<Row extends ListRow> = {
   /** `/{org}/{store}/{env}` — the base of every row link. */
   base: string;
   formatting: Formatting;
-  channels?: readonly { slug: string; code: string }[];
+  channels?: readonly { id: string; slug: string; code: string }[];
   /** A channel-restricted user cannot clear the channel chip (BR-F25-04). */
   channelLocked?: boolean;
   onOpen: (href: string) => void;
@@ -420,6 +420,7 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
           density={density}
           now={now}
           filtered={filtered}
+          channelId={channels.find((item) => item.slug === state.channel?.split(',')[0])?.id}
           sizes={sizes}
           formatNumber={formatNumber}
           change={change}
@@ -458,6 +459,7 @@ type ListResultsProps<Row extends ListRow> = ListPageProps<Row> & {
   density: Density;
   now: number;
   filtered: boolean;
+  channelId: string | undefined;
   sizes: readonly number[];
   formatNumber: (value: number) => string;
   change: (patch: Partial<ListSearch>) => void;
@@ -501,6 +503,7 @@ function ListResults<Row extends ListRow>({
   density,
   now,
   filtered,
+  channelId,
   sizes,
   formatNumber,
   change,
@@ -612,6 +615,7 @@ function ListResults<Row extends ListRow>({
         now={now}
         api={api}
         channel={state.channel?.split(',')[0]}
+        channelId={channelId}
         onOpen={onOpen}
       />
       <Pagination

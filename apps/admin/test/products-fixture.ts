@@ -32,7 +32,7 @@ export function listItem(n: number, extra: Record<string, unknown> = {}) {
     external_reference: null,
     channels: [
       {
-        channel: 'pl',
+        channel: 'chn_pl_prod',
         is_visible: true,
         availability: 'available',
         published_at: '2026-01-01T00:00:00.000Z',
@@ -107,7 +107,7 @@ export function variant(n: number, extra: Partial<Variant> = {}): Variant {
     external_reference: null,
     deleted_at: null,
     attributes: [],
-    channel_listings: [LISTING('pl', '19.99')],
+    channel_listings: [LISTING('chn_pl_prod', '19.99')],
     media: [],
     thumbnail: null,
     metadata: {},
@@ -160,7 +160,7 @@ export function product(extra: Partial<Product> = {}, variants: Variant[] = [var
     channel_listings: [
       {
         id: 'pcl_pl',
-        channel: 'pl',
+        channel: 'chn_pl_prod',
         is_published: false,
         published_at: null,
         unpublish_at: null,

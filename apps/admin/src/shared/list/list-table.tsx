@@ -53,6 +53,7 @@ type ListTableProps<Row extends ListRow> = {
   now: number;
   api: ApiClientOptions;
   channel?: string | undefined;
+  channelId?: string | undefined;
   onOpen: (href: string) => void;
 };
 
@@ -85,6 +86,7 @@ export function ListTable<Row extends ListRow>({
   now,
   api,
   channel,
+  channelId,
   onOpen,
 }: ListTableProps<Row>) {
   const t = useT();
@@ -119,6 +121,7 @@ export function ListTable<Row extends ListRow>({
         href: definition.rowHref(row, base),
         onOpen,
         channel,
+        channelId,
       })
     ) : (
       <Cell

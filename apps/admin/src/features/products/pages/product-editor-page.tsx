@@ -111,8 +111,8 @@ export function ProductEditor({ product: initial, mode }: EditorProps) {
   const open = (href: string) => {
     void router.navigate({ href });
   };
-  const channelName = (slug: string) =>
-    store.channels.find((channel) => channel.slug === slug)?.name ?? slug;
+  const channelName = (id: string) =>
+    store.channels.find((channel) => channel.id === id)?.name ?? id;
   const ranges = Object.fromEntries(
     product.channel_listings.flatMap((listing) =>
       listing.price_min === null

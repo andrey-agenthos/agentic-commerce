@@ -3,7 +3,7 @@ import { Checkbox } from '../../../../shared/ui';
 import { productMessages as m } from '../../lib/messages';
 
 type ChannelCheckboxesProps = {
-  channels: readonly { slug: string; code: string; name: string }[];
+  channels: readonly { id: string; code: string; name: string }[];
   value: readonly string[];
   onChange: (value: string[]) => void;
 };
@@ -15,13 +15,11 @@ export function ChannelCheckboxes({ channels, value, onChange }: ChannelCheckbox
     <fieldset className="flex flex-col gap-1.5">
       <legend className="mb-1 font-medium">{t(m.bulk.channels)}</legend>
       {channels.map((channel) => (
-        <label key={channel.slug} className="flex items-center gap-2">
+        <label key={channel.id} className="flex items-center gap-2">
           <Checkbox
-            checked={value.includes(channel.slug)}
+            checked={value.includes(channel.id)}
             onCheckedChange={(checked) => {
-              onChange(
-                checked ? [...value, channel.slug] : value.filter((slug) => slug !== channel.slug),
-              );
+              onChange(checked ? [...value, channel.id] : value.filter((id) => id !== channel.id));
             }}
           />
           {t(m.channelLabel, { name: channel.name, code: channel.code })}

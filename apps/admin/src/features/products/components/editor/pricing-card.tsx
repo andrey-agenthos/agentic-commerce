@@ -20,7 +20,7 @@ export function PricingCard({ channels, canReadCost, locale }: PricingCardProps)
   const t = useT();
   const { control } = useFormContext();
   const listed = useWatch({ control, name: 'channel_listings' }) as ListingValue[];
-  const rows = channels.filter((channel) => listed.some((item) => item.channel === channel.slug));
+  const rows = channels.filter((channel) => listed.some((item) => item.channel === channel.id));
   const gtin = useWatch({ control, name: 'variant.gtin' }) as string;
   const check = checkGtin(gtin);
   return (
