@@ -30,7 +30,7 @@ import {
   type storefrontReviewDelete,
   type storefrontReviewUpdate,
 } from '@commerce/contracts';
-import { and, db, eq, inArray, schema, sql } from '@commerce/db';
+import { and, db, eq, inArray, newId, schema, sql } from '@commerce/db';
 import { emit, environmentOf, invalid, notFound, writeAudit } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { productIdsInCategories } from '../categories/category-products.js';
@@ -41,6 +41,7 @@ import {
   contentHash,
   moderate,
   normalizeText,
+  type ModerationInput,
   type ModerationResult,
 } from './review-moderation.js';
 import type { PurchaseOrder, ReviewCatalogDisplays } from './review-ports.js';
@@ -472,6 +473,36 @@ export function reviewHandlers(deps: CustomerDependencies) {
     return after;
   }
 
+  /**
+   * §8.13 for one review: the built-in filters, then the moderation apps when the merchant turned
+   * them on. A review the filters already reject is not sent out.
+   */
+  async function moderated(
+    review: { id: string; productId: string },
+    input: ModerationInput,
+    loaded: LoadedReviewSettings,
+  ): Promise<ModerationResult> {
+    const settings = {
+      ...loaded,
+      spam_hold_threshold: Number(loaded.spam_hold_threshold),
+      spam_reject_threshold: Number(loaded.spam_reject_threshold),
+    };
+    const builtIn = moderate(input, settings);
+    if (!loaded.external_moderation_enabled || builtIn.status === 'rejected') return builtIn;
+    const external = await deps.reviewModeration.verdict(
+      {
+        id: rev(review.id),
+        product_id: encodePublicId('prd', review.productId),
+        rating: input.rating,
+        title: input.title,
+        body: input.body,
+        locale: input.locale,
+      },
+      builtIn.autoModeration,
+    );
+    return moderate({ ...input, external }, settings);
+  }
+
   type AuthorInput = {
     customerId: string | null;
     email: string | null;
@@ -533,6 +564,7 @@ export function reviewHandlers(deps: CustomerDependencies) {
       throw customerError('NOT_VERIFIED_PURCHASER', 'product_id');
     }
 
+    const id = newId();
     const hash = contentHash(input.body);
     let decision: ModerationResult;
     if (input.status !== undefined) {
@@ -545,7 +577,8 @@ export function reviewHandlers(deps: CustomerDependencies) {
         autoModeration: { decision: input.status, source: input.source },
       };
     } else {
-      decision = moderate(
+      decision = await moderated(
+        { id, productId: input.productId },
         {
           title: input.title,
           body: input.body,
@@ -563,11 +596,7 @@ export function reviewHandlers(deps: CustomerDependencies) {
             input.source === 'storefront' ? context.request.ip : null,
           )),
         },
-        {
-          ...settings,
-          spam_hold_threshold: Number(settings.spam_hold_threshold),
-          spam_reject_threshold: Number(settings.spam_reject_threshold),
-        },
+        settings,
       );
     }
 
@@ -576,6 +605,7 @@ export function reviewHandlers(deps: CustomerDependencies) {
     const [row] = await db
       .insert(schema.productReview)
       .values({
+        id,
         product_id: input.productId,
         variant_id: input.variantId ?? verification?.variantId ?? null,
         customer_id: input.author.customerId,
@@ -1033,7 +1063,8 @@ export function reviewHandlers(deps: CustomerDependencies) {
       assertText(settings, title, body);
       const environmentId = environmentOf(context).id;
       const hash = contentHash(body);
-      const decision = moderate(
+      const decision = await moderated(
+        { id: row.id, productId: row.product_id },
         {
           title,
           body,
@@ -1055,11 +1086,7 @@ export function reviewHandlers(deps: CustomerDependencies) {
             row.id,
           )),
         },
-        {
-          ...settings,
-          spam_hold_threshold: Number(settings.spam_hold_threshold),
-          spam_reject_threshold: Number(settings.spam_reject_threshold),
-        },
+        settings,
       );
       const context2 = asCustomerOr(context, row.customer_id);
       const after = await transition(

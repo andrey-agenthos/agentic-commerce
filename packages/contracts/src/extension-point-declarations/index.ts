@@ -715,6 +715,40 @@ export const orderAssessRisk = extensionPointRegistry.define({
   response: OrderRiskAssessmentSchema,
 });
 
+// -- Reviews (F14) ------------------------------------------------------------------------------
+
+/** F14 §8.13 step 4: what a moderation app thinks of a review. */
+export const ReviewVerdictSchema = z.object({
+  verdict: z.enum(['publish', 'hold', 'reject']),
+  /** Shown to staff in the moderation queue. */
+  reason: z.string().max(200).nullish(),
+  scores: z.record(z.string().max(64), z.number()).nullish(),
+});
+
+export const reviewModerateByApp = extensionPointRegistry.define({
+  key: 'review.moderate',
+  ownerModule: 'F14',
+  description:
+    'Moderates a submitted or edited review after the built-in filters. The strictest answer of the installed apps wins; an app that fails holds the review for staff.',
+  multiplicity: 'chain',
+  timeoutMs: 5000,
+  failureMode: 'owner_defined',
+  requiredPermission: 'reviews:read',
+  request: z.object({
+    review: z.object({
+      id: z.string(),
+      product_id: z.string(),
+      rating: z.number().int(),
+      title: z.string().nullable(),
+      body: z.string().nullable(),
+      locale: z.string(),
+      media: z.array(z.object({ url: z.string(), kind: z.string() })),
+    }),
+    auto_moderation: Data,
+  }),
+  response: ReviewVerdictSchema,
+});
+
 // -- Invoices (F18) -----------------------------------------------------------------------------
 
 /** F18 §9.10: the invoice app issues a document (`status = pending`: it calls `order_invoice.update` later). */

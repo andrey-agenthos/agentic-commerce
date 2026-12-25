@@ -436,7 +436,7 @@ On main and usable, without the parts listed here.
 |---|---|
 | F14.4 Passwordless & social & passkeys | Sign-in without a password, social sign-in and passkeys for shoppers |
 | F14.8 Impersonation | The operation and the dialog |
-| F14.13 Moderation & filters | External moderation hook, moderation of review photos |
+| F14.13 Moderation & filters | Moderation of single review photos: reviews have none until shoppers can upload (F09) |
 
 ### F15 Cart and checkout: partly built
 

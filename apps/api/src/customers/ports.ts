@@ -1,6 +1,12 @@
 import { LateBoundMarketingOptIn, type MarketingOptIn } from '../automations/marketing-opt-in.js';
 import { DatabaseReviewCatalog } from '../products/review-links.js';
-import { NoReviewPurchases, type ReviewCatalog, type ReviewPurchases } from './review-ports.js';
+import {
+  NoReviewModerationApps,
+  NoReviewPurchases,
+  type ReviewCatalog,
+  type ReviewModerationApps,
+  type ReviewPurchases,
+} from './review-ports.js';
 import { randomBytes } from 'node:crypto';
 import {
   MemoryAbuseStore,
@@ -236,6 +242,8 @@ export type CustomerDependencies = {
   reviewCatalog: ReviewCatalog;
   /** F14.12: verified purchases (F18, §8.12). */
   reviewPurchases: ReviewPurchases;
+  /** F14.13: apps answering `review.moderate` (F04.11). */
+  reviewModeration: ReviewModerationApps;
   /** F19 `consent.capture` for the marketing box of registration (03 C-28). */
   marketingOptIn: MarketingOptIn;
   /** F20.11: a friend's referral code given at registration. */
@@ -268,6 +276,7 @@ export function resolveCustomerDependencies(
     groupReferences: options.groupReferences ?? new PriceListGroupReferences(),
     reviewCatalog: options.reviewCatalog ?? new DatabaseReviewCatalog(),
     reviewPurchases: options.reviewPurchases ?? new NoReviewPurchases(),
+    reviewModeration: options.reviewModeration ?? new NoReviewModerationApps(),
     marketingOptIn: options.marketingOptIn ?? new LateBoundMarketingOptIn(),
     signupReferrals: options.signupReferrals ?? new LateBoundSignupReferrals(),
     now: options.now ?? (() => new Date()),
