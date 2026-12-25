@@ -25,7 +25,16 @@ import {
   StatusBadge,
   Switch,
 } from '../../../shared/ui';
+import { can, dashboardContextQuery } from '../../dashboard';
 import { orderEditQuery, orderQuery } from '../api/queries';
+import {
+  EditContact,
+  EditDiscounts,
+  EditLinePrice,
+  extraOperations,
+  extrasOf,
+  type EditExtras,
+} from '../components/edit-adjustments';
 import { editMessages as m } from '../lib/edit-messages';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/order-edits/$editId');
@@ -38,6 +47,8 @@ type Staged = {
   added: Added[];
   reevaluate: boolean;
   recompute: boolean;
+  /** Staff prices, discounts, addresses and email (§12.7). */
+  extras: EditExtras;
 };
 
 const COLLECT_MODES: readonly Mode[] = ['payment_link', 'manual'];
@@ -63,6 +74,7 @@ function initialState(order: Order, edit: OrderEdit): Staged {
     added,
     reevaluate: edit.reevaluate_discounts,
     recompute: edit.recompute_shipping,
+    extras: extrasOf(edit.operations),
   };
 }
 
@@ -81,6 +93,7 @@ function operationsOf(order: Order, staged: Staged): OrderEditOperation[] {
       variant_id: line.variant_id,
       quantity: line.quantity,
     })),
+    ...extraOperations(staged.extras),
   ];
 }
 
@@ -101,6 +114,9 @@ export function OrderEditPage() {
   const client = { ...api, environmentId };
   const { data: loaded } = useSuspenseQuery(orderEditQuery(api, environmentId, params.editId));
   const { data: order } = useSuspenseQuery(orderQuery(api, environmentId, loaded.order_id));
+  const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
+  const canOverridePrice = can(dashboard.permissions, 'draft_orders:override_price');
+  const canDiscount = can(dashboard.permissions, 'discounts:apply_manual');
   const [edit, setEdit] = useState(loaded);
   const [staged, setStaged] = useState(() => initialState(order, loaded));
   const [inputs, setInputs] = useState<Record<string, string>>({});
@@ -277,6 +293,18 @@ export function OrderEditPage() {
                       {locked > 0 ? (
                         <p className="text-muted-fg text-xs">{t(m.locked, { count: locked })}</p>
                       ) : null}
+                      {!removed ? (
+                        <EditLinePrice
+                          canOverride={canOverridePrice}
+                          line={line}
+                          currency={order.currency}
+                          extras={staged.extras}
+                          busy={busy}
+                          onChange={(extras) => {
+                            stage({ ...staged, extras });
+                          }}
+                        />
+                      ) : null}
                     </div>
                     <div className="flex shrink-0 items-center gap-3">
                       {view && view.change !== 'unchanged' ? (
@@ -378,6 +406,24 @@ export function OrderEditPage() {
               />
             </label>
           </section>
+          <EditDiscounts
+            order={order}
+            extras={staged.extras}
+            busy={busy}
+            canDiscount={canDiscount}
+            onChange={(extras) => {
+              stage({ ...staged, extras });
+            }}
+          />
+          <EditContact
+            order={order}
+            client={client}
+            extras={staged.extras}
+            busy={busy}
+            onChange={(extras) => {
+              stage({ ...staged, extras });
+            }}
+          />
         </div>
         <aside className="flex flex-col gap-4">
           {preview ? (

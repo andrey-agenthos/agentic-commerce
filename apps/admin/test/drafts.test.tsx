@@ -52,6 +52,54 @@ const OPTION = {
   ready_at: null,
   metadata: {},
 };
+const NONE = { amount: '0', currency: 'BAM' };
+const CUSTOMER = {
+  id: 'cus_7',
+  email: 'mia@example.com',
+  is_email_confirmed: true,
+  first_name: 'Mia',
+  last_name: 'Kos',
+  phone: null,
+  is_phone_confirmed: false,
+  locale: null,
+  birth_date: null,
+  gender: null,
+  status: 'active',
+  disabled_reason: null,
+  is_guest_profile: false,
+  source: 'admin',
+  signup_channel_id: null,
+  customer_type_id: null,
+  default_billing_address: null,
+  default_shipping_address: null,
+  company_name: null,
+  vat_id: null,
+  vat_id_status: 'unvalidated',
+  note: null,
+  tags: [],
+  external_reference: null,
+  last_login_at: null,
+  stats: {
+    orders_count: 0,
+    ltv: NONE,
+    aov: NONE,
+    spend_by_currency: [],
+    first_order_at: null,
+    last_order_at: null,
+    returns_count: 0,
+    refunded: NONE,
+    rfm: { recency: null, frequency: null, monetary: null, segment: null },
+    refreshed_at: null,
+  },
+  merged_into: null,
+  deleted_at: null,
+  erasure_scheduled_for: null,
+  metadata: {},
+  private_metadata: {},
+  version: 1,
+  created_at: '2026-01-01T00:00:00.000Z',
+  updated_at: '2026-01-01T00:00:00.000Z',
+};
 const WRITE = ['draft_orders:read', 'draft_orders:write', 'draft_orders:complete'];
 
 type Call = { url: string; body?: string };
@@ -85,6 +133,11 @@ function render(path: string, draft: unknown, permissions: string[], calls: Call
       if (url.startsWith('/env/api/order/ord_9/timeline'))
         return json(200, { items: [EVENT], ...PAGE });
       if (url.startsWith('/env/api/order/ord_9')) return json(200, { ...ORDER, id: 'ord_9' });
+      if (url.startsWith('/env/api/customer'))
+        return json(200, {
+          items: [CUSTOMER],
+          ...PAGE,
+        });
       return undefined;
     },
   });
@@ -131,6 +184,69 @@ describe('draft orders (F18.4, §12.6)', () => {
       allow_oversell: false,
     });
     expect(await screen.findByRole('heading', { name: 'Order #1042' })).toBeTruthy();
+  });
+
+  const ADJUST = [...WRITE, 'draft_orders:override_price', 'discounts:apply_manual'];
+  const bodyOf = (calls: Call[], url: string) =>
+    JSON.parse(calls.find((entry) => entry.url === url)?.body ?? '{}') as unknown;
+  const inDialog = (name: string) =>
+    [...screen.getByRole('dialog').querySelectorAll('button')].find(
+      (button) => button.textContent === name,
+    ) as HTMLButtonElement;
+
+  it('sets a staff price on a line with a reason', async () => {
+    const calls: Call[] = [];
+    render(`${BASE}/draft-orders/ord_d1`, DRAFT, ADJUST, calls);
+    await userEvent.click(await screen.findByRole('button', { name: 'Change price' }));
+    expect(inDialog('Save').disabled).toBe(true);
+    const price = screen.getByLabelText('Unit price');
+    await userEvent.clear(price);
+    await userEvent.type(price, '39.90');
+    await userEvent.type(screen.getByLabelText('Reason'), 'Price match');
+    await userEvent.click(inDialog('Save'));
+    expect(bodyOf(calls, '/env/api/draft-order/ord_d1/line-update')).toMatchObject({
+      price_override: '39.90',
+      reason: 'Price match',
+      expected_version: 3,
+    });
+  });
+
+  it('adds a manual order discount and a line discount', async () => {
+    const calls: Call[] = [];
+    render(`${BASE}/draft-orders/ord_d1`, DRAFT, ADJUST, calls);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a manual discount' }));
+    await userEvent.type(screen.getByLabelText('Value'), '150');
+    await userEvent.type(screen.getByLabelText('Reason'), 'Loyal customer');
+    // A percentage above 100 is refused before it is sent.
+    expect(inDialog('Save').disabled).toBe(true);
+    await userEvent.clear(screen.getByLabelText('Value'));
+    await userEvent.type(screen.getByLabelText('Value'), '10');
+    await userEvent.click(inDialog('Save'));
+    expect(bodyOf(calls, '/env/api/draft-order/ord_d1/manual-discount')).toMatchObject({
+      scope: 'order',
+      value_type: 'percentage',
+      value: '10',
+      reason: 'Loyal customer',
+    });
+  });
+
+  it('hides price and discount actions without their permissions', async () => {
+    render(`${BASE}/draft-orders/ord_d1`, DRAFT, WRITE);
+    expect(await screen.findByRole('heading', { name: 'Draft D-17' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Change price' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add a manual discount' })).toBeNull();
+  });
+
+  it('finds a customer account for the draft', async () => {
+    const calls: Call[] = [];
+    render(`${BASE}/draft-orders/ord_d1`, DRAFT, [...WRITE, 'customers:read'], calls);
+    await userEvent.type(await screen.findByRole('combobox', { name: 'Find a customer' }), 'mia');
+    await userEvent.click(await screen.findByRole('option', { name: /Mia Kos/ }));
+    const update = calls.find((entry) => entry.url === '/env/api/draft-order/ord_d1' && entry.body);
+    expect(JSON.parse(update?.body ?? '{}')).toMatchObject({
+      customer_id: 'cus_7',
+      expected_version: 3,
+    });
   });
 
   it('is read-only without draft_orders:write', async () => {
