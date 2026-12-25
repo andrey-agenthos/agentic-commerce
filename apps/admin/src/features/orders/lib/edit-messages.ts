@@ -53,6 +53,22 @@ export const editMessages = {
     auto_refund: msg('mode.auto_refund', 'Refund now to the original payment'),
     grant_only: msg('mode.grant_only', 'Create a refund for review'),
   },
+  priced: msg('priced', 'New price {price}: {reason}'),
+  discounts: {
+    title: msg('discounts.title', 'Discounts'),
+    remove: msg('discounts.remove', 'Remove'),
+    restore: msg('discounts.restore', 'Keep'),
+    removed: msg('discounts.removed', 'Removed in this edit'),
+    staged: msg('discounts.staged', 'New manual discount {value}: {reason}'),
+    unstage: msg('discounts.unstage', 'Undo'),
+  },
+  contact: {
+    title: msg('contact.title', 'Customer and addresses'),
+    email: msg('contact.email', 'Email'),
+    useEmail: msg('contact.use_email', 'Use this email'),
+    changed: msg('contact.changed', 'Changed in this edit'),
+    undo: msg('contact.undo', 'Undo'),
+  },
   stock: msg('stock', '{name}: {required} needed, {available} available'),
   commit: {
     action: msg('commit.action', 'Commit changes'),

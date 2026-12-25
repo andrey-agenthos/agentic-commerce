@@ -107,4 +107,76 @@ describe('edit order mode (F18.10, §12.7)', () => {
       notify_customer: true,
     });
   });
+
+  const renderEdit = (permissions: string[], calls: Call[], edit: unknown = EDIT) =>
+    renderDashboard(`${BASE}/order-edits/oed_1`, {
+      permissions: ['orders:read', 'orders:edit', ...permissions],
+      handle: (url, init) => {
+        calls.push({ url, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+        if (url.startsWith('/env/api/order-edit/oed_1/stage'))
+          return json(200, { ...EDIT, preview: PREVIEW });
+        if (url.startsWith('/env/api/order-edit/oed_1')) return json(200, edit);
+        if (url.startsWith('/env/api/order/ord_1')) return json(200, ORDER);
+        return undefined;
+      },
+    });
+  const lastStage = (calls: Call[]) =>
+    JSON.parse(
+      calls.filter((entry) => entry.url === '/env/api/order-edit/oed_1/stage').at(-1)?.body ?? '{}',
+    ) as { operations: unknown[] };
+  const inDialog = (name: string) =>
+    [...screen.getByRole('dialog').querySelectorAll('button')].find(
+      (button) => button.textContent === name,
+    ) as HTMLButtonElement;
+
+  it('stages a staff price and a manual order discount', async () => {
+    const calls: Call[] = [];
+    renderEdit(['draft_orders:override_price', 'discounts:apply_manual'], calls);
+    await userEvent.click(await screen.findByRole('button', { name: 'Change price' }));
+    const price = screen.getByLabelText('Unit price');
+    await userEvent.clear(price);
+    await userEvent.type(price, '45');
+    await userEvent.type(screen.getByLabelText('Reason'), 'Price match');
+    await userEvent.click(inDialog('Save'));
+    expect(lastStage(calls).operations).toEqual([
+      { op: 'override_price', order_line_id: 'orl_1', unit_price: '45', reason: 'Price match' },
+    ]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a manual discount' }));
+    await userEvent.type(screen.getByLabelText('Value'), '5');
+    await userEvent.type(screen.getByLabelText('Reason'), 'Delay');
+    await userEvent.click(inDialog('Save'));
+    expect(lastStage(calls).operations).toEqual([
+      { op: 'override_price', order_line_id: 'orl_1', unit_price: '45', reason: 'Price match' },
+      {
+        op: 'add_manual_discount',
+        scope: 'order',
+        value_type: 'percentage',
+        value: '5',
+        reason: 'Delay',
+      },
+    ]);
+  });
+
+  it('stages a new email and keeps the changes of a resumed edit', async () => {
+    const calls: Call[] = [];
+    const resumed = {
+      ...EDIT,
+      operations: [
+        { op: 'override_price', order_line_id: 'orl_1', unit_price: '45', reason: 'Price match' },
+      ],
+    };
+    renderEdit([], calls, resumed);
+    expect(await screen.findByText(/Price match/)).toBeTruthy();
+    // Without the permissions there are no price or discount actions.
+    expect(screen.queryByRole('button', { name: 'Change price' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add a manual discount' })).toBeNull();
+    const email = screen.getByLabelText('Email');
+    await userEvent.clear(email);
+    await userEvent.type(email, 'new@example.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Use this email' }));
+    expect(lastStage(calls).operations).toEqual([
+      { op: 'override_price', order_line_id: 'orl_1', unit_price: '45', reason: 'Price match' },
+      { op: 'set_customer_email', email: 'new@example.com' },
+    ]);
+  });
 });

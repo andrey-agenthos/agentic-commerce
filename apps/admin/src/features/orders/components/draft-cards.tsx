@@ -241,12 +241,12 @@ export function DraftCustomer({ editor }: { editor: DraftEditor }) {
   );
 }
 
-const toForm = (address: OrderAddress | null, country: string): Address =>
+export const toForm = (address: OrderAddress | null, country: string): Address =>
   address
     ? { ...address }
     : { country, street_address_1: '', city: '', first_name: '', last_name: '' };
 
-const toInput = (address: Address) => ({
+export const toInput = (address: Address) => ({
   first_name: address.first_name ?? null,
   last_name: address.last_name ?? null,
   company_name: address.company_name ?? null,
@@ -261,7 +261,7 @@ const toInput = (address: Address) => ({
   vat_id: address.vat_id ?? null,
 });
 
-function AddressLines({ address }: { address: OrderAddress | null }) {
+export function AddressLines({ address }: { address: OrderAddress | null }) {
   const t = useT();
   if (!address) return <p className="text-muted-fg">{t(m.address.none)}</p>;
   return (

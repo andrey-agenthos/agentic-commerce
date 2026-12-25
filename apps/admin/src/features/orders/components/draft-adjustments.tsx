@@ -30,50 +30,39 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-/** The staff price dialog of a line (`draft_order.line_update`, `draft_orders:override_price`). */
-function PriceDialog({
-  editor,
-  line,
+/** A staff price with its reason (lines and delivery of drafts and edits). */
+export function PriceDialog({
+  title,
+  initial,
+  initialReason,
+  busy,
+  onSave,
+  onReset,
   onClose,
 }: {
-  editor: DraftEditor;
-  line: Line;
+  title: string;
+  initial: string;
+  initialReason: string;
+  busy: boolean;
+  onSave: (price: string, reason: string) => void;
+  /** Shown when a staff price is set: back to the catalogue price. */
+  onReset?: (() => void) | undefined;
   onClose: () => void;
 }) {
   const t = useT();
-  const { client, draft, busy, change } = editor;
-  const current = draft.display_gross_prices ? line.unit_price.gross : line.unit_price.net;
-  const [price, setPrice] = useState(current);
-  const [reason, setReason] = useState(line.price_override_reason ?? '');
-  const save = (override: string | null) => {
-    void change((version) =>
-      callOperation(client, draftOrderLineUpdate, {
-        id: draft.id,
-        expected_version: version,
-        line_id: line.id,
-        price_override: override,
-        ...(override === null ? {} : { reason: reason.trim() }),
-      }),
-    ).then((done) => {
-      if (done) onClose();
-    });
-  };
+  const [price, setPrice] = useState(initial);
+  const [reason, setReason] = useState(initialReason);
   return (
     <Dialog
       open
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      title={t(m.adjust.priceTitle, { name: line.product_name })}
+      title={title}
       footer={
         <>
-          {line.is_price_overridden ? (
-            <Button
-              disabled={busy}
-              onClick={() => {
-                save(null);
-              }}
-            >
+          {onReset ? (
+            <Button disabled={busy} onClick={onReset}>
               {t(m.adjust.priceReset)}
             </Button>
           ) : null}
@@ -81,7 +70,7 @@ function PriceDialog({
             variant="primary"
             disabled={busy || !validMoney(price) || reason.trim() === ''}
             onClick={() => {
-              save(price.trim());
+              onSave(price.trim(), reason.trim());
             }}
           >
             {t(m.adjust.save)}
@@ -113,18 +102,21 @@ function PriceDialog({
   );
 }
 
-/** A manual discount of the order or of one line (`draft_order.set_manual_discount`). */
-function DiscountDialog({
-  editor,
-  line,
+export type ManualDiscount = { value_type: 'fixed' | 'percentage'; value: string; reason: string };
+
+/** A manual discount (order or line): percentage up to 100 or an amount, with a reason. */
+export function DiscountDialog({
+  title,
+  busy,
+  onSave,
   onClose,
 }: {
-  editor: DraftEditor;
-  line: Line | null;
+  title: string;
+  busy: boolean;
+  onSave: (discount: ManualDiscount) => void;
   onClose: () => void;
 }) {
   const t = useT();
-  const { client, draft, busy, change } = editor;
   const [type, setType] = useState<'fixed' | 'percentage'>('percentage');
   const [value, setValue] = useState('');
   const [reason, setReason] = useState('');
@@ -139,29 +131,13 @@ function DiscountDialog({
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      title={
-        line
-          ? t(m.adjust.discountTitle, { name: line.product_name })
-          : t(m.adjust.orderDiscountTitle)
-      }
+      title={title}
       footer={
         <Button
           variant="primary"
           disabled={busy || !valid}
           onClick={() => {
-            void change((version) =>
-              callOperation(client, draftOrderSetManualDiscount, {
-                id: draft.id,
-                expected_version: version,
-                scope: line ? 'line' : 'order',
-                ...(line ? { line_id: line.id } : {}),
-                value_type: type,
-                value: value.trim(),
-                reason: reason.trim(),
-              }),
-            ).then((done) => {
-              if (done) onClose();
-            });
+            onSave({ value_type: type, value: value.trim(), reason: reason.trim() });
           }}
         >
           {t(m.adjust.save)}
@@ -204,6 +180,28 @@ function DiscountDialog({
     </Dialog>
   );
 }
+
+const setDiscount = (editor: DraftEditor, line: Line | null, discount: ManualDiscount) =>
+  editor.change((version) =>
+    callOperation(editor.client, draftOrderSetManualDiscount, {
+      id: editor.draft.id,
+      expected_version: version,
+      scope: line ? 'line' : 'order',
+      ...(line ? { line_id: line.id } : {}),
+      ...discount,
+    }),
+  );
+
+const setLinePrice = (editor: DraftEditor, line: Line, price: string | null, reason?: string) =>
+  editor.change((version) =>
+    callOperation(editor.client, draftOrderLineUpdate, {
+      id: editor.draft.id,
+      expected_version: version,
+      line_id: line.id,
+      price_override: price,
+      ...(reason === undefined ? {} : { reason }),
+    }),
+  );
 
 const removeDiscount = (editor: DraftEditor, line: Line | null) =>
   editor.change((version) =>
@@ -283,8 +281,24 @@ export function LineAdjustments({ editor, line }: { editor: DraftEditor; line: L
       ) : null}
       {open === 'price' ? (
         <PriceDialog
-          editor={editor}
-          line={line}
+          title={t(m.adjust.priceTitle, { name: line.product_name })}
+          initial={draft.display_gross_prices ? line.unit_price.gross : line.unit_price.net}
+          initialReason={line.price_override_reason ?? ''}
+          busy={busy}
+          onSave={(price, reason) => {
+            void setLinePrice(editor, line, price, reason).then((done) => {
+              if (done) setOpen(null);
+            });
+          }}
+          onReset={
+            line.is_price_overridden
+              ? () => {
+                  void setLinePrice(editor, line, null).then((done) => {
+                    if (done) setOpen(null);
+                  });
+                }
+              : undefined
+          }
           onClose={() => {
             setOpen(null);
           }}
@@ -292,8 +306,13 @@ export function LineAdjustments({ editor, line }: { editor: DraftEditor; line: L
       ) : null}
       {open === 'discount' ? (
         <DiscountDialog
-          editor={editor}
-          line={line}
+          title={t(m.adjust.discountTitle, { name: line.product_name })}
+          busy={busy}
+          onSave={(discount) => {
+            void setDiscount(editor, line, discount).then((done) => {
+              if (done) setOpen(null);
+            });
+          }}
           onClose={() => {
             setOpen(null);
           }}
@@ -352,8 +371,13 @@ export function OrderManualDiscount({ editor }: { editor: DraftEditor }) {
       ) : null}
       {open ? (
         <DiscountDialog
-          editor={editor}
-          line={null}
+          title={t(m.adjust.orderDiscountTitle)}
+          busy={busy}
+          onSave={(discount) => {
+            void setDiscount(editor, null, discount).then((done) => {
+              if (done) setOpen(false);
+            });
+          }}
           onClose={() => {
             setOpen(false);
           }}
@@ -368,12 +392,9 @@ export function DeliveryPrice({ editor }: { editor: DraftEditor }) {
   const t = useT();
   const { client, draft, busy, canWrite, canOverridePrice, change } = editor;
   const [open, setOpen] = useState(false);
-  const [price, setPrice] = useState('');
-  const [reason, setReason] = useState('');
   const method = draft.delivery.method;
   if (!canWrite || !canOverridePrice || !method?.id) return null;
   const optionId = method.id;
-  const name = method.name ?? '';
   return (
     <>
       <Button
@@ -382,65 +403,36 @@ export function DeliveryPrice({ editor }: { editor: DraftEditor }) {
         className="mt-2"
         disabled={busy}
         onClick={() => {
-          setPrice(
-            draft.display_gross_prices ? draft.totals.shipping.gross : draft.totals.shipping.net,
-          );
-          setReason('');
           setOpen(true);
         }}
       >
         {t(m.adjust.deliveryPrice)}
       </Button>
       {open ? (
-        <Dialog
-          open
-          onOpenChange={(next) => {
-            if (!next) setOpen(false);
-          }}
-          title={t(m.adjust.deliveryPriceTitle, { name })}
-          footer={
-            <Button
-              variant="primary"
-              disabled={busy || !validMoney(price) || reason.trim() === ''}
-              onClick={() => {
-                void change((version) =>
-                  callOperation(client, draftOrderSetDelivery, {
-                    id: draft.id,
-                    expected_version: version,
-                    option_id: optionId,
-                    price_override: price.trim(),
-                    reason: reason.trim(),
-                  }),
-                ).then((done) => {
-                  if (done) setOpen(false);
-                });
-              }}
-            >
-              {t(m.adjust.save)}
-            </Button>
+        <PriceDialog
+          title={t(m.adjust.deliveryPriceTitle, { name: method.name ?? '' })}
+          initial={
+            draft.display_gross_prices ? draft.totals.shipping.gross : draft.totals.shipping.net
           }
-        >
-          <div className="flex flex-col gap-3">
-            <Field label={t(m.adjust.priceLabel)}>
-              <Input
-                inputMode="decimal"
-                value={price}
-                onChange={(event) => {
-                  setPrice(event.target.value);
-                }}
-              />
-            </Field>
-            <Field label={t(m.adjust.reason)}>
-              <Input
-                value={reason}
-                maxLength={255}
-                onChange={(event) => {
-                  setReason(event.target.value);
-                }}
-              />
-            </Field>
-          </div>
-        </Dialog>
+          initialReason=""
+          busy={busy}
+          onSave={(price, reason) => {
+            void change((version) =>
+              callOperation(client, draftOrderSetDelivery, {
+                id: draft.id,
+                expected_version: version,
+                option_id: optionId,
+                price_override: price,
+                reason,
+              }),
+            ).then((done) => {
+              if (done) setOpen(false);
+            });
+          }}
+          onClose={() => {
+            setOpen(false);
+          }}
+        />
       ) : null}
     </>
   );
