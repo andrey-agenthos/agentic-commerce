@@ -5,13 +5,18 @@ import {
   type PublicAsset,
   type StorefrontPage,
   type storefrontPageGet,
+  StorefrontPageFilterSchema,
   type storefrontPageList,
+  type storefrontPageTypeGet,
 } from '@commerce/contracts';
 import { and, db, eq, inArray, schema, sql } from '@commerce/db';
+import { jsonInput } from '../attributes/storefront.js';
 import { environmentOf } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { resolveStorefrontChannel } from '../storefront/channel.js';
-import { pag, pagePath } from './pages.js';
+import { checkFilterable, filterableOf, heldBy, shownOnPages } from './page-attributes.js';
+import { pag, pagePath, prefixOf } from './pages.js';
+import type { PageAttributes } from './ports.js';
 
 // F21 §9.6 Storefront `page.get` / `page.list` (slice F21.3): only pages visible in the channel
 // at request time exist (BR-F21-07); everything else is NOT_FOUND. Translation drafts fall back
@@ -25,7 +30,7 @@ const notFound = () => new ApiError({ code: 'NOT_FOUND' });
 const ast = (id: string | null) => (id === null ? null : encodePublicId('ast', id));
 
 /** BR-F21-07 as SQL over `page p` for the channel at `now()`. */
-const VISIBLE = (channelId: string) => sql`p.deleted_at is null and p.status = 'published'
+export const VISIBLE = (channelId: string) => sql`p.deleted_at is null and p.status = 'published'
   and p.published_at <= now() and (p.unpublish_at is null or p.unpublish_at > now())
   and (p.channel_visibility = 'all' or ${channelId}::uuid = any(p.channel_ids))`;
 
@@ -130,6 +135,8 @@ async function present(
         slug: inLocale(row, entry)?.slug ?? row.slug,
         path: pagePath(type, slugsOf(row, entry), entry),
       })),
+      // Filled by `storefront_page.get` and `.list`; the other readers do not show them.
+      attributes: [],
       metadata: row.metadata,
     };
   });
@@ -232,31 +239,38 @@ export async function previewPage(
   return page;
 }
 
-export function storefrontPageHandlers(previewed: PreviewedPage, extras?: PageExtrasRenderer) {
-  async function typeFilter(environmentId: string, slug: string | undefined) {
-    if (slug === undefined) return sql`true`;
+export function storefrontPageHandlers(
+  attributes: PageAttributes,
+  previewed: PreviewedPage,
+  extras?: PageExtrasRenderer,
+) {
+  async function typeBySlug(environmentId: string, slug: string): Promise<PageTypeRow> {
     const [type] = await db
-      .select({ id: schema.pageType.id })
+      .select()
       .from(schema.pageType)
       .where(and(eq(schema.pageType.environment_id, environmentId), eq(schema.pageType.slug, slug)))
       .limit(1);
     if (!type) throw notFound();
-    return sql`p.page_type_id = ${type.id}`;
+    return type;
   }
 
   const get: OperationHandler<typeof storefrontPageGet> = async (input, context) => {
     const environment = environmentOf(context);
     const channel = await resolveStorefrontChannel(context, input);
-    const byType = await typeFilter(environment.id, input.page_type);
+    const byType =
+      input.page_type === undefined
+        ? sql`true`
+        : sql`p.page_type_id = ${(await typeBySlug(environment.id, input.page_type)).id}`;
     let row: PageRow | undefined;
     let page: StorefrontPage | undefined;
     if (input.preview_token !== undefined) {
-      const found = await previewPage(
-        await previewed(environment.id, channel.id, input.preview_token),
-        channel,
-      );
+      const draft = await previewed(environment.id, channel.id, input.preview_token);
+      const found = await previewPage(draft, channel);
       // Any other page is read as without the token.
-      if (input.id === undefined ? found.slug === input.slug : found.id === input.id) page = found;
+      if (input.id === undefined ? found.slug === input.slug : found.id === input.id) {
+        row = draft;
+        page = found;
+      }
     }
     if (page) {
       // Found by its preview token.
@@ -285,6 +299,10 @@ export function storefrontPageHandlers(previewed: PreviewedPage, extras?: PageEx
       [page] = await present([dated(row)], channel.locale, channel.defaultLocale, channel.id);
       if (!page) throw notFound();
     }
+    if (row) {
+      const shown = await shownOnPages(attributes, [row], channel);
+      page = { ...page, attributes: shown.get(row.id) ?? [] };
+    }
     const html = input.content_format === 'html';
     const assets = input.expand_assets === true;
     if (!extras || (!html && !assets)) return page;
@@ -297,11 +315,29 @@ export function storefrontPageHandlers(previewed: PreviewedPage, extras?: PageEx
   const list: OperationHandler<typeof storefrontPageList> = async (input, context) => {
     const environment = environmentOf(context);
     const channel = await resolveStorefrontChannel(context, input);
-    const byType = await typeFilter(environment.id, input.page_type);
+    const type = await typeBySlug(environment.id, input.page_type);
+    const filter = jsonInput(input.filter, 'filter', (raw) =>
+      StorefrontPageFilterSchema.parse(raw),
+    );
+    await checkFilterable(type.id, filter?.attributes);
+    const parent = filter?.parent === undefined ? undefined : decodePublicId('pag', filter.parent);
+    if (filter?.parent !== undefined && parent === undefined) {
+      throw new ApiError({ code: 'INVALID', field: 'filter.parent' });
+    }
+    const published = filter?.published_at;
+    const matching = sql`${heldBy(filter?.attributes)}
+      ${parent === undefined ? sql`` : sql`and p.parent_page_id = ${parent}`}
+      ${published?.gte === undefined ? sql`` : sql`and p.published_at >= ${published.gte}`}
+      ${published?.lte === undefined ? sql`` : sql`and p.published_at <= ${published.lte}`}`;
     const sort = input.sort ?? 'published_at';
     const cursorQuery = {
       op: 'storefront_page.list',
-      filter: { channel: channel.id, page_type: input.page_type, locale: channel.locale },
+      filter: {
+        channel: channel.id,
+        page_type: input.page_type,
+        locale: channel.locale,
+        ...(filter === undefined ? {} : { filter }),
+      },
       sort: [{ field: sort, direction: 'asc' as const, nulls: 'last' as const }],
     };
     const offset = input.after
@@ -314,12 +350,17 @@ export function storefrontPageHandlers(previewed: PreviewedPage, extras?: PageEx
           ? sql`p.sort, p.id`
           : sql`p.published_at desc, p.id`;
     const rows = await db.execute<PageRow>(sql`select p.* from page p
-      where p.environment_id = ${environment.id} and ${byType} and ${VISIBLE(channel.id)}
+      where p.environment_id = ${environment.id} and p.page_type_id = ${type.id}
+        and ${VISIBLE(channel.id)} and ${matching}
       order by ${order} limit ${input.first + 1} offset ${offset}`);
     const pageRows = rows.rows.slice(0, input.first).map(dated);
+    const shown = await shownOnPages(attributes, pageRows, channel);
     const items = (await present(pageRows, channel.locale, channel.defaultLocale, channel.id)).map(
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- summaries carry no content
-      ({ content: _content, ...summary }) => summary,
+      ({ content: _content, ...summary }, index) => ({
+        ...summary,
+        attributes: shown.get(pageRows[index]?.id ?? '') ?? [],
+      }),
     );
     const sign = (position: number) => context.cursors.sign(cursorQuery, [position]);
     return {
@@ -333,5 +374,22 @@ export function storefrontPageHandlers(previewed: PreviewedPage, extras?: PageEx
     };
   };
 
-  return { get, list };
+  /** §9.6 `page_type.get`: the filterable attributes with the values visible pages hold. */
+  const type: OperationHandler<typeof storefrontPageTypeGet> = async (input, context) => {
+    const environment = environmentOf(context);
+    const channel = await resolveStorefrontChannel(context, input);
+    const row = await typeBySlug(environment.id, input.slug);
+    return {
+      slug: row.slug,
+      name: row.name,
+      url_prefix: prefixOf(row, channel.locale),
+      attributes: await attributes.pageFacets(
+        await filterableOf(row.id),
+        sql`select p.id from page p where p.page_type_id = ${row.id} and ${VISIBLE(channel.id)}`,
+        { locale: channel.locale, channelId: channel.id },
+      ),
+    };
+  };
+
+  return { get, list, type };
 }

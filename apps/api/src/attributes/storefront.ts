@@ -52,7 +52,11 @@ const PREDEFINED = ['dropdown', 'multiselect', 'swatch', 'boolean'];
 const DEFAULT_MAX_VALUES = 50;
 
 /** An object, or JSON text (a GET query), checked by `parse`. */
-function jsonInput<T>(value: unknown, field: string, parse: (input: unknown) => T): T | undefined {
+export function jsonInput<T>(
+  value: unknown,
+  field: string,
+  parse: (input: unknown) => T,
+): T | undefined {
   if (value === undefined) return undefined;
   let raw: unknown = value;
   if (typeof value === 'string') {

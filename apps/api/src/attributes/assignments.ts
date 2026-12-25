@@ -5,7 +5,7 @@ import {
   encodePublicId,
   type AssignedAttribute,
 } from '@commerce/contracts';
-import { db, schema, sql } from '@commerce/db';
+import { db, schema, sql, type SQL } from '@commerce/db';
 import type { OperationContext } from '../gateway/handlers.js';
 import type {
   AttributeAssignments,
@@ -40,7 +40,14 @@ import { ensureReferenceRows, validateReferences } from './references.js';
 import { isReferenceType, slugBase } from './rules.js';
 import { emit, environmentOf, findAttribute, omit, valueEventData } from './support.js';
 import { assignedAttributesOf } from './admin-projection.js';
-import { storefrontAttributesOf, storefrontSelectionOf } from './storefront-projection.js';
+import {
+  attributeTexts,
+  elementOf,
+  prepare,
+  storefrontAttributesByOwner,
+  storefrontAttributesOf,
+  storefrontSelectionOf,
+} from './storefront-projection.js';
 import { canonical } from './validation/decimal.js';
 import { OWNED_TYPES, validateOwnedValue, type ValidatedValue } from './validation/validate.js';
 import { insertChoiceValues, MAX_VALUES_PER_ATTRIBUTE } from './values.js';
@@ -62,6 +69,13 @@ type Planned =
       targets: Parameters<typeof ensureReferenceRows>[2];
     }
   | { attribute: AttributeRow; field: string; kind: 'owned'; validated: ValidatedValue };
+
+export type PageFacet = {
+  slug: string;
+  name: string;
+  input_type: string;
+  values: { slug: string; name: string; count: number }[];
+};
 
 const attributeRef = (attribute: Pick<AttributeRow, 'id' | 'slug'>) => ({
   id: encodePublicId('atr', attribute.id),
@@ -547,6 +561,70 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
     options?: StorefrontOptions,
   ): Promise<StorefrontAttribute[]> {
     return storefrontAttributesOf(this.deps, owner, options);
+  }
+
+  /** What pages of one type show, by raw page id (F21 lists). */
+  storefrontPages(
+    pageTypeId: string,
+    pageIds: readonly string[],
+    options?: StorefrontOptions,
+  ): Promise<Map<string, StorefrontAttribute[]>> {
+    return storefrontAttributesByOwner(this.deps, 'page', pageTypeId, pageIds, options);
+  }
+
+  /**
+   * The values the pages of `pages` (a query of page ids) hold of each attribute, with how many
+   * pages hold them. Values without a slug (free text, numbers, dates) are no filter values.
+   */
+  async pageFacets(
+    attributes: readonly AttributeRow[],
+    pages: SQL,
+    options: StorefrontOptions,
+  ): Promise<PageFacet[]> {
+    if (attributes.length === 0) return [];
+    const ids = attributes.map((attribute) => attribute.id);
+    const counted = await db.execute<{ id: string; n: number }>(
+      sql`select x.attribute_value_id as id, count(*)::int as n from page_attribute_value x
+        join attribute_value v on v.id = x.attribute_value_id
+        where x.attribute_id = any(${uuidArray(ids)}) and v.slug is not null and x.page_id in (${pages})
+        group by x.attribute_value_id`,
+    );
+    const counts = new Map(counted.rows.map((row) => [row.id, row.n]));
+    const values =
+      counts.size === 0
+        ? []
+        : await db
+            .select()
+            .from(schema.attributeValue)
+            .where(sql`${schema.attributeValue.id} = any(${uuidArray([...counts.keys()])})`)
+            .orderBy(schema.attributeValue.sort_order, schema.attributeValue.name);
+    const rows = values.map((value) => ({ attributeId: value.attribute_id, value, sort: 0 }));
+    const byId = new Map(attributes.map((attribute) => [attribute.id, attribute]));
+    const projector = await prepare(this.deps, options, byId, rows);
+    const texts = await attributeTexts(ids, options.locale);
+    return attributes.map((attribute) => ({
+      slug: attribute.slug,
+      name: texts.get(attribute.id)?.name ?? attribute.name,
+      input_type: attribute.input_type,
+      values: values
+        .filter((value) => value.attribute_id === attribute.id)
+        .flatMap((value) => {
+          // A reference whose target the channel does not show is left out.
+          const element = elementOf(projector, attribute, value);
+          return element && value.slug !== null
+            ? [{ slug: value.slug, name: element.name, count: counts.get(value.id) ?? 0 }]
+            : [];
+        }),
+    }));
+  }
+
+  /** The pages of a type, trashed ones included, that hold values of any of the attributes. */
+  async pagesHolding(pageTypeId: string, attributeIds: readonly string[]): Promise<string[]> {
+    const found = await db.execute<{ id: string }>(
+      sql`select distinct x.page_id as id from page_attribute_value x join page p on p.id = x.page_id
+        where p.page_type_id = ${pageTypeId}::uuid and x.attribute_id = any(${uuidArray(attributeIds)})`,
+    );
+    return found.rows.map((row) => row.id);
   }
 
   storefrontSelection(

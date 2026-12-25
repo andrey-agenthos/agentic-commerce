@@ -4,8 +4,11 @@
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { listInput, listOutput } from '../list.js';
+import { AssignedAttributeSchema } from './attribute-output.js';
 import { PublicAssetSchema } from './media-delivery.js';
+import { AttributeEntrySchema } from './product.js';
 import { registry } from './registry.js';
+import { StorefrontAttributeSchema } from './storefront-product.js';
 
 export const STRUCTURED_DATA_TYPE_VALUES = [
   'none',
@@ -388,6 +391,8 @@ export const PageSchema = z.object({
     structured_data_overrides: Json,
   }),
   external_reference: z.string().nullable(),
+  /** The values the page holds, in the order of its page type (F06 §9.1). */
+  attributes: z.array(AssignedAttributeSchema),
   translations: z.array(PageTranslationSchema),
   warnings: z.array(Warning),
   metadata: Json,
@@ -399,7 +404,14 @@ export const PageSchema = z.object({
 });
 export type Page = z.infer<typeof PageSchema>;
 
+/** Values of attributes of the page type; an attribute that is left out keeps its value (F06 §8.1). */
+const AttributeEntries = z
+  .array(AttributeEntrySchema)
+  .max(PAGE_TYPE_ATTRIBUTE_LIMITS.attributes)
+  .optional();
+
 const pageFields = {
+  attributes: AttributeEntries,
   content: Nullable(Json),
   excerpt: Nullable(z.string().max(500)),
   parent_page_id: Nullable(Reference),
@@ -429,7 +441,7 @@ export const pageCreate = registry.define({
   kind: 'create',
   title: 'Create a page',
   summary:
-    'Adds a page of a page type. The slug defaults to the title (SLUG_RESERVED for a root page whose slug is a reserved first path segment). The rich-text `content` is normalized; stripped markup comes back in `warnings`. `status: published` needs pages:publish.',
+    'Adds a page of a page type. The slug defaults to the title (SLUG_RESERVED for a root page whose slug is a reserved first path segment). The rich-text `content` is normalized; stripped markup comes back in `warnings`. `attributes` sets values of attributes of the page type (ATTRIBUTE_NOT_IN_TYPE otherwise): `attribute` (`atr_…` or `slug:<slug>`) plus the value key of its input type, as in `product.create`. `status: published` needs pages:publish and every required attribute (REQUIRED on `attributes.<slug>`); a draft without them gets a warning.',
   input: z.object({
     page_type_id: Reference,
     title: z.string().min(1).max(255),
@@ -452,6 +464,7 @@ export const contentDraftPage = registry.define({
     title: z.string().min(1).max(255),
     slug: z.string().min(1).max(255).optional(),
     outline: z.string().min(1).max(50_000),
+    attributes: AttributeEntries,
     excerpt: Nullable(z.string().max(500)),
     parent_page_id: Nullable(Reference),
     seo_title: Nullable(z.string().max(70)),
@@ -468,7 +481,7 @@ export const pageUpdate = registry.define({
   kind: 'update',
   title: 'Update a page',
   summary:
-    'Changes a page. Changing `status`, `published_at` or `unpublish_at` needs pages:publish (PERMISSION_DENIED otherwise).',
+    'Changes a page. `attributes` replaces the values of the attributes it names; the others stay. Changing `status`, `published_at` or `unpublish_at` needs pages:publish (PERMISSION_DENIED otherwise).',
   input: z.object({
     id: Reference,
     title: z.string().min(1).max(255).optional(),
@@ -493,16 +506,29 @@ export const pageGet = registry.define({
   permissions: ['pages:read'],
 });
 
+/** Pages that hold one of `values` (value slugs or `atv_…`) of every attribute named. */
+const PageAttributeFilters = z
+  .array(
+    z.object({
+      slug: z.string().min(1).max(128),
+      values: z.array(z.string().min(1).max(300)).min(1).max(100),
+    }),
+  )
+  .min(1)
+  .max(PAGE_TYPE_ATTRIBUTE_LIMITS.filterable)
+  .optional();
+
 export const pageList = registry.define({
   name: 'page.list',
   surface: 'admin',
   kind: 'list',
   title: 'List pages',
   summary:
-    'Pages, newest update first. Filter by page_type_id, status, title, slug and noindex; `state` narrows to a computed state; `include_trashed` shows trashed pages too; `search` matches title and slug.',
+    'Pages, newest update first. Filter by page_type_id, status, title, slug and noindex; `state` narrows to a computed state; `include_trashed` shows trashed pages too; `attributes` keeps pages that hold a value of every attribute named; `search` matches title and slug.',
   input: listInput({
     state: z.enum(PAGE_STATE_VALUES).optional(),
     include_trashed: z.boolean().optional(),
+    attributes: PageAttributeFilters,
   }),
   output: listOutput(PageSchema),
   permissions: ['pages:read'],
@@ -514,7 +540,7 @@ export const pagePublish = registry.define({
   kind: 'action',
   title: 'Publish a page',
   summary:
-    'Publishes a draft or expired page now or at `published_at` (scheduled), optionally until `unpublish_at`. An archived page is unarchived first (STATE_TRANSITION).',
+    'Publishes a draft or expired page now or at `published_at` (scheduled), optionally until `unpublish_at`. An archived page is unarchived first (STATE_TRANSITION). A required attribute without a value is REQUIRED on `attributes.<slug>`.',
   input: z.object({
     id: Reference,
     published_at: z.iso.datetime().optional(),
@@ -650,6 +676,8 @@ export const StorefrontPageSchema = z.object({
   alternates: z.array(
     z.object({ locale: z.string(), slug: z.string(), path: z.string().nullable() }),
   ),
+  /** Storefront-visible attribute values in the locale, in the order of the page type. */
+  attributes: z.array(StorefrontAttributeSchema),
   metadata: Json,
 });
 export type StorefrontPage = z.infer<typeof StorefrontPageSchema>;
@@ -693,23 +721,66 @@ export const storefrontPageGet = registry.define({
   ...STOREFRONT,
 });
 
+/** The `filter` of `storefront_page.list`. Unknown keys are refused. */
+export const StorefrontPageFilterSchema = z
+  .object({
+    attributes: PageAttributeFilters,
+    published_at: z
+      .object({ gte: z.iso.datetime().optional(), lte: z.iso.datetime().optional() })
+      .optional(),
+    parent: z.string().min(1).max(100).optional(),
+  })
+  .strict();
+export type StorefrontPageFilter = z.infer<typeof StorefrontPageFilterSchema>;
+
 export const storefrontPageList = registry.define({
   name: 'storefront_page.list',
   surface: 'storefront',
   kind: 'list',
   title: 'List pages',
   summary:
-    'Pages visible in the channel and locale, of one page type (slug), newest publication first or by title or manual sort.',
+    'Pages visible in the channel and locale, of one page type (slug), newest publication first or by title or manual sort. `filter` (an object, or JSON text in a GET query) takes `attributes` (`[{slug, values}]`: one of the values of every filterable attribute named), `published_at` (`gte`, `lte`) and `parent` (page id).',
   input: z.object({
     page_type: z.string().min(1).max(128),
     channel: z.string().min(1).max(100).optional(),
     locale: Locale.optional(),
+    filter: z.union([Json, z.string().max(8192)]).optional(),
     sort: z.enum(['published_at', 'title', 'sort']).optional(),
     first: z.coerce.number().int().min(1).max(100).default(24),
     after: z.string().min(1).max(2048).optional(),
   }),
   output: listOutput(StorefrontPageSummarySchema),
   http: { method: 'GET', path: '/pages' },
+  channelScoped: true,
+  ...STOREFRONT,
+});
+
+export const storefrontPageTypeGet = registry.define({
+  name: 'storefront_page_type.get',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Get a page type',
+  summary:
+    'One page type by slug with its filterable attributes: the values that pages visible in the channel hold, with how many pages hold each. Use them in `filter.attributes` of `storefront_page.list`.',
+  input: z.object({
+    slug: z.string().min(1).max(128),
+    channel: z.string().min(1).max(100).optional(),
+    locale: Locale.optional(),
+  }),
+  output: z.object({
+    slug: z.string(),
+    name: z.string(),
+    url_prefix: z.string().nullable(),
+    attributes: z.array(
+      z.object({
+        slug: z.string(),
+        name: z.string(),
+        input_type: z.string(),
+        values: z.array(z.object({ slug: z.string(), name: z.string(), count: z.number().int() })),
+      }),
+    ),
+  }),
+  http: { method: 'GET', path: '/page-type' },
   channelScoped: true,
   ...STOREFRONT,
 });
@@ -796,6 +867,7 @@ const SAMPLE_PAGE = {
     structured_data_overrides: {},
   },
   external_reference: null,
+  attributes: [],
   metadata: {},
   version: 1,
   deleted_at: null,

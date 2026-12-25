@@ -22,13 +22,9 @@ import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/inde
 import { likeEscape, parseCatalogFilter } from './list-sql.js';
 import { money, purchasability } from './listing-present.js';
 import { rankSql } from './product-list.js';
-import type {
-  CatalogSettings,
-  DeliveredAsset,
-  ProductDependencies,
-  StorefrontAttribute,
-} from './ports.js';
+import type { CatalogSettings, DeliveredAsset, ProductDependencies } from './ports.js';
 import { groupAttributes } from './ports.js';
+import { attributeView } from './storefront-attributes.js';
 import { unitsSoldSql } from '../analytics/sales-rank.js';
 import { fromGrams } from './rules.js';
 import { environmentOf } from './support.js';
@@ -749,28 +745,6 @@ export function storefrontHandlers(deps: ProductDependencies) {
   const options = (channel: StorefrontChannel) => ({
     locale: channel.locale,
     channelId: channel.id,
-  });
-
-  const attributeView = (value: StorefrontAttribute): StorefrontVariant['attributes'][number] => ({
-    attribute: {
-      slug: value.attribute.slug,
-      name: value.attribute.name,
-      input_type: value.attribute.inputType,
-      group: value.attribute.group,
-      ...(value.attribute.unit !== undefined ? { unit: value.attribute.unit } : {}),
-      ...(value.attribute.helpText !== undefined ? { help_text: value.attribute.helpText } : {}),
-      ...(value.attribute.isVariantSelection !== undefined
-        ? {
-            is_variant_selection: value.attribute.isVariantSelection,
-            selection_display: value.attribute.selectionDisplay ?? null,
-          }
-        : {}),
-      ...(value.attribute.required !== undefined ? { required: value.attribute.required } : {}),
-      ...(value.attribute.keySpec !== undefined ? { key_spec: value.attribute.keySpec } : {}),
-      ...(value.attribute.badge !== undefined ? { badge: value.attribute.badge } : {}),
-    },
-    values: value.values,
-    ...(value.displayValue !== undefined ? { display_value: value.displayValue } : {}),
   });
 
   const groupView = (entry: ReturnType<typeof groupAttributes>[number]) => ({
