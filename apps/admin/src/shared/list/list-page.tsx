@@ -22,6 +22,7 @@ import { BulkBar } from './bulk-bar';
 import { defaultColumnKeys, resolveColumns } from './columns';
 import {
   DEFAULT_PAGE_SIZES,
+  labelOf,
   type ExportRequest,
   type Formatting,
   type ListDefinition,
@@ -99,7 +100,9 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
   const router = useRouter();
   const { api } = router.options.context;
   const [now] = useState(() => props.now ?? Date.now());
-  const [visibleColumns, setVisibleColumns] = useState(() => defaultColumnKeys(definition));
+  // Until the user chooses, the definition's defaults: they can change with a tab.
+  const [chosenColumns, setVisibleColumns] = useState<string[] | null>(null);
+  const visibleColumns = chosenColumns ?? defaultColumnKeys(definition);
   const [density, setDensity] = useState<Density>('compact');
   const [searchKey, setSearchKey] = useState(0);
 
@@ -203,9 +206,10 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
     ...(tabField?.options ?? []).map((option) => ({
       value: option.value,
       label: option.label,
+      labelText: option.labelText,
       chips: [{ field: tabField?.key ?? '', op: 'in', value: [option.value] }] as FilterChip[],
     })),
-    ...extraTabs.map((tab) => ({ ...tab, chips: [...tab.chips] })),
+    ...extraTabs.map((tab) => ({ ...tab, labelText: undefined, chips: [...tab.chips] })),
   ];
   const tabFields = new Set(tabs.flatMap((tab) => tab.chips.map((chip) => chip.field)));
   const otherChips = state.chips.filter((chip) => !tabFields.has(chip.field));
@@ -247,17 +251,19 @@ export function ListPage<Row extends ListRow>(props: ListPageProps<Row>) {
         }}
       >
         <TabsList aria-label={t(listMessages.statusTabs)}>
-          {[{ value: 'all', label: listMessages.allTab }, ...tabs].map((option, index) => {
-            const total = tabCounts[index]?.data?.total_count;
-            return (
-              <TabsTrigger key={option.value} value={option.value}>
-                {t(option.label)}
-                {total === undefined ? null : (
-                  <span className="num opacity-70">{formatNumber(total)}</span>
-                )}
-              </TabsTrigger>
-            );
-          })}
+          {[{ value: 'all', label: listMessages.allTab, labelText: undefined }, ...tabs].map(
+            (option, index) => {
+              const total = tabCounts[index]?.data?.total_count;
+              return (
+                <TabsTrigger key={option.value} value={option.value}>
+                  {labelOf(t, option)}
+                  {total === undefined ? null : (
+                    <span className="num opacity-70">{formatNumber(total)}</span>
+                  )}
+                </TabsTrigger>
+              );
+            },
+          )}
         </TabsList>
       </Tabs>
     ) : null;

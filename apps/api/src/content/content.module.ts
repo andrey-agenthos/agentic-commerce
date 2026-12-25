@@ -24,6 +24,9 @@ import {
   pageTypeReorderAttributes,
   pageTypeUnassignAttributes,
   pageTypeUpdate,
+  pageBulkDelete,
+  pageBulkPublish,
+  pageBulkUnpublish,
   pageUnpublish,
   pageUpdate,
   storefrontPageGet,
@@ -198,6 +201,9 @@ export class ContentModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(pageList, pages.list);
     this.handlers.implement(pagePublish, pages.publish);
     this.handlers.implement(pageUnpublish, pages.unpublish);
+    this.handlers.implement(pageBulkPublish, pages.bulkPublish);
+    this.handlers.implement(pageBulkUnpublish, pages.bulkUnpublish);
+    this.handlers.implement(pageBulkDelete, pages.bulkDelete);
     this.handlers.implement(pageDelete, pages.delete);
     this.handlers.implement(pageRestore, pages.restore);
     this.handlers.implement(pageTranslate, pages.translate);

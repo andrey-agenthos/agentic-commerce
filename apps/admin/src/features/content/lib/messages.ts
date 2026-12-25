@@ -21,8 +21,47 @@ export const contentMessages = {
       state: m('pages.column.state', 'Status'),
       path: m('pages.column.path', 'URL'),
       updatedAt: m('pages.column.updated_at', 'Updated'),
+      attribute: m('pages.column.attribute', 'Attribute'),
+      channels: m('pages.column.channels', 'Channels'),
+      languages: m('pages.column.languages', 'Languages'),
+      publishedAt: m('pages.column.published_at', 'Published'),
     },
-    filters: { title: m('pages.filter.title', 'Title') },
+    allChannels: m('pages.all_channels', 'All'),
+    filters: {
+      title: m('pages.filter.title', 'Title'),
+      missingTranslation: m('pages.filter.missing_translation', 'Missing translation'),
+      auditIssues: m('pages.filter.audit_issues', 'Has SEO issues'),
+      noindex: m('pages.filter.noindex', 'Hidden from search engines'),
+    },
+    bulk: {
+      publish: m('pages.bulk.publish', 'Publish'),
+      unpublish: m('pages.bulk.unpublish', 'Unpublish'),
+      delete: m('pages.bulk.delete', 'Move to trash'),
+      titles: {
+        publish: m(
+          'pages.bulk.publish_title',
+          '{count, plural, one {Publish # page?} other {Publish # pages?}}',
+        ),
+        unpublish: m(
+          'pages.bulk.unpublish_title',
+          '{count, plural, one {Unpublish # page?} other {Unpublish # pages?}}',
+        ),
+        delete: m(
+          'pages.bulk.delete_title',
+          '{count, plural, one {Move # page to the trash?} other {Move # pages to the trash?}}',
+        ),
+      },
+      bodies: {
+        publish: m('pages.bulk.publish_body', 'Shoppers see them right away.'),
+        unpublish: m('pages.bulk.unpublish_body', 'They become drafts again.'),
+        delete: m('pages.bulk.delete_body', 'They can be restored for 30 days.'),
+      },
+      result: m('pages.bulk.result', 'Done: {done}. Refused: {failed}.'),
+      refused: m('pages.bulk.refused', 'Refused pages'),
+      refusedLine: m('pages.bulk.refused_line', '{title}: {reason}'),
+      failed: m('pages.bulk.failed', 'The pages could not be changed.'),
+      close: m('pages.bulk.close', 'Close'),
+    },
   },
   state: {
     draft: m('state.draft', 'Draft'),

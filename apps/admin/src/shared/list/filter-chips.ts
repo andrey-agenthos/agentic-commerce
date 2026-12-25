@@ -1,5 +1,5 @@
 import type { Scalar } from '@commerce/contracts';
-import type { FilterFieldDef } from './definition';
+import { labelOf, type FilterFieldDef } from './definition';
 import type { FilterChip } from './list-state';
 import { listMessages } from './messages';
 import type { MessageDescriptor, Translate } from '../i18n';
@@ -12,7 +12,7 @@ export function opMessage(op: string): MessageDescriptor {
 
 function scalarText(value: Scalar, field: FilterFieldDef | undefined, t: Translate): string {
   const option = field?.options?.find((item) => item.value === String(value));
-  if (option) return t(option.label);
+  if (option) return labelOf(t, option);
   if (typeof value === 'boolean') return t(value ? listMessages.yes : listMessages.no);
   return String(value);
 }
@@ -30,7 +30,7 @@ export function chipText(
       ? values.map((item) => scalarText(item, field, t)).join(' – ')
       : values.map((item) => scalarText(item, field, t)).join(', ');
   return t(listMessages.chip, {
-    field: field ? t(field.label) : chip.field,
+    field: field ? labelOf(t, field) : chip.field,
     operator: t(opMessage(chip.op)),
     value,
   });

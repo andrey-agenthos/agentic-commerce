@@ -1511,7 +1511,14 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
 - *Content model:* its dialog has an attributes button with the count. The attributes dialog lists them with group, required (as the attribute, yes, no), the role of §5.1.1 (only roles that fit the input type), filter in the shop, order and remove. An attribute is added from the list or created in place. Every change saves at once. Removing one that pages hold values of asks first, with the number of pages.
 - *Translation mode:* the language in the header (`?locale=`) switches the editor to a translation: the original on the left, the translated title, slug, content, excerpt and SEO texts on the right, with **Copy the original** per field. It saves as a draft or published (`page.translate`, `translations:write`) and shows when the original changed since. The page itself keeps its unsaved input; an unsaved translation asks before the language changes.
 - *Visibility:* a card with the publication date, the take-down date, the channels and, for hierarchical models, the parent page. **Publish** uses a saved date ahead (scheduled), otherwise publishes now. The sharing image and the canonical URL are with the SEO fields. A save sends only the settings that changed. The settings are cards under the content, not a sidebar.
-- *Not built:* translation of text attributes of a page (F06 translates choices only), machine translation, attribute columns and filters of the pages list, keywords, structured data overrides, metadata and the snippet preview.
+- *Not built:* translation of text attributes of a page (F06 translates choices only), machine translation, keywords, structured data overrides, metadata and the snippet preview.
+
+**F21.12 as built, part 2 (pages list, §12.3).**
+
+- *`page.list`:* `state` takes several states, `channel` (id or slug, several with a comma) keeps the pages shown in a channel, `missing_translation` takes languages (pages without a text in at least one of them), `has_audit_issues` follows the open issues of the SEO audit. The filter also takes `published_at` and `parent_page_id`.
+- *Bulk:* `page.bulk_publish`, `page.bulk_unpublish` (`pages:publish`) and `page.bulk_delete` (`pages:delete`) take up to 100 ids and answer `{done, errors [{id, code, message}]}`; every page is on its own. A page with children that are not selected is refused with `CONFIRMATION_REQUIRED`; children in the selection go first.
+- *Dashboard:* a tab with the count per page type. With one type picked, the list has the columns and filters of its attributes (`is_list_column`; `is_filterable` for choices, yes/no and references). More columns: published, channels, languages. More filters: type, status, published, updated, missing translation, SEO issues, hidden from search engines. Bulk actions name the refused pages with the reason.
+- *Not built:* the SEO dot per row, the tree and manual order (`page.reorder`), bulk archive, bulk channels, export (F23).
 
 **F21.2 as built (attribute assignment and starters).** Completes the page type part of F21.3's MVP:
 - *Table:* `page_type_attribute` with every §5.2 column.

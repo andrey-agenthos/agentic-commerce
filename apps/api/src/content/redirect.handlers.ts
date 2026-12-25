@@ -34,6 +34,7 @@ import { uniqueViolation } from '../brands/brand.handlers.js';
 import { CATEGORY_ROUTE_PREFIX } from '../categories/ports.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
+import { eachId } from './bulk.js';
 import { findPage, findPageType, pagePath, slugChain } from './pages.js';
 import type { ContentDependencies } from './ports.js';
 import {
@@ -561,22 +562,6 @@ export function redirectHandlers(deps: ContentDependencies, handlers: OperationH
       before: row,
     });
     await emit(context, 'url_redirect.deleted', row.id, presentRedirect(row));
-  }
-
-  /** Runs `fn` per id in its own savepoint; a refused id does not undo the others. */
-  async function eachId(ids: readonly string[], fn: (id: string) => Promise<unknown>) {
-    const errors: { id: string; code: string; message: string }[] = [];
-    let done = 0;
-    for (const id of new Set(ids)) {
-      try {
-        await db.transaction(() => fn(id));
-        done += 1;
-      } catch (error) {
-        const { code, message } = itemError(error);
-        errors.push({ id, code, message });
-      }
-    }
-    return { done, errors };
   }
 
   /**

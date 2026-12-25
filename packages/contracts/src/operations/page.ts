@@ -60,6 +60,10 @@ const Nullable = <T extends z.ZodType>(schema: T) => schema.nullable().optional(
 /** `ptp_…`/`pag_…`, `slug:<slug>` or (pages) `ext:<external_reference>`. */
 const Reference = z.string().min(1).max(300);
 const Locale = z.string().min(2).max(35);
+/** A flag of a GET operation: `true` or its text. */
+const QueryBoolean = z
+  .union([z.boolean(), z.enum(['true', 'false'])])
+  .transform((value) => value === true || value === 'true');
 const ExpectedVersion = z.number().int().min(1).optional();
 const UrlPrefix = z
   .string()
@@ -524,10 +528,24 @@ export const pageList = registry.define({
   kind: 'list',
   title: 'List pages',
   summary:
-    'Pages, newest update first. Filter by page_type_id, status, title, slug and noindex; `state` narrows to a computed state; `include_trashed` shows trashed pages too; `attributes` keeps pages that hold a value of every attribute named; `search` matches title and slug.',
+    'Pages, newest update first. Filter by page_type_id, parent_page_id, status, title, slug, published_at and noindex; `state` narrows to computed states and `channel` to pages shown in a channel; `missing_translation` names languages, the page lacks a text in at least one of them; `has_audit_issues` keeps pages with open issues of the SEO audit (or without any); `include_trashed` shows trashed pages too; `attributes` keeps pages that hold a value of every attribute named; `search` matches title and slug.',
   input: listInput({
-    state: z.enum(PAGE_STATE_VALUES).optional(),
-    include_trashed: z.boolean().optional(),
+    /** One or several; comma-separated in a GET query. */
+    state: z
+      .preprocess(
+        (value) => (typeof value === 'string' ? value.split(',') : value),
+        z.array(z.enum(PAGE_STATE_VALUES)).min(1).max(PAGE_STATE_VALUES.length),
+      )
+      .optional(),
+    /** One language or several: pages without a text in any of them. */
+    missing_translation: z
+      .preprocess(
+        (value) => (typeof value === 'string' ? value.split(',') : value),
+        z.array(Locale).min(1).max(50),
+      )
+      .optional(),
+    has_audit_issues: QueryBoolean.optional(),
+    include_trashed: QueryBoolean.optional(),
     /** An array, or its JSON text in a GET query. */
     attributes: z.preprocess((value) => {
       if (typeof value !== 'string') return value;
@@ -584,6 +602,47 @@ export const pageDelete = registry.define({
   permissions: ['pages:delete'],
   destructive: true,
 });
+
+/** Each page on its own: a refused one leaves the others in place. */
+const bulkPages = (
+  name: string,
+  title: string,
+  summary: string,
+  permission: 'pages:publish' | 'pages:delete',
+) =>
+  registry.define({
+    name,
+    surface: 'admin',
+    kind: 'action',
+    title,
+    summary,
+    input: z.object({ ids: z.array(Reference).min(1).max(100) }),
+    output: z.object({
+      done: z.number().int(),
+      errors: z.array(z.object({ id: z.string(), code: z.string(), message: z.string() })),
+    }),
+    permissions: [permission],
+    ...(permission === 'pages:delete' ? { destructive: true } : {}),
+  });
+
+export const pageBulkPublish = bulkPages(
+  'page.bulk_publish',
+  'Publish pages in bulk',
+  'Publishes up to 100 pages now; each is checked as by `page.publish`.',
+  'pages:publish',
+);
+export const pageBulkUnpublish = bulkPages(
+  'page.bulk_unpublish',
+  'Unpublish pages in bulk',
+  'Turns up to 100 published or scheduled pages back into drafts.',
+  'pages:publish',
+);
+export const pageBulkDelete = bulkPages(
+  'page.bulk_delete',
+  'Move pages to the trash in bulk',
+  'Trashes up to 100 pages (restorable for 30 days). A page with child pages outside `ids` is refused with CONFIRMATION_REQUIRED.',
+  'pages:delete',
+);
 
 export const pageRestore = registry.define({
   name: 'page.restore',

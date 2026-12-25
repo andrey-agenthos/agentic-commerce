@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { attribute } from './attribute-fixture';
 import { renderDashboard } from './dashboard-fixture';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
@@ -214,5 +215,147 @@ describe('pages (F21.3)', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Install starter models' })).toBeNull();
     });
+  });
+});
+
+describe('pages list (F21 §12.3)', () => {
+  const TOPIC = attribute({
+    id: 'atr_1',
+    attribute_type: 'page_type',
+    input_type: 'dropdown',
+    name: 'Topic',
+    slug: 'topic',
+  });
+  const POST = {
+    ...TYPE,
+    id: 'ptp_2',
+    name: 'Blog post',
+    slug: 'blog-post',
+    attributes: [{ ...TYPE.attributes[0], is_filterable: true, is_list_column: true }],
+  };
+  const NEWS = {
+    ...PAGE_ROW,
+    id: 'pag_3',
+    title: 'Opening',
+    page_type: { id: 'ptp_2', slug: 'blog-post', name: 'Blog post' },
+    attributes: [
+      {
+        attribute: {
+          id: 'atr_1',
+          slug: 'topic',
+          name: 'Topic',
+          input_type: 'dropdown',
+          unit: null,
+          help_text: null,
+          group: null,
+          is_variant_selection: false,
+          selection_display: null,
+          required: false,
+        },
+        values: [],
+        display_value: 'News',
+      },
+    ],
+  };
+
+  const NEWS_VALUE = {
+    id: 'atv_1',
+    attribute_id: 'atr_1',
+    name: 'News',
+    slug: 'news',
+    previous_slugs: [],
+    sort_order: 0,
+    is_archived: false,
+    swatch: null,
+    external_reference: null,
+    usage_count: 1,
+    translations: [],
+    metadata: {},
+    private_metadata: {},
+    version: 1,
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+  };
+
+  function renderList(permissions = [...ALL, 'attributes:read']) {
+    const asked: URLSearchParams[] = [];
+    const sent: { url: string; body: unknown }[] = [];
+    renderDashboard(`${BASE}/pages`, {
+      permissions,
+      handle: (url, init) => {
+        const { pathname, searchParams } = new URL(url, 'https://x.test');
+        if (init?.method === 'POST' && pathname.includes('/page/bulk')) {
+          sent.push({ url: pathname, body: JSON.parse(init.body as string) });
+          return json(200, {
+            done: 1,
+            errors: [{ id: 'pag_3', code: 'REQUIRED', message: 'Topic is required.' }],
+          });
+        }
+        if (pathname === '/env/api/page-type') return json(200, LIST([TYPE, POST]));
+        if (pathname.includes('value')) {
+          return json(200, LIST([NEWS_VALUE]));
+        }
+        if (pathname.startsWith('/env/api/attribute')) return json(200, LIST([TOPIC]));
+        if (pathname !== '/env/api/page') return undefined;
+        if (searchParams.get('first') !== '1') asked.push(searchParams);
+        return json(200, LIST([PAGE_ROW, NEWS]));
+      },
+    });
+    return { asked, sent };
+  }
+
+  it('shows the columns and filters of a page type on its tab', async () => {
+    const user = userEvent.setup();
+    const { asked } = renderList();
+    expect(await screen.findByRole('link', { name: 'Opening' })).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: 'Topic' })).toBeNull();
+    await user.click(await screen.findByRole('tab', { name: /Blog post/ }));
+    expect(await screen.findByRole('columnheader', { name: 'Topic' })).toBeTruthy();
+    expect(await screen.findByText('News')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Filter' }));
+    await user.click(await screen.findByRole('button', { name: 'Topic' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'News' }));
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByRole('button', { name: 'Edit filter: Topic is News' })).toBeTruthy();
+    await waitFor(() => {
+      const last = asked.at(-1);
+      expect(last?.get('attributes')).toBe('[{"slug":"topic","values":["atv_1"]}]');
+      expect(last?.get('filter')).toBe('{"page_type_id":{"in":["ptp_2"]}}');
+    });
+  });
+
+  it('filters by status and SEO issues', async () => {
+    const user = userEvent.setup();
+    const { asked } = renderList();
+    await screen.findByRole('link', { name: 'Opening' });
+    await user.click(screen.getByRole('button', { name: 'Filter' }));
+    await user.click(screen.getByRole('button', { name: 'Status' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Draft' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Expired' }));
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await user.click(await screen.findByRole('button', { name: 'Filter' }));
+    await user.click(screen.getByRole('button', { name: 'Has SEO issues' }));
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => {
+      expect(asked.at(-1)?.get('state')).toBe('draft,expired');
+      expect(asked.at(-1)?.get('has_audit_issues')).toBe('true');
+      expect(asked.at(-1)?.get('filter')).toBeNull();
+    });
+  });
+
+  it('publishes the selected pages and names the refused ones', async () => {
+    const user = userEvent.setup();
+    const { sent } = renderList();
+    await screen.findByRole('link', { name: 'Opening' });
+    for (const box of screen.getAllByRole('checkbox').slice(1, 3)) await user.click(box);
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Publish 2 pages?' }));
+    await user.click(dialog.getByRole('button', { name: 'Publish' }));
+    expect(await dialog.findByText('Opening: Topic is required.')).toBeTruthy();
+    expect(dialog.getByText('Done: 1. Refused: 1.')).toBeTruthy();
+    expect(sent).toEqual([
+      { url: '/env/api/page/bulk-publish', body: { ids: ['pag_1', 'pag_3'] } },
+    ]);
   });
 });

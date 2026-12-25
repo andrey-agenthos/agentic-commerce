@@ -3,7 +3,7 @@ import { Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { useT } from '../i18n';
 import { Checkbox, DatePicker, Input, Popover, Select } from '../ui';
-import type { FilterFieldDef } from './definition';
+import { labelOf, type FilterFieldDef } from './definition';
 import { chipText, opMessage } from './filter-chips';
 import type { FilterChip } from './list-state';
 import { listMessages } from './messages';
@@ -35,7 +35,7 @@ function MultiSelectEditor({ field, initial, onApply }: EditorProps) {
       }}
     >
       <fieldset className="flex flex-col gap-1">
-        <legend className="mb-1 text-sm font-medium">{t(field.label)}</legend>
+        <legend className="mb-1 text-sm font-medium">{labelOf(t, field)}</legend>
         {(field.options ?? []).map((option) => (
           <label key={option.value} className="flex items-center gap-2 text-sm">
             <Checkbox
@@ -48,7 +48,7 @@ function MultiSelectEditor({ field, initial, onApply }: EditorProps) {
                 );
               }}
             />
-            {t(option.label)}
+            {labelOf(t, option)}
           </label>
         ))}
       </fieldset>
@@ -96,7 +96,7 @@ function TextEditor({
         </label>
       ) : null}
       <label className="flex flex-col gap-1 text-sm">
-        {t(field.label)}
+        {labelOf(t, field)}
         <Input
           value={text}
           {...(entity ? { placeholder: t(listMessages.idsHint) } : {})}
@@ -124,7 +124,7 @@ function BooleanEditor({ field, initial, onApply }: EditorProps) {
       }}
     >
       <label className="flex flex-col gap-1 text-sm">
-        {t(field.label)}
+        {labelOf(t, field)}
         <Select
           value={value}
           onValueChange={setValue}
@@ -301,7 +301,7 @@ export function AddFilter({ fields, onApply }: AddFilterProps) {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<FilterFieldDef | null>(null);
   const matches = fields.filter((field) =>
-    t(field.label).toLowerCase().includes(query.trim().toLowerCase()),
+    labelOf(t, field).toLowerCase().includes(query.trim().toLowerCase()),
   );
   // Every way of closing (outside click, Escape, apply) goes through here, so the popover
   // always reopens on the field list, never on the last field's value editor.
@@ -357,7 +357,7 @@ export function AddFilter({ fields, onApply }: AddFilterProps) {
                       setPicked(field);
                     }}
                   >
-                    {t(field.label)}
+                    {labelOf(t, field)}
                   </button>
                 </li>
               ))}

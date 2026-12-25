@@ -1,7 +1,7 @@
 import type { ApiClientOptions } from '@commerce/api-client';
 import type { ComparisonOp, Operation, PermissionExpression, SortKey } from '@commerce/contracts';
 import type { ReactNode } from 'react';
-import type { MessageDescriptor } from '../i18n';
+import type { MessageDescriptor, Translate } from '../i18n';
 import type { FilterChip } from './list-state';
 
 /** The column types and their default renderers (F25 8.3). */
@@ -56,6 +56,14 @@ export type ListColumn = {
   render?: (row: ListRow, context: CellContext) => ReactNode;
 };
 
+/** The merchant's own name of a column, filter field or option, else its message. */
+export function labelOf(
+  t: Translate,
+  item: { label: MessageDescriptor; labelText?: string | undefined },
+): string {
+  return item.labelText ?? t(item.label);
+}
+
 export type FilterEditorKind =
   'multi_select' | 'text' | 'boolean' | 'number_range' | 'date_range' | 'entity_picker';
 
@@ -63,8 +71,10 @@ export type FilterFieldDef = {
   /** The path the list operation filters on. */
   key: string;
   label: MessageDescriptor;
+  /** Replaces `label` for a field named by the merchant (an attribute). */
+  labelText?: string;
   editor: FilterEditorKind;
-  options?: readonly { value: string; label: MessageDescriptor }[];
+  options?: readonly { value: string; label: MessageDescriptor; labelText?: string }[];
   /** Operators a `text` editor offers; default `contains` and `eq`. */
   ops?: readonly ComparisonOp[];
 };

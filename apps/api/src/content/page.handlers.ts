@@ -8,6 +8,9 @@ import {
   type ListSpec,
   type Page,
   type contentDraftPage,
+  type pageBulkDelete,
+  type pageBulkPublish,
+  type pageBulkUnpublish,
   type pageCreate,
   type pageDelete,
   type pageGet,
@@ -18,7 +21,7 @@ import {
   type pageUnpublish,
   type pageUpdate,
 } from '@commerce/contracts';
-import { db, eq, newId, schema, sql } from '@commerce/db';
+import { db, eq, inArray, newId, schema, sql, type SQL } from '@commerce/db';
 import { BLOCK_TYPES, markdownToBlocks } from '@commerce/rich-text';
 import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
 import { diffFields, emit, environmentOf, invalid, writeAudit } from '../attributes/support.js';
@@ -35,6 +38,7 @@ import { channelSummary } from '../channels/internal.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { normalizeRichText } from '../rich-text/rich-text.js';
+import { eachId } from './bulk.js';
 import {
   pathsUnder,
   reclaimPages,
@@ -64,6 +68,7 @@ type PageRow = schema.PageRow;
 type PageTypeRow = schema.PageTypeRow;
 type Insert = typeof schema.page.$inferInsert;
 type CreateInput = Parameters<OperationHandler<typeof pageCreate>>[0];
+type ListInput = Parameters<OperationHandler<typeof pageList>>[0];
 type UpdateInput = Parameters<OperationHandler<typeof pageUpdate>>[0];
 type Warning = Page['warnings'][number];
 
@@ -89,6 +94,8 @@ const LIST_SPEC: ListSpec = {
     title: ['eq', 'contains', 'starts_with'],
     slug: ['eq', 'in', 'contains', 'starts_with'],
     noindex: ['eq'],
+    parent_page_id: ['eq', 'in', 'is_null'],
+    published_at: ['gt', 'gte', 'lt', 'lte', 'between', 'is_null'],
     external_reference: ['eq', 'in'],
   },
   sortable: ['updated_at', 'created_at', 'title', 'published_at', 'sort', 'word_count'],
@@ -112,6 +119,8 @@ const FILTER_COLUMNS: FilterColumns = {
   title: { expr: sql`title`, type: 'text' },
   slug: { expr: sql`slug`, type: 'text' },
   noindex: { expr: sql`noindex`, type: 'boolean' },
+  parent_page_id: { expr: sql`parent_page_id`, type: 'uuid', prefix: 'pag' },
+  published_at: { expr: sql`published_at`, type: 'timestamp' },
   external_reference: { expr: sql`external_reference`, type: 'text' },
 };
 const STATE_SQL = {
@@ -122,6 +131,36 @@ const STATE_SQL = {
   archived: sql`status = 'archived' and deleted_at is null`,
   trashed: sql`deleted_at is not null`,
 } as const;
+
+/** Pages shown in one of the channels (`chn_…` or slug, comma-separated). */
+function inChannels(environmentId: string, refs: string): SQL {
+  const names = refs.split(',').map((ref) => ref.trim());
+  const ids = names.flatMap((ref) => decodePublicId('chn', ref) ?? []);
+  return sql`(p.channel_visibility = 'all' or exists (
+    select 1 from channel c
+     where c.environment_id = ${environmentId} and c.id = any(p.channel_ids)
+       and (c.slug in ${names} or ${ids.length === 0 ? sql`false` : sql`c.id in ${ids}`})))`;
+}
+
+/** What `page.list` narrows by besides its filter. */
+function listExtras(input: ListInput, environmentId: string): SQL {
+  const parts = [heldBy(input.attributes)];
+  if (input.channel !== undefined) parts.push(inChannels(environmentId, input.channel));
+  if (input.missing_translation !== undefined) {
+    const locales = [...new Set(input.missing_translation)];
+    parts.push(sql`(select count(*) from page_translation t
+      where t.page_id = p.id and t.locale in ${locales}
+        and coalesce(t.title, '') <> '') < ${locales.length}`);
+  }
+  if (input.has_audit_issues !== undefined) {
+    const found = sql`exists (select 1 from seo_audit_issue i
+      where i.environment_id = ${environmentId} and i.entity_type = 'page'
+        and i.entity_id = p.id and i.status = 'open')`;
+    parts.push(input.has_audit_issues ? found : sql`not ${found}`);
+  }
+  return sql.join(parts, sql` and `);
+}
+
 const escapeLike = (text: string) => text.replaceAll(/[%_\\]/g, '\\$&');
 
 const actorColumns = (context: OperationContext) => ({
@@ -503,7 +542,7 @@ export function pageHandlers(deps: ContentDependencies) {
     }
   }
 
-  return {
+  const handlers = {
     create: (async (input, context) => {
       const page = await saveCreate(input, context);
       if (!page) throw new ApiError({ code: 'INTERNAL' });
@@ -546,6 +585,9 @@ export function pageHandlers(deps: ContentDependencies) {
         state: input.state ?? null,
         include_trashed: input.include_trashed ?? false,
         attributes: input.attributes ?? null,
+        channel: input.channel,
+        missing_translation: input.missing_translation ?? null,
+        has_audit_issues: input.has_audit_issues ?? null,
       };
       const after = list.after ? context.cursors.verify(list.after, cursorQuery) : undefined;
       const search = list.search
@@ -553,13 +595,16 @@ export function pageHandlers(deps: ContentDependencies) {
         : sql`true`;
       const state =
         input.state !== undefined
-          ? STATE_SQL[input.state]
+          ? sql`(${sql.join(
+              input.state.map((name) => sql`(${STATE_SQL[name]})`),
+              sql` or `,
+            )})`
           : input.include_trashed
             ? sql`true`
             : sql`deleted_at is null`;
       const where = sql`environment_id = ${environment.id}
         and ${predicateToSql(list.filter, FILTER_COLUMNS)} and ${search} and ${state}
-        and ${heldBy(input.attributes)}`;
+        and ${listExtras(input, environment.id)}`;
       const found = await db.execute<PageRow & { title_key: string }>(sql`
         select *, lower(title) as title_key from page p
         where ${where} and ${after ? keysetWhere(list.sort, after, SORT_COLUMNS) : sql`true`}
@@ -858,5 +903,38 @@ export function pageHandlers(deps: ContentDependencies) {
         updated_at: new Date(row.updated_at).toISOString(),
       };
     }) satisfies OperationHandler<typeof pageTranslate>,
+  };
+
+  return {
+    ...handlers,
+
+    bulkPublish: ((input, context) =>
+      eachId(input.ids, (id) => handlers.publish({ id }, context))) satisfies OperationHandler<
+      typeof pageBulkPublish
+    >,
+
+    bulkUnpublish: ((input, context) =>
+      eachId(input.ids, (id) => handlers.unpublish({ id }, context))) satisfies OperationHandler<
+      typeof pageBulkUnpublish
+    >,
+
+    bulkDelete: (async (input, context) => {
+      // Child pages go first, so a parent selected with all its children has none left.
+      const depths = new Map(
+        (
+          await db
+            .select({ id: schema.page.id, path: schema.page.path_ids })
+            .from(schema.page)
+            .where(
+              inArray(
+                schema.page.id,
+                input.ids.flatMap((id) => decodePublicId('pag', id) ?? []),
+              ),
+            )
+        ).map((row) => [pag(row.id), row.path.length]),
+      );
+      const ids = [...input.ids].sort((a, b) => (depths.get(b) ?? 0) - (depths.get(a) ?? 0));
+      return eachId(ids, (id) => handlers.delete({ id }, context));
+    }) satisfies OperationHandler<typeof pageBulkDelete>,
   };
 }
