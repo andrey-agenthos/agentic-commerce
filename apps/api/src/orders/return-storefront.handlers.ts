@@ -300,7 +300,8 @@ export function storefrontReturnHandlers(deps: OrderDependencies, handlers: Oper
             code: reason.code,
             name: translated?.name ?? reason.name,
             description: translated?.description ?? reason.description,
-            requires_comment: reason.requires_comment,
+            // Without storefront uploads (F09) a description stands in for the photo.
+            requires_comment: reason.requires_comment || reason.requires_photo,
             requires_photo: reason.requires_photo,
           };
         }),

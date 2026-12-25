@@ -1271,7 +1271,10 @@ export function returnHandlers(deps: OrderDependencies) {
         const comment = entry.comment?.trim() ?? '';
         if (
           (found.requires_comment && comment.length === 0) ||
-          (found.requires_photo && (entry.photo_asset_ids ?? []).length === 0)
+          // A shopper cannot upload a photo yet (F09 storefront uploads): they describe the problem.
+          (found.requires_photo &&
+            (entry.photo_asset_ids ?? []).length === 0 &&
+            (requestedBy !== 'customer' || comment.length === 0))
         ) {
           throw orderError('RETURN_REASON_DETAILS_REQUIRED', `${field}.reason_code`, {
             requires_comment: found.requires_comment,
