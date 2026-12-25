@@ -260,7 +260,7 @@ body {
     opacity var(--hc-fold) 0.06s,
     visibility 0s;
 }
-/* Positioned, so it also clips absolutely placed content (the select's hidden native element). */
+/* Positioned, so it also clips the absolutely placed text for screen readers (`hc-sr`). */
 .hc-fold-clip {
   position: relative;
   min-height: 0;
