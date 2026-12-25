@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { m } from '../../../../lib/messages';
 import { translator, type UiMessages } from '../../../../lib/translate';
+import { PageLanguage } from '../../../../shared/ui/page-language';
 
 // §8.3 on the client: reads `#h=` once, posts it to the same-origin handoff route, drops the
 // fragment from the address bar and reloads the page with the cookie.
@@ -34,11 +35,14 @@ export function Handoff({
     });
   }, [environment, checkoutId, redeemed, router]);
 
-  if (state === 'working') return <div className="hc-center" aria-busy="true" />;
+  // The text arrives after the page did, so it is announced (WCAG 4.1.3).
   return (
-    <div className="hc-center">
-      <p>{t.t(state === 'sign_in' ? m.sign_in_required : m.not_found)}</p>
-    </div>
+    <main className="hc-center" lang={ui.locale} aria-busy={state === 'working'}>
+      <PageLanguage locale={ui.locale} />
+      <p role="status">
+        {state === 'working' ? null : t.t(state === 'sign_in' ? m.sign_in_required : m.not_found)}
+      </p>
+    </main>
   );
 }
 

@@ -177,9 +177,9 @@ export function CheckoutForm(props: Props) {
 
   if (c.lines.length === 0) {
     return (
-      <div className="hc-center">
-        <h1>{t.t(m.empty)}</h1>
-      </div>
+      <main className="hc-center">
+        <h2>{t.t(m.empty)}</h2>
+      </main>
     );
   }
 
@@ -193,7 +193,10 @@ export function CheckoutForm(props: Props) {
     (p) => p.severity === 'blocking' && !(termsAccepted && p.code === 'TERMS_NOT_ACCEPTED'),
   );
   const blocking = blockingProblems.map((p) => p.code);
-  const payLabel = PAY_OBLIGATION_COUNTRIES.has(address?.country ?? '')
+  // BR-F30-33: also without an address (nothing to ship), and for an address in such a country.
+  const payLabel = [props.defaultCountry, address?.country].some((country) =>
+    PAY_OBLIGATION_COUNTRIES.has(country ?? ''),
+  )
     ? m.pay_obligation
     : m.pay_default;
 

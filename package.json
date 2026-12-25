@@ -15,7 +15,7 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "check": "pnpm format:check && turbo run lint typecheck test build && pnpm messages:check",
+    "check": "pnpm format:check && turbo run lint typecheck test build check:scripts && pnpm messages:check",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "permissions:generate": "node scripts/generate-permission-catalog.mjs --sql && prettier --write packages/contracts/src/permissions",

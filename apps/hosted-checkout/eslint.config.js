@@ -5,7 +5,7 @@ export default defineConfig(
   reactPreset({ tsconfigRootDir: import.meta.dirname, ignores: ['.next/**', 'next-env.d.ts'] }),
   {
     // The page reads the Storefront API over fetch from the server, not through api-client.
-    files: ['src/**/*.{ts,tsx}'],
+    files: ['src/**/*.{ts,tsx}', 'scripts/**/*.ts'],
     rules: { 'no-restricted-globals': 'off' },
   },
   {

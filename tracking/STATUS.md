@@ -528,7 +528,7 @@ On main and usable, without the parts listed here.
 | Slice | Still missing |
 |---|---|
 | F30.2 Hosts, keys & readiness | Custom and platform subdomains (needs F02.19) |
-| F30.12 Hardening & compliance | Accessibility checks and performance budget in CI, script inventory |
+| F30.12 Hardening & compliance | Required pay-button wording protected from overrides (DE, AT), analytics `surface` (needs F19), end-to-end tests across PSPs (needs F16), alert on blocked scripts (at deployment) |
 
 ## 3. Not started
 

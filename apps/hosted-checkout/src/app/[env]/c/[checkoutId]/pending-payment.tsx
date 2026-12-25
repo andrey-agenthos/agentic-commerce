@@ -64,7 +64,7 @@ export function PendingPayment({
 
   return (
     <main className="hc-center" data-testid="payment-pending">
-      <h1>{t.t(m.payment_confirming)}</h1>
+      <h2>{t.t(m.payment_confirming)}</h2>
       <p role="status" aria-busy={!notice}>
         {t.t(notice ? m.payment_pending : m.payment_confirming_text)}
       </p>
