@@ -1,9 +1,10 @@
 import { decodePublicId } from '@commerce/contracts';
 import { db, newId, schema, sql } from '@commerce/db';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { resolveMerchandisingDependencies } from '../src/merchandising/ports.js';
 import { rank, type RuleSpec, type Unit } from '../src/merchandising/rule-engine.js';
 import { drainEnvironment, queueProductChanges } from '../src/merchandising/rule-runs.js';
+import { assertEdgeRoom } from '../src/merchandising/run-control.js';
 import { startCatalogApp, uniqueName, type CatalogApp, type Json } from './support/catalog-app.js';
 
 /**
@@ -434,6 +435,51 @@ describe('relation_rule materialization (§8.3.2)', () => {
       ),
     );
     expect(listed.items.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('stops a running job that is cancelled and keeps the edges as they were', async () => {
+    const [gone] = (await edgesOf(suit)).filter((edge) => edge.origin === 'rule');
+    await app.inEnvironment(() =>
+      db.execute(
+        sql`delete from product_relation where id = ${decodePublicId('rel', gone?.id ?? '')}::uuid`,
+      ),
+    );
+    const before = (await edgesOf(suit)).length;
+    const run = ok<Run>(await post(`/relation-rule/${rule.id}/run`, { scope: { full: true } }));
+    // Holds the run inside its transaction until the test has cancelled it.
+    let reached = () => {};
+    let release = () => {};
+    const inside = new Promise<void>((resolve) => (reached = resolve));
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const productIds = deps.catalogue.productIds.bind(deps.catalogue);
+    const held = vi.spyOn(deps.catalogue, 'productIds').mockImplementationOnce(async (...args) => {
+      reached();
+      await gate;
+      return productIds(...args);
+    });
+    const working = drain();
+    await inside;
+    expect(ok<Run>(await post(`/merchandising-job/${run.id}/cancel`)).status).toBe('cancelled');
+    release();
+    const finished = await working;
+    held.mockRestore();
+    expect(finished.map((done) => done.status)).toEqual(['cancelled']);
+    expect((await edgesOf(suit)).length).toBe(before);
+    // A finished job cannot be cancelled, and the rule can run again.
+    expect(code(await post(`/merchandising-job/${run.id}/cancel`))?.code).toBe('STATE_TRANSITION');
+    ok(await post(`/relation-rule/${rule.id}/run`, { scope: { full: true } }));
+    const [again] = await drain();
+    expect(again?.stats).toMatchObject({ edges_created: 1 });
+  });
+
+  it('refuses new edges above the limit of the environment (§5.1)', async () => {
+    await app.inEnvironment(async () => {
+      await expect(assertEdgeRoom(app.env.id, 1, 1)).rejects.toMatchObject({
+        items: [{ code: 'PLAN_LIMIT_EXCEEDED' }],
+      });
+      await expect(assertEdgeRoom(app.env.id, 1)).resolves.toBeUndefined();
+      await expect(assertEdgeRoom(app.env.id, 0, 1)).resolves.toBeUndefined();
+    });
   });
 
   it('AC-F11-05: a hand-edited edge stays when the rule stops producing it; rejected edges stay rejected', async () => {

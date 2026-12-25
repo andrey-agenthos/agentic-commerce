@@ -363,7 +363,8 @@ export function ruleHandlers(deps: MerchandisingDependencies) {
       .from(schema.relationRuleRun)
       .where(sql`environment_id = ${environmentId} and id = ${id}`)
       .limit(1);
-    const [row] = await (lock ? query.for('update') : query);
+    // Not `for update`: the edges a running job writes hold a key share lock on its row.
+    const [row] = await (lock ? query.for('no key update') : query);
     if (!row) throw notFound('id');
     return row;
   }
@@ -772,8 +773,8 @@ export function ruleHandlers(deps: MerchandisingDependencies) {
     jobCancel: (async (input, context): Promise<MerchandisingJobRun> => {
       const environment = environmentOf(context);
       const run = await findRun(environment.id, input.id, true);
-      // A running materialization is one transaction; it cannot stop half-way in part 1.
-      if (run.status !== 'queued') {
+      // A running job notices at its next step and rolls back (run-control.ts).
+      if (run.status !== 'queued' && run.status !== 'running') {
         throw new ApiError({
           code: 'STATE_TRANSITION',
           field: 'id',

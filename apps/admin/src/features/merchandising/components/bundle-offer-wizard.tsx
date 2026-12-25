@@ -14,7 +14,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useId, useState } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
-import type { PickerOption } from '../../../shared/inputs';
+import { DateTimeInput, type PickerOption } from '../../../shared/inputs';
 import {
   Button,
   Checkbox,
@@ -49,12 +49,15 @@ export function BundleOfferWizard({
   environmentId,
   product,
   channels,
+  timeZone,
   canCreate,
   onClose,
 }: {
   environmentId: string;
   product: PickerOption;
   channels: readonly Channel[];
+  /** The store's time zone, for the schedule. */
+  timeZone: string;
   /** discounts:write besides merchandising:write: the operation creates an F13 promotion. */
   canCreate: boolean;
   onClose: () => void;
@@ -80,6 +83,10 @@ export function BundleOfferWizard({
   const [channelIds, setChannelIds] = useState<string[]>([]);
   const [combines, setCombines] = useState(false);
   const [name, setName] = useState(product.label);
+  const [startsAt, setStartsAt] = useState('');
+  const [endsAt, setEndsAt] = useState('');
+  const [perOrder, setPerOrder] = useState('');
+  const [budgets, setBudgets] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState<string | null>(null);
 
   // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
@@ -150,12 +157,26 @@ export function BundleOfferWizard({
     return choice?.whole === true && choice.label.trim() === '';
   });
   const anchorNeedsLabel = anchor.kind !== 'product' && anchorLabel.trim() === '';
+  // A fixed price names its one channel; a percentage goes to the checked channels, or to all.
+  const offerChannels = channels.filter((channel) =>
+    rewardKind === 'fixed_price'
+      ? channel.id === channelId
+      : channelIds.length === 0 || channelIds.includes(channel.id),
+  );
+  const budgetAmounts = offerChannels.flatMap((channel) => {
+    const typed = budgets[channel.id]?.trim() ?? '';
+    return typed === '' ? [] : [[channel.id, format.parseDecimal(typed)] as const];
+  });
+  const datesWrong = startsAt !== '' && endsAt !== '' && startsAt >= endsAt;
+  const limitsWrong =
+    !/^([1-9]\d*)?$/.test(perOrder.trim()) ||
+    budgetAmounts.some(([, amount]) => amount === undefined || !(Number(amount) > 0));
   const blocked: Record<Step, boolean> = {
     anchor: anchorNeedsLabel,
     partners: groups.length === 0 || chosen > MAX_BUNDLE_OFFER_PARTNER_GROUPS || unlabeled,
     reward: reward === null,
     storefront: false,
-    review: name.trim() === '' || !canCreate,
+    review: name.trim() === '' || !canCreate || datesWrong || limitsWrong,
   };
   const at = STEPS.indexOf(step);
 
@@ -173,6 +194,18 @@ export function BundleOfferWizard({
         combines_with_catalogue: combines,
         ...(label.trim() === '' ? {} : { storefront_label: label.trim() }),
         placements,
+        ...(startsAt === '' ? {} : { starts_at: startsAt }),
+        ...(endsAt === '' ? {} : { ends_at: endsAt }),
+        ...(perOrder.trim() === '' ? {} : { max_applications_per_order: Number(perOrder) }),
+        ...(budgetAmounts.length === 0
+          ? {}
+          : {
+              budget_amounts: Object.fromEntries(
+                budgetAmounts.flatMap(([id, amount]) =>
+                  amount === undefined ? [] : [[id, amount]],
+                ),
+              ),
+            }),
         activate,
       });
       await queryClient.invalidateQueries();
@@ -553,6 +586,58 @@ export function BundleOfferWizard({
                 groups: groups.length,
               })}
             </p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <DateTimeInput
+                mode="datetime"
+                label={t(m.starts)}
+                value={startsAt}
+                onChange={setStartsAt}
+                timeZone={timeZone}
+              />
+              <DateTimeInput
+                mode="datetime"
+                label={t(m.ends)}
+                value={endsAt}
+                onChange={setEndsAt}
+                timeZone={timeZone}
+              />
+              <label className="flex flex-col gap-1" htmlFor={`${ids}-per-order`}>
+                {t(m.perOrder)}
+                <Input
+                  id={`${ids}-per-order`}
+                  className="num"
+                  inputMode="numeric"
+                  value={perOrder}
+                  onChange={(event) => {
+                    setPerOrder(event.target.value);
+                  }}
+                />
+              </label>
+              {offerChannels.map((channel) => (
+                <label
+                  key={channel.id}
+                  className="flex flex-col gap-1"
+                  htmlFor={`${ids}-budget-${channel.id}`}
+                >
+                  {t(m.budget, { channel: channel.name, currency: channel.currency })}
+                  <Input
+                    id={`${ids}-budget-${channel.id}`}
+                    className="num"
+                    inputMode="decimal"
+                    value={budgets[channel.id] ?? ''}
+                    onChange={(event) => {
+                      setBudgets({ ...budgets, [channel.id]: event.target.value });
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="text-muted-fg text-xs">{t(m.limitsHint)}</p>
+            {datesWrong || limitsWrong ? (
+              <p role="alert" className="text-bad-fg">
+                {t(datesWrong ? m.datesWrong : m.limitsWrong)}
+              </p>
+            ) : null}
             {canCreate ? null : <p className="text-muted-fg">{t(m.needsDiscounts)}</p>}
           </>
         ) : null}

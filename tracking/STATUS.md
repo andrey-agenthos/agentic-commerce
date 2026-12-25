@@ -147,6 +147,8 @@ On main. Small leftovers are in the "as built" notes of the feature spec.
 
 - F11.1 Data model & settings
 - F11.3 Related products UI
+- F11.4 Rules engine
+- F11.5 Rules UI
 - F11.13 Bundles core
 
 ### F12 Taxes and price lists
@@ -405,14 +407,12 @@ On main and usable, without the parts listed here.
 | Slice | Still missing |
 |---|---|
 | F11.2 Manual relations API | Import and export (F23) |
-| F11.4 Rules engine | Cancelling a running job, the limit of edges per environment |
-| F11.5 Rules UI | Bulk actions, Duplicate and View edges, attribute pickers, live counts in the selectors |
 | F11.6 Co-purchase & co-view mining | Co-view, co-cart and view-then-buy (needs F19.2 events), statistics per channel |
 | F11.7 Recommendation read path | Boost for viewed products, trending and recently viewed sources (need F19.2 events) |
 | F11.8 Placements admin & A/B | Click and revenue columns, experiment results (needs F11.9) |
 | F11.12 Suggestions inbox & feedback loop | Underperforming tab (needs F11.9), AI thresholds and budget (need F11.11) |
 | F11.14 Bundle checkout/order integration | Translated choice group names, choice options by selector, price update when an item price changes, read-only managed price in the pricing table |
-| F11.15 Bundle offers UX | Schedule and budget fields in the wizard |
+| F11.15 Bundle offers UX | Starting the wizard from the promotion builder, a collection as the anchor in the wizard |
 | F11.16 Cart nudges & upsell flavors | "Comparable" attribute flag (F06) and rating difference in the upgrade comparison |
 | F11.18 Email helper & overview page | Email helper (needs F19), AI budget (needs F11.11) |
 

@@ -81,6 +81,19 @@ export const bundleOfferMessages = {
     'review.summary',
     '{anchor} with {groups, plural, one {# partner group} other {# partner groups}}',
   ),
+  starts: m('review.starts', 'Starts'),
+  ends: m('review.ends', 'Ends'),
+  perOrder: m('review.per_order', 'Most times in one order'),
+  budget: m('review.budget', 'Budget for {channel} ({currency})'),
+  limitsHint: m(
+    'review.limits_hint',
+    'Leave empty what you do not need: starts on activation, no end, no limit. The offer stops when its budget is spent.',
+  ),
+  datesWrong: m('review.dates_wrong', 'The end must be after the start.'),
+  limitsWrong: m(
+    'review.limits_wrong',
+    'Use a whole number for the times in one order and an amount above zero for the budget.',
+  ),
   saveDraft: m('review.save_draft', 'Save as draft'),
   activate: m('review.activate', 'Activate'),
   needsDiscounts: m(
