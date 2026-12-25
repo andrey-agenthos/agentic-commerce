@@ -57,7 +57,7 @@ export function CreateReturnAction({ client, order }: Props) {
   const [resolutions, setResolutions] = useState<Record<string, Resolution>>({});
   const [variants, setVariants] = useState<Record<string, string>>({});
   const [photos, setPhotos] = useState<Record<string, string[]>>({});
-  const [method, setMethod] = useState<Method | ''>('');
+  const [method, setMethod] = useState<Method>('label');
   const [note, setNote] = useState('');
   const [approveNow, setApproveNow] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -102,7 +102,7 @@ export function CreateReturnAction({ client, order }: Props) {
     setResolutions({});
     setVariants({});
     setPhotos({});
-    setMethod('');
+    setMethod('label');
     setNote('');
     setApproveNow(false);
     setProblem(null);
@@ -130,7 +130,7 @@ export function CreateReturnAction({ client, order }: Props) {
             ...(comment === '' ? {} : { comment }),
           };
         }),
-        ...(method === '' ? {} : { return_method: method }),
+        return_method: method,
         ...(note.trim() === '' ? {} : { staff_note: note.trim() }),
         approve_now: approveNow,
         override_policy: false,
@@ -222,6 +222,7 @@ export function CreateReturnAction({ client, order }: Props) {
                         <Select
                           aria-label={t(m.create.reason)}
                           value={reasons[line.id] ?? ''}
+                          placeholder={t(m.create.reasonChoose)}
                           onValueChange={(value) => {
                             setReasons({ ...reasons, [line.id]: value });
                           }}

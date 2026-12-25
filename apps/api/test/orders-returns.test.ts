@@ -36,6 +36,7 @@ let app: CatalogApp;
 let admin: string;
 let world: ReturnType<typeof orderWorld>;
 
+const get = (url: string) => app.call(admin, 'GET', url);
 const post = (url: string, body: Json = {}) => app.call(admin, 'POST', url, body);
 
 type ReturnBody = {
@@ -54,7 +55,10 @@ type ReturnBody = {
 };
 
 /** A paid order of 3 units (30.00 each), fulfilled and delivered from a fresh warehouse. */
-async function deliveredOrder(settings: Json = {}, extra: { customerId?: string } = {}) {
+async function deliveredOrder(
+  settings: Json = {},
+  extra: { customerId?: string; online?: string } = {},
+) {
   const wh = await world.warehouse();
   const channel = await world.channel([wh], settings);
   const variant = await world.variant();
@@ -73,7 +77,12 @@ async function deliveredOrder(settings: Json = {}, extra: { customerId?: string 
       reason: 'Test payment',
     }),
   );
-  payments.pay(order.uuid, '90.00', 'Visa •4242', decodePublicId('txn', made.id));
+  // The part of the 90.00 the provider can return; the rest was paid outside the store.
+  const online = extra.online ?? '90.00';
+  if (Number(online) > 0) {
+    payments.pay(order.uuid, online, 'Visa •4242', decodePublicId('txn', made.id));
+  }
+  payments.charge(order.uuid, (90 - Number(online)).toFixed(2));
   const fulfilled = ok<{ fulfillments: { id: string }[] }>(
     await post(`/order/${order.id}/fulfill`, {
       lines: [{ order_line_id: order.lines[0], quantity: 3 }],
@@ -81,6 +90,9 @@ async function deliveredOrder(settings: Json = {}, extra: { customerId?: string 
   );
   const fulfillment = fulfilled.fulfillments[0] as { id: string };
   ok(await post(`/fulfillment/${fulfillment.id}/mark-delivered`, {}));
+  // The dashboard shows "Return items" from it.
+  const delivered = ok<{ available_actions: string[] }>(await get(`/order/${order.id}`));
+  expect(delivered.available_actions).toContain('return');
   return { wh, variant, order };
 }
 
@@ -521,6 +533,57 @@ describe('returns (F18.11)', () => {
     const filter = (value: Json) => `filter=${encodeURIComponent(JSON.stringify(value))}`;
     expect((await list(`${customer}&${filter({ overdue: { eq: true } })}`)).items).toHaveLength(0);
   });
+
+  it.each([
+    { online: '0', refunds: [{ method: 'manual', amount: '60.00' }] },
+    {
+      online: '20.00',
+      refunds: [
+        { method: 'original_payment', amount: '20.00' },
+        { method: 'manual', amount: '40.00' },
+      ],
+    },
+  ])(
+    'completes a return of an order paid outside the store ($online online)',
+    async ({ online, refunds }) => {
+      const { order } = await deliveredOrder({}, { online });
+      const made = ok<ReturnBody>(
+        await post('/return', {
+          order_id: order.id,
+          lines: [{ order_line_id: order.lines[0], quantity: 2, resolution: 'refund' }],
+          approve_now: true,
+        }),
+        201,
+      );
+      ok(
+        await post(`/return/${made.id}/receive`, {
+          items: [{ return_line_id: made.lines[0]?.id, quantity_received: 2 }],
+        }),
+      );
+      const shown = ok<Preview>(await preview(made.id));
+      expect(shown.problems).toEqual([]);
+      expect(shown.refunds).toMatchObject(refunds);
+      const completed = ok<ReturnBody>(await post(`/return/${made.id}/complete`, {}));
+      expect(completed.status).toBe('completed');
+      expect(completed.refund_ids).toHaveLength(refunds.length);
+      const listed = await app.inEnvironment(
+        async () =>
+          (
+            await db.execute<{ id: string; status: string; amount: string }>(sql`
+              select id, status, round(amount, 2)::text as amount from order_refund
+              where order_id = ${order.uuid}::uuid and method = 'manual'`)
+          ).rows,
+      );
+      const manual = listed[0];
+      // Staff execute it once the customer has the money.
+      expect(manual).toMatchObject({ status: 'granted', amount: refunds.at(-1)?.amount });
+      expect(
+        ok(await post(`/order-refund/${encodePublicId('rfd', manual?.id ?? '')}/execute`)),
+      ).toMatchObject({
+        status: 'succeeded',
+      });
+    },
+  );
 
   it('§7.3: an approved return is reminded 3 days before its deadline, then cancelled', async () => {
     const DAY = 86_400_000;

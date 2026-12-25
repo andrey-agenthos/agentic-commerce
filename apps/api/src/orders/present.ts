@@ -115,7 +115,7 @@ const ACTIONS: readonly {
   },
   {
     action: 'return',
-    operation: 'order.request_return',
+    operation: 'return.create',
     permission: 'returns:write',
     when: (o) => ['partially_fulfilled', 'fulfilled', 'partially_returned'].includes(o.status),
   },

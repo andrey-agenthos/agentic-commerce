@@ -484,7 +484,8 @@ export const ReturnResolutionPreviewSchema = z.object({
   basis: z.enum(['received', 'approved', 'requested']),
   refunds: z.array(
     z.object({
-      method: z.literal('original_payment'),
+      /** `manual`: a payment taken outside the store (cash on delivery); staff pay it back. */
+      method: z.enum(['original_payment', 'manual']),
       amount: Decimal,
       fees: Decimal,
       lines: z.array(

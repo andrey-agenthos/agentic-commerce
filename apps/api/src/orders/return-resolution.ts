@@ -1,5 +1,5 @@
 import { ApiError, encodePublicId, type ReturnResolutionPreview } from '@commerce/contracts';
-import { db, inArray, schema } from '@commerce/db';
+import { and, db, eq, inArray, schema, sql } from '@commerce/db';
 import { currencyDecimals, formatAmount, parseAmount, toNumeric } from '../payments/money.js';
 import { exchangeLinesOf, priceExchange, type ExchangeLine } from './exchanges.js';
 import type { OrderDependencies } from './ports.js';
@@ -108,7 +108,7 @@ export async function planResolution(
 }
 
 /** The refund `return.complete` asks for: a part without its fees, by one method. */
-export const refundInput = <Method extends 'original_payment' | 'store_credit'>(
+export const refundInput = <Method extends 'original_payment' | 'manual' | 'store_credit'>(
   part: ResolutionPart,
   method: Method,
 ) => ({
@@ -118,6 +118,59 @@ export const refundInput = <Method extends 'original_payment' | 'store_credit'>(
   method,
   split_mode: 'latest_first' as const,
 });
+
+/**
+ * The refunds of a refund part. Money taken outside the store (cash on delivery, a bank transfer)
+ * cannot go back through the payment: what the payments cannot return is a `manual` refund that
+ * staff pay out, as for a cancellation. The lines go with the first refund. Only money the
+ * customer paid is split; anything above it is refused as for any refund.
+ */
+export async function computeReturnRefunds(
+  deps: OrderDependencies,
+  order: OrderRow,
+  part: ResolutionPart,
+): Promise<{ method: 'original_payment' | 'manual'; computed: ComputedRefund }[]> {
+  const amount = part.value - part.fees;
+  const online = (await deps.payments.refundable(order.id)).reduce(
+    (total, transaction) => total + transaction.available,
+    0n,
+  );
+  const [manual] = await db
+    .select({ amount: sql<string>`coalesce(sum(${schema.orderRefund.amount}), 0)::text` })
+    .from(schema.orderRefund)
+    .where(
+      and(
+        eq(schema.orderRefund.order_id, order.id),
+        eq(schema.orderRefund.method, 'manual'),
+        inArray(schema.orderRefund.status, ['granted', 'pending', 'succeeded']),
+      ),
+    );
+  const paid = units(order.total_charged_amount) - units(manual?.amount);
+  if (amount <= online || amount > paid) {
+    const computed = await computeRefund(deps, order, refundInput(part, 'original_payment'));
+    return [{ method: 'original_payment', computed }];
+  }
+  // The whole amount, checked against what is left to refund on the order.
+  const whole = await computeRefund(deps, order, refundInput(part, 'manual'));
+  if (online <= 0n) return [{ method: 'manual', computed: whole }];
+  return [
+    {
+      method: 'original_payment',
+      computed: await computeRefund(deps, order, refundInput(part, 'original_payment'), {
+        amount: online,
+      }),
+    },
+    {
+      method: 'manual',
+      computed: await computeRefund(
+        deps,
+        order,
+        { lines: [], include_shipping: false, method: 'manual', split_mode: 'latest_first' },
+        { amount: amount - online },
+      ),
+    },
+  ];
+}
 
 type Problem = ReturnResolutionPreview['problems'][number];
 
@@ -148,12 +201,9 @@ export async function previewResolution(
   const money = (value: bigint) => formatAmount(value, places);
   const problems = new Set<Problem>();
 
-  const compute = async (
-    part: ResolutionPart,
-    method: 'original_payment' | 'store_credit',
-  ): Promise<ComputedRefund | null> => {
+  const attempt = async <T>(run: () => Promise<T>): Promise<T | null> => {
     try {
-      return await computeRefund(deps, order, refundInput(part, method));
+      return await run();
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       problems.add(PROBLEMS[error.items[0]?.code ?? ''] ?? 'not_refundable');
@@ -163,28 +213,40 @@ export async function previewResolution(
 
   const refunds: ReturnResolutionPreview['refunds'] = [];
   if (plan.refund && plan.refund.value > plan.refund.fees) {
-    const computed = await compute(plan.refund, 'original_payment');
-    refunds.push({
-      method: 'original_payment',
-      amount: money(computed?.amount ?? plan.refund.value - plan.refund.fees),
-      fees: money(plan.refund.fees),
-      lines: computed
-        ? computed.lines.map((entry) => ({
-            order_line_id: orlId(entry.line.id),
-            quantity: entry.quantity,
-            amount: money(entry.gross),
-          }))
-        : [],
-    });
+    const part = plan.refund;
+    const computed = await attempt(() => computeReturnRefunds(deps, order, part));
+    if (computed === null) {
+      refunds.push({
+        method: 'original_payment',
+        amount: money(part.value - part.fees),
+        fees: money(part.fees),
+        lines: [],
+      });
+    }
+    for (const refund of computed ?? []) {
+      refunds.push({
+        method: refund.method,
+        amount: money(refund.computed.amount),
+        fees: money(refund.computed.fees),
+        lines: refund.computed.lines.map((entry) => ({
+          order_line_id: orlId(entry.line.id),
+          quantity: entry.quantity,
+          amount: money(entry.gross),
+        })),
+      });
+    }
   }
 
   let storeCredit: ReturnResolutionPreview['store_credit'] = null;
   if (plan.storeCredit && plan.storeCredit.value > plan.storeCredit.fees) {
-    const computed = await compute(plan.storeCredit, 'store_credit');
+    const part = plan.storeCredit;
+    const computed = await attempt(() =>
+      computeRefund(deps, order, refundInput(part, 'store_credit')),
+    );
     storeCredit = {
-      amount: money(computed?.amount ?? plan.storeCredit.value - plan.storeCredit.fees),
+      amount: money(computed?.amount ?? part.value - part.fees),
       bonus: money(computed?.bonus ?? 0n),
-      fees: money(plan.storeCredit.fees),
+      fees: money(part.fees),
     };
   }
 

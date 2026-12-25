@@ -51,7 +51,10 @@ export function ReturnResolution({
       {nothing ? <p>{t(m.preview.nothing)}</p> : null}
       <dl className="flex flex-col gap-1">
         {plan.refunds.map((refund) => (
-          <Row key={refund.method} label={t(m.preview.refund)}>
+          <Row
+            key={refund.method}
+            label={t(refund.method === 'manual' ? m.preview.manualRefund : m.preview.refund)}
+          >
             {money(refund.amount)}
           </Row>
         ))}
@@ -90,6 +93,9 @@ export function ReturnResolution({
           </>
         ) : null}
       </dl>
+      {plan.refunds.some((refund) => refund.method === 'manual') ? (
+        <p className="text-muted-fg text-xs">{t(m.preview.manualHelp)}</p>
+      ) : null}
       {plan.problems.map((problem) => (
         <p key={problem} className="text-warn-fg">
           {t(m.preview.problems[problem])}

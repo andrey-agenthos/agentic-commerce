@@ -43,14 +43,20 @@ import {
 import { allocateNumber } from './numbering.js';
 import type { OrderDependencies } from './ports.js';
 import { bundleParents, bundleShortfall } from './bundles.js';
-import { planResolution, previewResolution, refundInput, valueOf } from './return-resolution.js';
+import {
+  computeReturnRefunds,
+  planResolution,
+  previewResolution,
+  refundInput,
+  valueOf,
+} from './return-resolution.js';
 import { rfdId } from './present.js';
 import {
   computeRefund,
   grant,
-  refundHandlers,
   ratioOf,
   requireMethodPermission,
+  type ComputedRefund,
   type RefundFields,
 } from './refunds.js';
 import { loadOrderSettings } from './settings.js';
@@ -157,18 +163,37 @@ const SEED_NAMES: Readonly<Record<string, Readonly<Record<'bs' | 'hr' | 'sr', st
 export async function ensureReturnReasons(): Promise<void> {
   const [any] = await db.select({ id: schema.returnReason.id }).from(schema.returnReason).limit(1);
   if (any) return;
+  const [defaults] = await db
+    .select({ locale: schema.environmentLocale.locale })
+    .from(schema.environmentLocale)
+    .where(eq(schema.environmentLocale.is_default, true));
+  /** The name in the content default language when it is one of ours, else in English. */
+  const base = defaults?.locale.split('-')[0] ?? 'en';
+  const namesOf = (seed: { code: string; name: string }): Record<string, string> => ({
+    en: seed.name,
+    ...SEED_NAMES[seed.code],
+  });
+  const english = new Map(SEEDS.map((seed) => [seed.code, seed]));
   const seeded = await db
     .insert(schema.returnReason)
-    .values(SEEDS.map((seed, index) => ({ ...seed, sort: index * 10 })))
+    .values(
+      SEEDS.map((seed, index) => ({
+        ...seed,
+        name: namesOf(seed)[base] ?? seed.name,
+        sort: index * 10,
+      })),
+    )
     .onConflictDoNothing()
     .returning();
   const translations = seeded.flatMap((row) =>
-    Object.entries(SEED_NAMES[row.code] ?? {}).map(([locale, name]) => ({
-      return_reason_id: row.id,
-      locale,
-      name,
-      source_hash: reasonSourceHash(row),
-    })),
+    Object.entries(namesOf(english.get(row.code) ?? row))
+      .filter(([, name]) => name !== row.name)
+      .map(([locale, name]) => ({
+        return_reason_id: row.id,
+        locale,
+        name,
+        source_hash: reasonSourceHash(row),
+      })),
   );
   if (translations.length > 0) {
     await db.insert(schema.returnReasonTranslation).values(translations).onConflictDoNothing();
@@ -535,8 +560,6 @@ const RETURN_FILTER_COLUMNS: FilterColumns = {
 };
 
 export function returnHandlers(deps: OrderDependencies) {
-  const refunds = refundHandlers(deps);
-
   const stateTransition = (row: ReturnRow, to: string) =>
     new ApiError({ code: 'STATE_TRANSITION', field: 'id', details: { from: row.status, to } });
 
@@ -1705,63 +1728,52 @@ export function returnHandlers(deps: OrderDependencies) {
       if (order.customer_id === null) throw orderError('STORE_CREDIT_REQUIRES_CUSTOMER', 'id');
       requireMethodPermission(context, 'store_credit');
     }
-    // A resolution the fees use up entirely is not made (BR-F18-57).
-    if (plan.refund && plan.refund.value > plan.refund.fees) {
-      const refund = await refunds.create(
-        {
-          order_id: ordId(order.id),
-          ...refundInput(plan.refund, 'original_payment'),
-          reason: row.number,
-          reason_code: 'return',
-          reason_customer_visible: false,
-          notify_customer: true,
-          execute: true,
-          idempotency_key: `return:${row.id}`,
-        },
-        context,
-      );
-      const refundId = uuidOf('rfd', refund.id);
-      if (refundId) {
-        await db
-          .update(schema.orderRefund)
-          .set({ return_id: row.id })
-          .where(eq(schema.orderRefund.id, refundId));
-      }
-    }
-    if (plan.storeCredit && plan.storeCredit.value > plan.storeCredit.fees) {
-      // AC-F18-22: the refund of method store_credit carries the bonus (refunds.ts) and its
-      // F13 credit is amount + bonus with source `return_resolution`.
-      const computed = await computeRefund(
-        deps,
-        order,
-        refundInput(plan.storeCredit, 'store_credit'),
-      );
-      const credited = await grant(
+    const settle = async (
+      method: 'original_payment' | 'manual' | 'store_credit',
+      computed: ComputedRefund,
+      idempotencyKey: string,
+    ) => {
+      const refund = await grant(
         deps,
         context,
         order,
         computed,
         {
-          method: 'store_credit',
+          method,
           reason: row.number,
           reasonCode: 'return',
           reasonCustomerVisible: false,
           notifyCustomer: true,
           manualReference: null,
-          idempotencyKey: `return:${row.id}:store_credit`,
+          idempotencyKey,
           settlement: false,
           returnId: row.id,
         },
-        true,
+        // Staff execute a manual refund once the money is handed over.
+        method !== 'manual',
       );
-      // As `order_refund.create` records it (the refund path goes through that operation).
       await writeAudit(deps.audit, context, {
         operation: 'order_refund.create',
         action: 'create',
-        resource: { type: 'order_refund', id: credited.id, display: rfdId(credited.id) },
-        after: { status: credited.status, amount: credited.amount, method: credited.method },
+        resource: { type: 'order_refund', id: refund.id, display: rfdId(refund.id) },
+        after: { status: refund.status, amount: refund.amount, method: refund.method },
         context: { order_id: order.id, return_id: row.id },
       });
+    };
+    // A resolution the fees use up entirely is not made (BR-F18-57).
+    if (plan.refund && plan.refund.value > plan.refund.fees) {
+      const refunds = await computeReturnRefunds(deps, order, plan.refund);
+      for (const [index, refund] of refunds.entries()) {
+        const key = index === 0 ? `return:${row.id}` : `return:${row.id}:${refund.method}`;
+        await settle(refund.method, refund.computed, key);
+      }
+    }
+    if (plan.storeCredit && plan.storeCredit.value > plan.storeCredit.fees) {
+      // AC-F18-22: the refund of method store_credit carries the bonus (refunds.ts) and its
+      // F13 credit is amount + bonus with source `return_resolution`.
+      const input = refundInput(plan.storeCredit, 'store_credit');
+      const computed = await computeRefund(deps, order, input);
+      await settle('store_credit', computed, `return:${row.id}:store_credit`);
     }
     let exchangeOrderId: string | null = null;
     if (plan.exchange) {

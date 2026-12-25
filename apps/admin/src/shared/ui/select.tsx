@@ -98,7 +98,8 @@ export function Select({
 }: SelectProps) {
   return (
     <RadixSelect.Root
-      value={value === '' ? EMPTY : value}
+      // Without a "none" option an empty value shows the placeholder.
+      value={value === '' && options.some((option) => option.value === '') ? EMPTY : value}
       onValueChange={(next) => {
         onValueChange(next === EMPTY ? '' : next);
       }}

@@ -101,6 +101,11 @@ export const returnMessages = {
     },
     nothing: msg('preview.nothing', 'Nothing is paid back.'),
     refund: msg('preview.refund', 'Refund to the original payment'),
+    manualRefund: msg('preview.manual_refund', 'Refund paid out by you'),
+    manualHelp: msg(
+      'preview.manual_help',
+      'The order was paid outside the store, for example in cash on delivery. Completing the return adds this refund to the order; execute it there once you have paid the customer.',
+    ),
     storeCredit: msg('preview.store_credit', 'Store credit'),
     withBonus: msg('preview.with_bonus', '{amount} + {bonus} bonus'),
     exchangeLine: msg('preview.exchange_line', '{quantity} × {name}'),
@@ -110,7 +115,7 @@ export const returnMessages = {
     problems: {
       nothing_to_refund: msg(
         'preview.problem.nothing_to_refund',
-        'The order was not paid, so there is nothing to refund.',
+        'The order was not paid, so there is nothing to refund. Change the resolution to “No resolution”.',
       ),
       amount_not_available: msg(
         'preview.problem.amount_not_available',
@@ -256,7 +261,7 @@ export const returnMessages = {
     title: msg('complete.title', 'Complete return {number}?'),
     body: msg(
       'complete.body',
-      'Refund lines are refunded to the original payment, minus the fees. Exchange lines create the exchange order.',
+      'Refund lines are paid back, minus the fees. Exchange lines create the exchange order.',
     ),
   },
   create: {
@@ -267,6 +272,7 @@ export const returnMessages = {
       'Choose the delivered units the customer returns. Lines that cannot be returned show why.',
     ),
     quantityOf: msg('create.quantity_of', 'Units to return (up to {max})'),
+    reasonChoose: msg('create.reason_choose', 'Choose a reason'),
     reason: msg('create.reason', 'Reason'),
     resolution: msg('create.resolution', 'Resolution'),
     comment: msg('create.comment', 'Comment'),
