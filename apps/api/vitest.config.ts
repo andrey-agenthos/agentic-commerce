@@ -23,6 +23,8 @@ export default defineConfig({
   plugins: [swc.vite({ module: { type: 'es6' } })],
   test: {
     globalSetup: ['@commerce/db/testing/global-setup'],
+    // Tests read a sitemap right after a change (F21.9 holds its lists for 15 minutes).
+    env: { SITEMAP_CACHE_SECONDS: '0' },
     hookTimeout: 120_000,
     testTimeout: 30_000,
     projects: [

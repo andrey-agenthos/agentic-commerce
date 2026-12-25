@@ -16,6 +16,7 @@ import { LoyaltyModule } from './loyalty/loyalty.module.js';
 import { ContentModule, type ContentModuleConfig } from './content/content.module.js';
 import { ContentCategoryRedirects } from './content/category-redirects.js';
 import { resolveContentDependencies } from './content/ports.js';
+import { EngineProductStock } from './content/product-stock.js';
 import { CustomersModule } from './customers/customers.module.js';
 import { AppInvoiceProviders } from './extensions/invoices.js';
 import { AppRiskExtensions } from './extensions/order-risk.js';
@@ -386,6 +387,9 @@ export class AppModule implements OnApplicationShutdown {
                 ...merchandising,
               }),
               ContentModule.forRoot({
+                productStock: new EngineProductStock(
+                  new EngineStockAvailability(resolveInventoryDependencies(inventory)),
+                ),
                 attributes: new DatabaseAttributeAssignments(
                   resolveAttributeDependencies(attributes),
                 ),

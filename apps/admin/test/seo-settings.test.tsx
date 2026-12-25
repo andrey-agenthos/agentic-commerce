@@ -22,6 +22,33 @@ const SETTINGS = {
   version: 3,
 };
 
+const PAGE_TYPE = {
+  slug: 'page',
+  description: null,
+  icon: null,
+  is_routable: true,
+  url_prefix: '',
+  url_prefix_translations: {},
+  has_content: true,
+  allowed_blocks: null,
+  is_hierarchical: false,
+  nested_urls: false,
+  structured_data_type: 'web_page',
+  default_sort: 'sort_asc',
+  include_in_sitemap: true,
+  sitemap_priority: null,
+  sitemap_changefreq: null,
+  template_hint: null,
+  role_attribute_map: {},
+  attributes: [],
+  sort: 0,
+  page_count: 1,
+  metadata: {},
+  version: 1,
+  created_at: '2026-12-01T00:00:00.000Z',
+  updated_at: '2026-12-01T00:00:00.000Z',
+};
+
 type Call = { url: string; method: string; body: unknown };
 
 function render(
@@ -129,6 +156,48 @@ describe('SEO settings form', () => {
         exclude_paths: [],
       },
       gone: { enabled: false },
+    });
+  });
+
+  it('keeps sold-out, pictures, languages and page types per channel (F21.9)', () => {
+    const settings = {
+      ...SETTINGS,
+      sitemap_config: {
+        default: {
+          exclude_out_of_stock: true,
+          entity_types: { page: { page_type_ids: ['ptp_article'] } },
+        },
+        channels: { pl: { include_images: false } },
+      },
+    };
+    const values = valuesOf(settings, ['pl', 'eu']);
+    expect(values.sitemap).toMatchObject({
+      exclude_out_of_stock: true,
+      images: true,
+      alternates: true,
+      page_types: 'ptp_article',
+    });
+    const { pl, eu } = values.channels;
+    if (!pl || !eu) throw new Error('channels missing');
+    expect(pl.sitemap).toMatchObject({ images: false, page_types: 'ptp_article' });
+    expect(patchOf(values, settings).sitemap_config).toMatchObject({
+      default: {
+        exclude_out_of_stock: true,
+        include_images: true,
+        include_alternates: true,
+        entity_types: { page: { page_type_ids: ['ptp_article'] } },
+      },
+      channels: { pl: { include_images: false } },
+    });
+
+    values.sitemap.alternates = false;
+    eu.sitemap.exclude_out_of_stock = false;
+    eu.sitemap.page_types = 'all';
+    const patch = patchOf(values, settings);
+    expect(patch.sitemap_config.default).toMatchObject({ include_alternates: false });
+    expect(patch.sitemap_config.channels?.['eu']).toMatchObject({
+      exclude_out_of_stock: false,
+      entity_types: { page: { page_type_ids: null } },
     });
   });
 
@@ -246,6 +315,39 @@ describe('Settings › SEO', () => {
     };
     expect(sent.sitemap_config.default).toMatchObject({ enabled: true });
     expect(sent.sitemap_config.channels).toEqual({ eu: { enabled: false } });
+  });
+
+  it('leaves a kind of pages out of the sitemap (F21.9)', async () => {
+    const user = userEvent.setup();
+    const calls: Call[] = [];
+    render('?tab=sitemaps', ['seo:read', 'seo:write', 'page_types:read'], calls, ({ url }) =>
+      url.startsWith('/env/api/page-type')
+        ? json(200, {
+            items: [
+              { ...PAGE_TYPE, id: 'ptp_static', name: 'Static page' },
+              { ...PAGE_TYPE, id: 'ptp_article', name: 'Article' },
+            ],
+            page_info: {
+              has_next_page: false,
+              has_previous_page: false,
+              start_cursor: null,
+              end_cursor: null,
+            },
+          })
+        : undefined,
+    );
+    await user.click(await screen.findByRole('checkbox', { name: 'Static page' }));
+    await user.click(screen.getByRole('switch', { name: 'Leave out sold-out products' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('SEO settings saved.');
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toMatchObject({
+      sitemap_config: {
+        default: {
+          exclude_out_of_stock: true,
+          entity_types: { page: { page_type_ids: ['ptp_article'] } },
+        },
+      },
+    });
   });
 
   it('is read-only without seo:write', async () => {

@@ -717,7 +717,7 @@ export const contentMessages = {
     sitemaps: {
       help: m('seo.sitemaps.help', 'A list of your pages that helps search engines find them.'),
       enabled: m('seo.sitemaps.enabled', 'Publish sitemaps'),
-      enabledHelp: m('seo.sitemaps.enabled_help', 'Updated when your products and pages change.'),
+      enabledHelp: m('seo.sitemaps.enabled_help', 'Changes show within 15 minutes.'),
       typesHelp: m(
         'seo.sitemaps.types_help',
         'Priority and change frequency are hints. Search engines may ignore them.',
@@ -732,6 +732,23 @@ export const contentMessages = {
         'seo.sitemaps.max_urls_channel_hint',
         'Up to 50 000; empty is the same as in all channels.',
       ),
+      options: {
+        exclude_out_of_stock: m('seo.sitemaps.exclude_out_of_stock', 'Leave out sold-out products'),
+        images: m('seo.sitemaps.images', 'Include pictures'),
+        alternates: m('seo.sitemaps.alternates', 'Include languages'),
+      },
+      optionsHelp: {
+        exclude_out_of_stock: m(
+          'seo.sitemaps.exclude_out_of_stock_help',
+          'They come back when they are in stock again.',
+        ),
+        images: m('seo.sitemaps.images_help', 'The main picture of each product and page.'),
+        alternates: m(
+          'seo.sitemaps.alternates_help',
+          'The address of the same page in your other languages.',
+        ),
+      },
+      pageTypes: m('seo.sitemaps.page_types', 'Kinds of pages'),
       types: m('seo.sitemaps.types', 'Content in the sitemaps'),
       typeNames: {
         product: m('seo.sitemaps.type.product', 'Products'),

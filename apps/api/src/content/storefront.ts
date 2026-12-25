@@ -202,13 +202,27 @@ export async function visiblePageByPath(
 
 /**
  * The ids of pages that belong in the channel's sitemap (F21.9): visible, of a routable page type
- * with `include_in_sitemap`, not `noindex`; by id, so sitemap files keep their content.
+ * with `include_in_sitemap` (one of `types` when given), not `noindex`; by id, so sitemap files
+ * keep their content.
  */
-export async function sitemapPageIds(environmentId: string, channelId: string): Promise<string[]> {
+export async function sitemapPageIds(
+  environmentId: string,
+  channelId: string,
+  types: readonly string[] | null,
+): Promise<string[]> {
+  if (types?.length === 0) return [];
   const found = await db.execute<{ id: string }>(sql`select p.id from page p
     join page_type pt on pt.id = p.page_type_id
     where p.environment_id = ${environmentId} and ${VISIBLE(channelId)}
       and pt.is_routable and pt.include_in_sitemap and not p.noindex
+      ${
+        types === null
+          ? sql``
+          : sql`and pt.id in (${sql.join(
+              types.map((id) => sql`${id}::uuid`),
+              sql`, `,
+            )})`
+      }
     order by p.id`);
   return found.rows.map((row) => row.id);
 }

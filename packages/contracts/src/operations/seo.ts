@@ -74,12 +74,20 @@ const SitemapTypeConfig = z.object({
   enabled: z.boolean().optional(),
   priority: z.number().min(0).max(1).optional(),
   changefreq: z.enum(SITEMAP_CHANGEFREQ_VALUES).optional(),
+  /** `page` only: the page types in the sitemap (`ptp_…`); null or left out means every type. */
+  page_type_ids: z.array(z.string().max(100)).max(100).nullable().optional(),
 });
 
 /** §8.6.1 one level of `sitemap_config` (the default or a channel override); all optional. */
 export const SitemapConfigLevelSchema = z.object({
   enabled: z.boolean().optional(),
   max_urls_per_file: z.number().int().min(1).max(50_000).optional(),
+  /** Leaves out products that cannot be bought now (default false). */
+  exclude_out_of_stock: z.boolean().optional(),
+  /** Pictures of an entry (default true). */
+  include_images: z.boolean().optional(),
+  /** The URLs of an entry in the other languages (default true). */
+  include_alternates: z.boolean().optional(),
   entity_types: z.partialRecord(z.enum(SITEMAP_CONFIG_TYPE_VALUES), SitemapTypeConfig).optional(),
   custom_urls: z
     .array(

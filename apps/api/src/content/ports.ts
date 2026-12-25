@@ -4,6 +4,7 @@ import { DatabaseAttributeAssignments } from '../attributes/assignments.js';
 import { resolveAttributeDependencies } from '../attributes/attributes.module.js';
 import { DerivedPreviewKeys, type PreviewKeys } from '../layouts/preview.js';
 import { DatabaseSeoProducts } from '../products/seo-links.js';
+import { NO_PRODUCT_STOCK, type ProductStock } from './product-stock.js';
 import { DbCategoryLocales, type CategoryLocales } from '../categories/ports.js';
 
 // Ports of the F21 content module (slice F21.3).
@@ -62,6 +63,8 @@ export type ContentDependencies = {
   previewKeys: PreviewKeys;
   /** The attribute values of pages (F06 §8.1). */
   attributes: PageAttributes;
+  /** F21.9 `exclude_out_of_stock`. */
+  productStock: ProductStock;
   /** The products the SEO audit checks (F21.10). */
   seoProducts: SeoProducts;
 };
@@ -78,5 +81,6 @@ export function resolveContentDependencies(
     attributes:
       options.attributes ?? new DatabaseAttributeAssignments(resolveAttributeDependencies()),
     seoProducts: options.seoProducts ?? new DatabaseSeoProducts(),
+    productStock: options.productStock ?? NO_PRODUCT_STOCK,
   };
 }

@@ -251,7 +251,7 @@ export class ContentModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     );
     this.handlers.implement(storefrontRedirectLookup, storefrontRedirects.lookup);
     this.handlers.implement(storefrontRouteResolve, storefrontRedirects.route);
-    const sitemaps = sitemapHandlers(this.handlers);
+    const sitemaps = sitemapHandlers(this.handlers, this.deps.productStock);
     this.handlers.implement(storefrontSitemapIndex, sitemaps.index);
     this.handlers.implement(storefrontSitemapEntries, sitemaps.entries);
     this.handlers.implement(storefrontRobotsTxt, sitemaps.robots);
