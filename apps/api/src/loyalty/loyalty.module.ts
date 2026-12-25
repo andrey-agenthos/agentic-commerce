@@ -49,6 +49,7 @@ import {
   loyaltyRedemptionCreateForMember,
   loyaltyRedemptionCancel,
   loyaltyRedemptionMarkFulfilled,
+  storefrontLoyaltyEarlyAccess,
   storefrontLoyaltyRewards,
   storefrontLoyaltyRedeem,
   storefrontLoyaltyRedemptions,
@@ -93,6 +94,7 @@ import { loyaltyHandlers } from './loyalty.handlers.js';
 import { referralHandlers } from './referrals.js';
 import { reportHandlers } from './reports.js';
 import { compositeHandlers } from './composites.js';
+import { storefrontEarlyAccess } from './early-access.js';
 import { rewardHandlers } from './rewards.js';
 import { tierHandlers } from './tiers.js';
 import {
@@ -176,6 +178,10 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(loyaltyRedemptionCreateForMember, rewards.redemptionCreateForMember);
     this.handlers.implement(loyaltyRedemptionCancel, rewards.redemptionCancel);
     this.handlers.implement(loyaltyRedemptionMarkFulfilled, rewards.redemptionMarkFulfilled);
+    this.handlers.implement(
+      storefrontLoyaltyEarlyAccess,
+      storefrontEarlyAccess(this.deps.channels),
+    );
     this.handlers.implement(storefrontLoyaltyRewards, rewards.storefrontRewards);
     this.handlers.implement(storefrontLoyaltyRedeem, rewards.storefrontRedeem);
     this.handlers.implement(storefrontLoyaltyRedemptions, rewards.storefrontRedemptions);

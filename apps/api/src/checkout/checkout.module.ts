@@ -26,6 +26,8 @@ import {
   checkoutDiscountHints,
   checkoutLoyaltyPointsApply,
   checkoutLoyaltyPointsRemove,
+  checkoutLoyaltyRewardApply,
+  checkoutLoyaltyRewardRemove,
   checkoutLoyaltyQuote,
   checkoutSetDelivery,
   channelCheckoutSettingsGet,
@@ -225,6 +227,8 @@ export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnA
     this.handlers.implement(checkoutLoyaltyQuote, h.loyaltyQuote);
     this.handlers.implement(checkoutLoyaltyPointsApply, h.loyaltyPointsApply);
     this.handlers.implement(checkoutLoyaltyPointsRemove, h.loyaltyPointsRemove);
+    this.handlers.implement(checkoutLoyaltyRewardApply, h.loyaltyRewardApply);
+    this.handlers.implement(checkoutLoyaltyRewardRemove, h.loyaltyRewardRemove);
     this.handlers.implement(checkoutSetDelivery, h.setDelivery);
     this.handlers.implement(checkoutDeliveryClear, h.deliveryClear);
     this.handlers.implement(storefrontCheckoutComplete, h.complete);

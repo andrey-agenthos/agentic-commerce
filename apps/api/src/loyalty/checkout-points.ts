@@ -1,11 +1,29 @@
 import { encodePublicId, loyaltyError } from '@commerce/contracts';
 import { and, db, eq, inArray, newId, schema, sql } from '@commerce/db';
 import { emit } from '../attributes/support.js';
-import type { CheckoutLoyalty, CheckoutLoyaltyQuote } from '../checkout/ports.js';
-import { unitsOf, type LoyaltyDiscount, type PricingContext } from '../checkout/pricing/steps.js';
+import type {
+  CheckoutLoyalty,
+  CheckoutLoyaltyQuote,
+  CheckoutLoyaltyRewardOffer,
+} from '../checkout/ports.js';
+import {
+  unitsOf,
+  type LoyaltyRequote,
+  type LoyaltyRewards,
+  type PricingContext,
+} from '../checkout/pricing/steps.js';
 import type { OperationContext } from '../gateway/handlers.js';
 import { roundCurrency, formatDecimal } from '../taxes/engine/money.js';
+import {
+  heldRewards,
+  holdReward,
+  rewardFacts,
+  rewardOffers,
+  rewardsOf,
+  type RewardSetup,
+} from './checkout-rewards.js';
 import { creditPoints, debitPoints, lle } from './points.js';
+import { lrw } from './rewards.js';
 
 // F20 §8.9 points at checkout (slice F20.9): the quote, the hold of a checkout (a `held`
 // `checkout_points` redemption counted in the member's `balance_held`), the requote of every
@@ -18,7 +36,6 @@ type ChannelRow = schema.LoyaltyProgramChannelRow;
 type RedemptionRow = schema.LoyaltyRedemptionRow;
 
 const lmb = (id: string) => encodePublicId('lmb', id);
-const lrd = (id: string) => encodePublicId('lrd', id);
 const cus = (id: string) => encodePublicId('cus', id);
 const ord = (id: string) => encodePublicId('ord', id);
 const chk = (id: string) => encodePublicId('chk', id);
@@ -131,18 +148,46 @@ function boundsOf(setup: Setup, discountable: bigint, ownHeld: number): Bounds {
   return { reason, minPoints, maxPoints: reason === null ? maxPoints : 0, step, spendable };
 }
 
+/** BR-F20-38: the reward of a released or reversed redemption is back in stock. */
+async function restock(row: RedemptionRow): Promise<void> {
+  if (row.reward_id === null) return;
+  await db
+    .update(schema.loyaltyReward)
+    .set({ redeemed_count: sql`greatest(0, ${schema.loyaltyReward.redeemed_count} - 1)` })
+    .where(eq(schema.loyaltyReward.id, row.reward_id));
+}
+
 async function releaseRow(row: RedemptionRow, reason: string): Promise<void> {
   await db
     .update(schema.loyaltyRedemption)
     .set({ status: 'released', cancel_reason: reason, version: sql`version + 1` })
     .where(eq(schema.loyaltyRedemption.id, row.id));
+  await restock(row);
   await refreshHeld(row.member_id);
+}
+
+const holdUntil = (expiresAt: Date | null) =>
+  new Date(Math.max(expiresAt?.getTime() ?? 0, Date.now() + HOLD_MIN_MS));
+
+/** The setup of an active member, or the error that says why there is none. */
+function memberSetup(setup: Setup | Reason, field: string): RewardSetup & { member: MemberRow } {
+  if (setup === 'program_inactive') throw loyaltyError('LOYALTY_PROGRAM_INACTIVE');
+  if (typeof setup === 'string') throw loyaltyError('LOYALTY_CHANNEL_DISABLED', field);
+  if (!setup.member) throw loyaltyError('LOYALTY_NOT_MEMBER');
+  if (setup.member.status !== 'active') throw loyaltyError('LOYALTY_MEMBER_SUSPENDED');
+  return { ...setup, member: setup.member };
 }
 
 export class LoyaltyCheckoutService implements CheckoutLoyalty {
   async version(ctx: PricingContext): Promise<string> {
     const held = await heldOf(ctx.checkoutId);
-    return held ? `${held.id}:${String(held.points)}` : '';
+    const rewards = await heldRewards(ctx.checkoutId);
+    return [
+      ...(held ? [`${held.id}:${String(held.points)}`] : []),
+      ...rewards.map(
+        ({ redemption }) => `${redemption.id}:${redemption.selected_variant_id ?? ''}`,
+      ),
+    ].join(',');
   }
 
   async quote(ctx: PricingContext, discountable: bigint): Promise<CheckoutLoyaltyQuote> {
@@ -180,12 +225,8 @@ export class LoyaltyCheckoutService implements CheckoutLoyalty {
     points: number,
     expiresAt: Date | null,
   ): Promise<void> {
-    const setup = await setupOf(ctx);
-    if (setup === 'program_inactive') throw loyaltyError('LOYALTY_PROGRAM_INACTIVE');
-    if (typeof setup === 'string') throw loyaltyError('LOYALTY_CHANNEL_DISABLED', 'points');
-    const member = setup.member;
-    if (!member) throw loyaltyError('LOYALTY_NOT_MEMBER');
-    if (member.status !== 'active') throw loyaltyError('LOYALTY_MEMBER_SUSPENDED');
+    const setup = memberSetup(await setupOf(ctx), 'points');
+    const { member } = setup;
     const held = await heldOf(ctx.checkoutId, true);
     const own = held && held.member_id === member.id ? held.points : 0;
     const spendable = member.balance_available - member.balance_held + own;
@@ -203,8 +244,7 @@ export class LoyaltyCheckoutService implements CheckoutLoyalty {
         step,
       });
     }
-    const now = new Date();
-    const until = new Date(Math.max(expiresAt?.getTime() ?? 0, now.getTime() + HOLD_MIN_MS));
+    const until = holdUntil(expiresAt);
     const amount = valueOf(points, setup.channel, ctx.decimals);
     if (held) {
       if (held.member_id !== member.id) {
@@ -255,18 +295,18 @@ export class LoyaltyCheckoutService implements CheckoutLoyalty {
    * channel turned off, or a member no longer allowed releases it; a cap below it lowers it to the
    * cap (to nothing below the minimum). Never raises it.
    */
-  async requote(ctx: PricingContext, discountable: bigint): Promise<LoyaltyDiscount | null> {
+  async requote(ctx: PricingContext, discountable: bigint): Promise<LoyaltyRequote | null> {
     const held = await heldOf(ctx.checkoutId, true);
     if (!held) return null;
     const setup = await setupOf(ctx);
     if (typeof setup === 'string' || setup.member?.id !== held.member_id) {
       await releaseRow(held, typeof setup === 'string' ? setup : 'customer_changed');
-      return null;
+      return { discount: null, previousPoints: held.points };
     }
     const bounds = boundsOf(setup, discountable, held.points);
     if (bounds.reason !== null) {
       await releaseRow(held, bounds.reason);
-      return null;
+      return { discount: null, previousPoints: held.points };
     }
     let points = held.points;
     if (points > bounds.maxPoints) {
@@ -279,22 +319,73 @@ export class LoyaltyCheckoutService implements CheckoutLoyalty {
       await refreshHeld(held.member_id);
     }
     return {
-      redemptionId: held.id,
-      points,
-      amount: valueOf(points, setup.channel, ctx.decimals),
-      name: `${String(points)} ${setup.program.points_name}`,
+      discount: {
+        redemptionId: held.id,
+        points,
+        amount: valueOf(points, setup.channel, ctx.decimals),
+        name: `${String(points)} ${setup.program.points_name}`,
+      },
+      previousPoints: held.points,
     };
   }
 
-  async release(_context: OperationContext, checkoutId: string): Promise<void> {
+  async rewards(ctx: PricingContext, discountable: bigint): Promise<LoyaltyRewards> {
+    const setup = await setupOf(ctx);
+    return rewardsOf(ctx, typeof setup === 'string' ? null : setup, discountable, releaseRow);
+  }
+
+  async rewardOffers(
+    ctx: PricingContext,
+    discountable: bigint,
+    locale: string | undefined,
+  ): Promise<CheckoutLoyaltyRewardOffer[]> {
+    const setup = await setupOf(ctx);
+    return typeof setup === 'string' ? [] : rewardOffers(ctx, setup, discountable, locale);
+  }
+
+  async holdReward(
+    context: OperationContext,
+    ctx: PricingContext,
+    input: { rewardId: string; variantId: string | null },
+    expiresAt: Date | null,
+  ): Promise<void> {
+    const setup = memberSetup(await setupOf(ctx), 'reward_id');
+    await holdReward(context, ctx, setup, input, holdUntil(expiresAt));
+    await refreshHeld(setup.member.id);
+  }
+
+  async releaseReward(checkoutId: string, rewardId: string): Promise<boolean> {
+    const held = (await heldRewards(checkoutId, true)).find(
+      (entry) => lrw(entry.reward.id) === rewardId,
+    );
+    if (held) await releaseRow(held.redemption, 'released');
+    return held !== undefined;
+  }
+
+  async release(_context: OperationContext, checkoutId: string, all = false): Promise<void> {
     const held = await heldOf(checkoutId, true);
     if (held) await releaseRow(held, 'released');
+    if (!all) return;
+    for (const { redemption } of await heldRewards(checkoutId, true)) {
+      await releaseRow(redemption, 'released');
+    }
   }
 
   /** BR-F20-34: held → committed with a FIFO `redeem` debit; a shortfall becomes debt. */
   async commit(context: OperationContext, checkoutId: string, orderId: string): Promise<void> {
-    const held = await heldOf(checkoutId, true);
-    if (!held) return;
+    const points = await heldOf(checkoutId, true);
+    const rewards = (await heldRewards(checkoutId, true)).map((entry) => entry.redemption);
+    for (const held of [...(points ? [points] : []), ...rewards]) {
+      await this.#commitHold(context, held, checkoutId, orderId);
+    }
+  }
+
+  async #commitHold(
+    context: OperationContext,
+    held: RedemptionRow,
+    checkoutId: string,
+    orderId: string,
+  ): Promise<void> {
     const [program] = await db
       .select()
       .from(schema.loyaltyProgram)
@@ -328,10 +419,8 @@ export class LoyaltyCheckoutService implements CheckoutLoyalty {
     await emit(context, 'loyalty.points_redeemed', held.member_id, {
       member_id: lmb(held.member_id),
       customer_id: cus(held.customer_id),
-      redemption_id: lrd(held.id),
-      reward_id: null,
-      reward_type: null,
-      redemption_type: 'checkout_points',
+      ...(await rewardFacts(held)),
+      redemption_type: held.redemption_type,
       points: held.points,
       discount_amount:
         held.discount_amount === null
@@ -378,7 +467,7 @@ export async function restoreCheckoutPoints(
     .where(
       and(
         eq(schema.loyaltyRedemption.order_id, orderId),
-        eq(schema.loyaltyRedemption.redemption_type, 'checkout_points'),
+        inArray(schema.loyaltyRedemption.redemption_type, ['checkout_points', 'checkout_reward']),
         inArray(schema.loyaltyRedemption.status, ['committed', 'partially_reversed']),
       ),
     )
@@ -415,6 +504,7 @@ export async function restoreCheckoutPoints(
       })
       .where(eq(schema.loyaltyRedemption.id, row.id));
     if (!movement.created) continue;
+    if (target === row.points) await restock(row);
     await emit(context, 'loyalty.points_reversed', row.member_id, {
       member_id: lmb(row.member_id),
       customer_id: cus(row.customer_id),

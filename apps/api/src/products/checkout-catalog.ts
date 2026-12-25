@@ -1,5 +1,6 @@
 import { db, sql, type SQL } from '@commerce/db';
 import type { CheckoutCatalog, CheckoutVariant, UnpurchasableReason } from '../checkout/ports.js';
+import { earlyAccessOf, type EarlyAccess } from '../loyalty/early-access.js';
 
 // F07's internal read model for F15 checkout (F15 §2.1: `product_variant`,
 // `variant_channel_listing`, `product_channel_listing`, quantity limits). F15 reads the catalog only
@@ -47,14 +48,16 @@ const toDate = (value: Date | string | null): Date | null =>
   value === null ? null : value instanceof Date ? value : new Date(value);
 
 /** BR-F15-04: why the variant cannot be bought now, or null when it can. */
-function reasonOf(row: Row, now: Date): UnpurchasableReason | null {
+function reasonOf(row: Row, now: Date, early: EarlyAccess | undefined): UnpurchasableReason | null {
   if (row.variant_deleted || row.product_deleted) return 'deleted';
   if (row.product_status !== 'active') return 'product_inactive';
   if (row.pcl_id === null || row.vcl_id === null) return 'not_listed';
   const unpublish = toDate(row.unpublish_at);
   if (row.is_visible !== true || (unpublish !== null && unpublish <= now)) return 'not_published';
   const available = toDate(row.available_for_purchase_at);
-  if (available === null || available > now) return 'not_yet_available';
+  if (available === null || (available > now && early?.allowed !== true)) {
+    return early && early.opensAt <= now ? 'early_access' : 'not_yet_available';
+  }
   if (row.price_amount === null) return 'no_price';
   if (row.is_available_for_purchase !== true) return 'not_available_for_purchase';
   // Gift cards are bought like any variant (F13.13; F15 checks the line with F13
@@ -71,6 +74,7 @@ export class DbCheckoutCatalog implements CheckoutCatalog {
     channelId: string,
     variantIds: readonly string[],
     now: Date,
+    customerId: string | null,
   ): Promise<Map<string, CheckoutVariant>> {
     if (variantIds.length === 0) return new Map();
     const result = await db.execute<Row>(sql`
@@ -97,9 +101,16 @@ export class DbCheckoutCatalog implements CheckoutCatalog {
       left join product_channel_listing c on c.product_id = p.id and c.channel_id = ${channelId}::uuid
       left join variant_channel_listing l on l.variant_id = v.id and l.channel_id = ${channelId}::uuid
       where v.id in (${uuids(variantIds)})`);
+    const upcoming = new Map<string, Date>();
+    for (const row of result.rows) {
+      const available = toDate(row.available_for_purchase_at);
+      if (available !== null && available > now) upcoming.set(row.product_id, available);
+    }
+    const access = await earlyAccessOf(customerId, channelId, upcoming, now);
     const out = new Map<string, CheckoutVariant>();
     for (const row of result.rows) {
-      const reason = reasonOf(row, now);
+      const early = access.get(row.product_id);
+      const reason = reasonOf(row, now, early);
       out.set(row.variant_id, {
         variantId: row.variant_id,
         productId: row.product_id,
@@ -122,6 +133,9 @@ export class DbCheckoutCatalog implements CheckoutCatalog {
         listingUpdatedAt: toDate(row.listing_updated_at)?.toISOString() ?? null,
         purchasable: reason === null,
         reason,
+        earlyAccess: early
+          ? { tierName: early.tier.name, opensAt: early.opensAt.toISOString() }
+          : null,
       });
     }
     return out;

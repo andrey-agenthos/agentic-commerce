@@ -875,6 +875,7 @@ export const StorefrontLoyaltyTierSchema = z.object({
   threshold_value: z.string(),
   earn_multiplier: z.string(),
   color_hex: z.string().nullable(),
+  icon_asset_id: z.string().nullable(),
   is_invite_only: z.boolean(),
   benefits: z.object({
     free_shipping: z.boolean(),
@@ -1383,6 +1384,7 @@ export const LoyaltyTierSchema = z.object({
   earn_multiplier: z.string(),
   benefits: LoyaltyTierBenefitsSchema,
   color_hex: z.string().nullable(),
+  icon_asset_id: z.string().nullable(),
   /** BR-F20-46: the F13 shipping promotion that gives this tier free shipping (`prm_…`). */
   free_shipping_promotion_id: z.string().nullable(),
   status: z.enum(['active', 'archived']),
@@ -1406,6 +1408,8 @@ const TierFields = {
     .regex(/^#[0-9A-Fa-f]{6}$/)
     .nullable()
     .optional(),
+  /** An image of the media library (`ast_…`) shown with the tier. */
+  icon_asset_id: Ref.nullable().optional(),
 };
 
 export const loyaltyTierList = registry.define({
@@ -1696,6 +1700,7 @@ export const LoyaltyRewardSchema = z.object({
   ends_at: Timestamp.nullable(),
   sort: z.number().int(),
   fulfillment_instructions: z.string().nullable(),
+  image_asset_id: z.string().nullable(),
   version: z.number().int(),
   created_at: Timestamp,
   updated_at: Timestamp,
@@ -1725,6 +1730,8 @@ const RewardFields = {
   ends_at: Timestamp.nullable().optional(),
   sort: z.number().int().min(0).max(100_000).optional(),
   fulfillment_instructions: z.string().trim().max(2000).nullable().optional(),
+  /** An image of the media library (`ast_…`) shown with the reward. */
+  image_asset_id: Ref.nullable().optional(),
 };
 
 export const loyaltyRewardList = registry.define({
@@ -1948,8 +1955,20 @@ export const StorefrontLoyaltyRewardSchema = z.object({
   min_tier_rank: z.number().int().nullable(),
   tier_ids: z.array(z.string()).nullable(),
   redeem_in: z.enum(['account', 'checkout', 'both']),
+  image_asset_id: z.string().nullable(),
   ends_at: Timestamp.nullable(),
+  /** `free_product`: what to choose from; one is chosen by `selected_variant_id`. */
+  free_products: z.array(
+    z.object({
+      variant_id: z.string(),
+      product_id: z.string(),
+      product_name: z.string(),
+      variant_name: z.string().nullable(),
+    }),
+  ),
 });
+
+export type StorefrontLoyaltyReward = z.infer<typeof StorefrontLoyaltyRewardSchema>;
 
 /** §9.6 `loyalty.rewards.list_mine`: a reward with what it means for the signed-in shopper. */
 export const LoyaltyRewardMineSchema = StorefrontLoyaltyRewardSchema.extend({
@@ -1957,7 +1976,7 @@ export const LoyaltyRewardMineSchema = StorefrontLoyaltyRewardSchema.extend({
   points_missing: z.number().int(),
   eligible: z.boolean(),
   ineligible_reason: z
-    .enum(['tier', 'limit', 'stock', 'not_in_account', 'program', 'member'])
+    .enum(['tier', 'limit', 'stock', 'not_in_account', 'not_in_checkout', 'program', 'member'])
     .nullable(),
   remaining_limit: z.number().int().nullable(),
 });
@@ -2018,6 +2037,28 @@ export const storefrontLoyaltyRedemptions = registry.define({
   output: listOutput(LoyaltyRedemptionMineSchema),
   permissions: [],
   http: { method: 'GET', path: '/loyalty/me/redemptions' },
+});
+
+export const storefrontLoyaltyEarlyAccess = registry.define({
+  name: 'storefront_loyalty.early_access',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Check early access',
+  summary:
+    'Which of the given products (not on sale yet, `available_for_purchase_at` in the future) the signed-in shopper can already buy with their loyalty tier, and otherwise from when and for which tier. Products no tier gets early are left out.',
+  input: z.object({ channel: Ref, product_ids: z.array(Ref).min(1).max(50) }),
+  output: z.object({
+    items: z.array(
+      z.object({
+        product_id: z.string(),
+        allowed: z.boolean(),
+        opens_at: z.string(),
+        tier: z.object({ id: z.string(), name: z.string(), rank: z.number().int() }),
+      }),
+    ),
+  }),
+  permissions: [],
+  http: { method: 'POST', path: '/loyalty/me/early-access', success: 200 },
 });
 
 const rewardEvent = (type: string, description: string) =>

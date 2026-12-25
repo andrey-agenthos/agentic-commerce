@@ -315,3 +315,27 @@ export async function removePoints(env: string, id: string): Promise<StepResult>
     return { ok: true };
   });
 }
+
+/** F20 `checkout.loyalty_reward_apply`: uses a reward, with the free product chosen (BR-F20-32). */
+export async function applyReward(
+  env: string,
+  id: string,
+  rewardId: string,
+  variantId: string | null,
+): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    await call('POST', `${base(id)}/loyalty/rewards`, {
+      reward_id: rewardId,
+      ...(variantId === null ? {} : { selected_variant_id: variantId }),
+    });
+    return { ok: true };
+  });
+}
+
+/** F20 `checkout.loyalty_reward_remove`: takes the reward off and releases its points. */
+export async function removeReward(env: string, id: string, rewardId: string): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    await call('POST', `${base(id)}/loyalty/rewards/remove`, { reward_id: rewardId });
+    return { ok: true };
+  });
+}

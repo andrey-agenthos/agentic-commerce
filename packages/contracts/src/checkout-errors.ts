@@ -15,6 +15,16 @@ export const CHECKOUT_ERRORS = {
       ui_element: 'message',
     }),
   },
+  EARLY_ACCESS_REQUIRED: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.EARLY_ACCESS_REQUIRED',
+      source: 'This product is only for members of a loyalty tier until it goes on sale.',
+      description:
+        'Message of the checkout error code EARLY_ACCESS_REQUIRED, shown to shoppers when a product is on early sale for a loyalty tier they do not have (details name the tier and the time).',
+      ui_element: 'message',
+    }),
+  },
   QUANTITY_INVALID: {
     status: 422,
     message: defineMessage({

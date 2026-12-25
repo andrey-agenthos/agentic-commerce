@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useState, type SubmitEvent } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
+import { ImageField } from '../../../shared/inputs';
 import {
   Button,
   Checkbox,
@@ -23,6 +24,8 @@ import {
 import { loyaltyTiersQuery } from '../api/queries';
 import { loyaltyMessages } from '../lib/messages';
 import { problemOf } from '../lib/problem';
+import { SelectorPicker } from './rule-selector';
+import { TranslationsLink } from './translations-link';
 
 const m = loyaltyMessages;
 
@@ -155,6 +158,7 @@ export function TiersTab({
       {editing === null ? null : (
         <TierSheet
           environmentId={environmentId}
+          currency={program.liability_currency}
           tier={editing === 'new' ? null : editing}
           first={items.length === 0}
           onClose={() => {
@@ -210,11 +214,13 @@ function benefitsOf(tier: LoyaltyTier, t: ReturnType<typeof useT>): string {
 /** The tier editor (side sheet). */
 function TierSheet({
   environmentId,
+  currency,
   tier,
   first,
   onClose,
 }: {
   environmentId: string;
+  currency: string;
   tier: LoyaltyTier | null;
   first: boolean;
   onClose: () => void;
@@ -244,12 +250,31 @@ function TierSheet({
   const [earlyAccess, setEarlyAccess] = useState(
     benefits.early_access?.enabled ? String(benefits.early_access.hours_before) : '',
   );
+  const [earlyCollections, setEarlyCollections] = useState<string[]>(
+    benefits.early_access?.collection_ids ?? [],
+  );
+  const [shippingMin, setShippingMin] = useState(
+    benefits.free_shipping?.min_order_amount?.[currency] ?? '',
+  );
+  const [icon, setIcon] = useState<string | null>(tier?.icon_asset_id ?? null);
   const [perks, setPerks] = useState(
     (benefits.custom_perks ?? []).map((perk) => perk.title).join('\n'),
   );
   const [problem, setProblem] = useState<string | null>(null);
 
   const int = (value: string) => Math.trunc(Number(value));
+  /** Channels, methods and other currencies set through the API stay as they are. */
+  const freeShippingBenefit = () => {
+    const { min_order_amount: before, ...kept } = benefits.free_shipping ?? {};
+    const minimums = Object.entries({ ...before, [currency]: shippingMin.trim() }).filter(
+      ([, amount]) => amount !== '',
+    );
+    return {
+      ...kept,
+      enabled: true,
+      ...(minimums.length === 0 ? {} : { min_order_amount: Object.fromEntries(minimums) }),
+    };
+  };
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     setProblem(null);
@@ -265,18 +290,35 @@ function TierSheet({
       is_invite_only: inviteOnly,
       earn_multiplier: multiplier.trim() === '' ? '1' : multiplier.trim(),
       color_hex: color.trim() === '' ? null : color.trim(),
+      icon_asset_id: icon,
       benefits: {
-        ...(freeShipping ? { free_shipping: { enabled: true } } : {}),
+        ...(freeShipping ? { free_shipping: freeShippingBenefit() } : {}),
         ...(reachBonus.trim() === '' ? {} : { signup_bonus_on_reach: { points: int(reachBonus) } }),
         ...(birthday.trim() === ''
           ? {}
-          : { birthday_gift: { enabled: true, points: int(birthday) } }),
+          : {
+              birthday_gift: {
+                ...benefits.birthday_gift,
+                enabled: true,
+                points: int(birthday),
+              },
+            }),
         ...(earlyAccess.trim() === ''
           ? {}
-          : { early_access: { enabled: true, hours_before: int(earlyAccess) } }),
+          : {
+              early_access: {
+                enabled: true,
+                hours_before: int(earlyAccess),
+                ...(earlyCollections.length === 0 ? {} : { collection_ids: earlyCollections }),
+              },
+            }),
         ...(perkTitles.length === 0
           ? {}
-          : { custom_perks: perkTitles.map((title) => ({ title })) }),
+          : {
+              custom_perks: perkTitles.map(
+                (title) => benefits.custom_perks?.find((perk) => perk.title === title) ?? { title },
+              ),
+            }),
       },
     };
     try {
@@ -386,6 +428,13 @@ function TierSheet({
             />
           </div>
         </div>
+        <ImageField
+          label={t(m.tiers.field.icon)}
+          client={client}
+          value={icon}
+          onChange={setIcon}
+          disabled={false}
+        />
         {base ? null : (
           <label className="flex items-center gap-2 text-sm">
             <Checkbox
@@ -407,6 +456,12 @@ function TierSheet({
           />
           {t(m.tiers.field.freeShipping)}
         </label>
+        {freeShipping
+          ? number(t(m.tiers.field.freeShippingMin, { currency }), shippingMin, setShippingMin, {
+              min: 0,
+              step: 'any',
+            })
+          : null}
         <div className="grid grid-cols-2 gap-3">
           {number(t(m.tiers.field.reachBonus), reachBonus, setReachBonus, {
             min: 1,
@@ -418,6 +473,15 @@ function TierSheet({
             max: 720,
           })}
         </div>
+        {earlyAccess.trim() === '' ? null : (
+          <SelectorPicker
+            client={client}
+            field="collection_ids"
+            label={t(m.tiers.field.earlyCollections)}
+            ids={earlyCollections}
+            onChange={setEarlyCollections}
+          />
+        )}
         <label className="flex flex-col gap-1 text-sm">
           {t(m.tiers.field.perks)}
           <Textarea
@@ -428,7 +492,7 @@ function TierSheet({
             }}
           />
         </label>
-        <p className="text-muted-fg text-xs">{t(m.tiers.benefitsLater)}</p>
+        {tier ? <TranslationsLink entityType="loyalty_tier" entityId={tier.id} /> : null}
         {problem ? (
           <p role="alert" className="text-danger text-sm">
             {problem}

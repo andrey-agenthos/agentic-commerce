@@ -41,6 +41,7 @@ import type { OperationContext, OperationHandler, OperationHandlers } from '../g
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { creditPoints, lle } from './points.js';
 import type { LoyaltyDependencies } from './ports.js';
+import { localeOf, localizedOne } from './texts.js';
 import { evaluateUpgrade } from './tiers.js';
 
 // F20.11 (part 1): referrals (§5.11–§5.13, §7.5, §8.11, §8.12). A shopper gets a code; a friend
@@ -1324,7 +1325,8 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
       return {
         code: code.code,
         share_url: shareUrl,
-        share_message: program.share_message,
+        share_message: (await localizedOne('referral_program', program, localeOf(context)))
+          .share_message,
         referrer_reward: rewardSummary(program.referrer_reward, channel.currency),
         referee_reward: rewardSummary(program.referee_reward, channel.currency),
         terms_url: program.terms_url,

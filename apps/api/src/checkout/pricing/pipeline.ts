@@ -51,7 +51,7 @@ export type RecalcOutcome = {
 };
 
 /** §8.1 hash version: bump when the algorithm changes. */
-const PIPELINE_VERSION = 7;
+const PIPELINE_VERSION = 8;
 
 const ZERO = 0n;
 const sum = (values: Iterable<bigint>): bigint => {
@@ -116,6 +116,21 @@ function allocateBundles(priced: readonly PricedLine[], decimals: number): void 
   }
 }
 
+/** The fields every loyalty discount leaves empty. */
+const LOYALTY_DISCOUNT = {
+  lineId: null,
+  source: 'loyalty',
+  promotionRuleId: null,
+  voucherCode: null,
+  voucherCodeId: null,
+  promotionType: null,
+  reason: null,
+  allocations: [],
+  quantityAffected: null,
+  applicationCount: null,
+  isGiftReward: false,
+} satisfies Partial<AppliedDiscountInput>;
+
 /**
  * Step 4b: the lines loyalty points discount (F20 §8.9 `discountable`): merchandise the engine
  * priced (no bundle components, gift lines or gift card products).
@@ -131,19 +146,21 @@ function loyaltyBasisLines(priced: readonly PricedLine[]): PricedLine[] {
 
 /**
  * F20 §8.9 `discountable` from the stored prices (the `checkout.loyalty_quote` read): what F13 left
- * of the merchandise, the loyalty discount added back. Same lines as step 4b.
+ * of the merchandise, the loyalty discounts (`added: 'points'`: only the points) added back. Same
+ * lines as step 4b.
  */
 export async function loyaltyDiscountable(
   deps: Pick<PipelineDeps, 'catalog'>,
   row: CheckoutRow,
   now: Date,
+  added: 'points' | 'all' = 'points',
 ): Promise<bigint> {
   const lines = await linesOf(row.id);
   const variantIds = [...new Set(lines.flatMap((l) => (l.variant_id ? [l.variant_id] : [])))];
-  const variants = await deps.catalog.variants(row.channel_id, variantIds, now);
+  const variants = await deps.catalog.variants(row.channel_id, variantIds, now, row.customer_id);
   const loyaltyShare = new Map<string, bigint>();
   for (const d of await discountsOf(row.id)) {
-    if (d.source !== 'loyalty') continue;
+    if (d.source !== 'loyalty' || (added === 'points' && d.application_count === null)) continue;
     for (const a of d.allocations) {
       loyaltyShare.set(a.line_id, (loyaltyShare.get(a.line_id) ?? ZERO) + unitsOf(a.amount));
     }
@@ -268,6 +285,7 @@ export function priceHash(input: {
           line.bundle_parent_line_id,
           line.gift_promotion_rule_id,
           line.gift_voucher_id,
+          line.gift_loyalty_redemption_id,
         ]),
       addresses: [
         ship?.country ?? null,
@@ -479,15 +497,28 @@ async function syncGiftLines(
   wanted: readonly GiftLineWanted[],
   now: Date,
 ): Promise<boolean> {
-  const key = (ruleId: string | null, voucherId: string | null, variantId: string | null) =>
-    `${ruleId ?? ''}:${voucherId ?? ''}:${variantId ?? ''}`;
+  const key = (
+    ruleId: string | null,
+    voucherId: string | null,
+    redemptionId: string | null,
+    variantId: string | null,
+  ) => `${ruleId ?? ''}:${voucherId ?? ''}:${redemptionId ?? ''}:${variantId ?? ''}`;
   const lineKey = (line: LineRow) =>
-    key(line.gift_promotion_rule_id, line.gift_voucher_id, line.variant_id);
+    key(
+      line.gift_promotion_rule_id,
+      line.gift_voucher_id,
+      line.gift_loyalty_redemption_id,
+      line.variant_id,
+    );
   const want = new Map<string, GiftLineWanted>();
   for (const gift of wanted) {
     const voucherId = gift.promotionRuleId === null ? gift.voucherId : null;
-    if (gift.promotionRuleId === null && voucherId === null) continue;
-    want.set(key(gift.promotionRuleId, voucherId, gift.variantId), { ...gift, voucherId });
+    const redemptionId = gift.loyaltyRedemptionId ?? null;
+    if (gift.promotionRuleId === null && voucherId === null && redemptionId === null) continue;
+    want.set(key(gift.promotionRuleId, voucherId, redemptionId, gift.variantId), {
+      ...gift,
+      voucherId,
+    });
   }
   const gifts = lines.filter((line) => line.is_gift);
   const unchanged =
@@ -505,6 +536,7 @@ async function syncGiftLines(
     row.channel_id,
     missing.map(([, gift]) => gift.variantId),
     now,
+    row.customer_id,
   );
   let sort = lines.reduce((top, line) => Math.max(top, line.sort_index + 1), 0);
   let changed = stale.length > 0;
@@ -528,6 +560,7 @@ async function syncGiftLines(
       is_gift: true,
       gift_promotion_rule_id: gift.promotionRuleId,
       gift_voucher_id: gift.voucherId,
+      gift_loyalty_redemption_id: gift.loyaltyRedemptionId ?? null,
       variant_id: variant.variantId,
       product_id: variant.productId,
       product_name: variant.productName,
@@ -641,7 +674,12 @@ async function reserveStock(
 export async function recalculate(
   deps: PipelineDeps,
   row: CheckoutRow,
-  options: { force?: boolean; giftLinesSynced?: boolean } = {},
+  options: {
+    force?: boolean;
+    giftLinesSynced?: boolean;
+    /** Loyalty warnings of the pass before the gift lines were synced. */
+    loyaltyProblems?: StoredProblem[];
+  } = {},
 ): Promise<RecalcOutcome> {
   const now = deps.now();
   const settings = await loadCheckoutSettings(row.channel_id);
@@ -650,7 +688,7 @@ export async function recalculate(
   const variantIds = [
     ...new Set(lines.flatMap((line) => (line.variant_id ? [line.variant_id] : []))),
   ];
-  const variants = await deps.catalog.variants(row.channel_id, variantIds, now);
+  const variants = await deps.catalog.variants(row.channel_id, variantIds, now, row.customer_id);
   const ctx = await pricingContextOf(row, decimals, now);
   const steps = deps.steps;
   const versions = await Promise.all([
@@ -770,6 +808,16 @@ export async function recalculate(
     }
     if (!line.variant_id || !variant) {
       problems.push(makeProblem('VARIANT_DELETED', now, refs));
+    } else if (variant.reason === 'early_access') {
+      problems.push(
+        makeProblem('EARLY_ACCESS_REQUIRED', now, {
+          ...refs,
+          details: {
+            tier: variant.earlyAccess?.tierName ?? null,
+            opens_at: variant.earlyAccess?.opensAt ?? null,
+          },
+        }),
+      );
     } else if (!variant.purchasable && variant.reason !== 'no_price') {
       problems.push(
         makeProblem('VARIANT_NOT_AVAILABLE', now, { ...refs, details: { reason: variant.reason } }),
@@ -813,9 +861,11 @@ export async function recalculate(
 
   // ---- Steps 2–4: discounts (F13) ---------------------------------------------------------
   const discountable = priced.filter((line) => line.row.line_kind !== 'bundle_component');
+  const engineLines = discountable.filter((line) => line.row.gift_loyalty_redemption_id === null);
   const r1 = await steps.discounts.evaluate(
     ctx,
-    discountable.map((line) => ({
+    // A loyalty gift is F20's, so it counts toward nothing in F13.
+    engineLines.map((line) => ({
       lineId: line.row.id,
       variantId: line.row.variant_id,
       productId: line.row.product_id,
@@ -825,13 +875,6 @@ export async function recalculate(
       isGift: line.row.is_gift,
     })),
   );
-  // BR-F15-05: gift lines follow F13's `gift_lines`; a changed set is priced once more.
-  if (
-    options.giftLinesSynced !== true &&
-    (await syncGiftLines(deps, row, lines, r1.giftLines ?? [], now))
-  ) {
-    return recalculate(deps, row, { ...options, force: true, giftLinesSynced: true });
-  }
   for (const line of discountable) {
     const result = r1.lines.get(line.row.id);
     if (!result) continue;
@@ -860,47 +903,122 @@ export async function recalculate(
       if (line) line.orderAllocated += allocation.amount;
     }
   }
-  // ---- Step 4b: loyalty points (F20, BR-F15-24) -------------------------------------------
+  // ---- Step 4b: loyalty rewards, then points (F20, BR-F15-24, BR-F20-32) -------------------
   // Applied last among the order discounts, on what F13 left of the merchandise (gift lines and
   // gift card products excluded), spread over those lines by their amounts.
-  if (steps.loyalty) {
-    const basis = loyaltyBasisLines(priced);
-    const weights = basis.map((line) =>
-      max0(line.undiscounted - line.lineDiscount - line.orderAllocated),
-    );
-    const discountable = sum(weights);
-    const loyalty = await steps.loyalty.requote(ctx, discountable);
-    if (loyalty !== null && loyalty.amount > ZERO && discountable > ZERO) {
-      const amount = loyalty.amount > discountable ? discountable : loyalty.amount;
-      const parts = allocateByWeight(amount, weights, decimals);
-      const allocations = basis.map((line, index) => ({
-        lineId: line.row.id,
-        amount: parts[index] ?? ZERO,
-      }));
-      for (const allocation of allocations) {
-        const line = byId.get(allocation.lineId);
-        if (line) line.orderAllocated += allocation.amount;
-      }
+  const loyaltyBasis = loyaltyBasisLines(priced);
+  const loyaltyWeights = () =>
+    loyaltyBasis.map((line) => max0(line.undiscounted - line.lineDiscount - line.orderAllocated));
+  const loyaltyDiscount = (discount: {
+    sourceId: string;
+    name: string;
+    amount: bigint;
+    valueType: 'fixed' | 'percentage';
+    value: bigint;
+    points: number | null;
+  }) => {
+    const weights = loyaltyWeights();
+    const left = sum(weights);
+    const amount = discount.amount > left ? left : discount.amount;
+    if (amount <= ZERO) return;
+    const parts = allocateByWeight(amount, weights, decimals);
+    const allocations = loyaltyBasis.map((line, index) => ({
+      lineId: line.row.id,
+      amount: parts[index] ?? ZERO,
+    }));
+    for (const allocation of allocations) {
+      const line = byId.get(allocation.lineId);
+      if (line) line.orderAllocated += allocation.amount;
+    }
+    applied.push({
+      ...LOYALTY_DISCOUNT,
+      scope: 'order',
+      sourceId: discount.sourceId,
+      discountClass: 'order',
+      name: discount.name,
+      valueType: discount.valueType,
+      value: discount.valueType === 'fixed' ? amount : discount.value,
+      amount,
+      allocations: allocations.filter((a) => a.amount > ZERO),
+      applicationCount: discount.points,
+    });
+  };
+  const loyaltyProblems: StoredProblem[] = [];
+  const rewards = steps.loyalty
+    ? await steps.loyalty.rewards(ctx, sum(loyaltyWeights()))
+    : { rewards: [], released: [] };
+  for (const name of rewards.released) {
+    loyaltyProblems.push(makeProblem('LOYALTY_REWARD_REMOVED', now, { details: { name } }));
+  }
+  // BR-F15-05: gift lines follow F13's `gift_lines` and the loyalty free products; a changed set
+  // is priced once more.
+  const loyaltyGifts = rewards.rewards.flatMap((reward) =>
+    reward.kind === 'gift'
+      ? [
+          {
+            promotionRuleId: null,
+            voucherId: null,
+            loyaltyRedemptionId: reward.redemptionId,
+            variantId: reward.variantId,
+            quantity: 1,
+          },
+        ]
+      : [],
+  );
+  if (
+    options.giftLinesSynced !== true &&
+    (await syncGiftLines(deps, row, lines, [...(r1.giftLines ?? []), ...loyaltyGifts], now))
+  ) {
+    return recalculate(deps, row, {
+      force: true,
+      giftLinesSynced: true,
+      loyaltyProblems: [...(options.loyaltyProblems ?? []), ...loyaltyProblems],
+    });
+  }
+  for (const reward of rewards.rewards) {
+    if (reward.kind === 'order') {
+      loyaltyDiscount({ ...reward, sourceId: reward.redemptionId, points: null });
+    } else if (reward.kind === 'gift') {
+      const gift = priced.find(
+        (line) => line.row.gift_loyalty_redemption_id === reward.redemptionId,
+      );
+      if (!gift) continue;
+      const amount = max0(gift.undiscounted - gift.lineDiscount);
+      gift.lineDiscount += amount;
       applied.push({
-        scope: 'order',
-        lineId: null,
-        source: 'loyalty',
-        sourceId: loyalty.redemptionId,
-        promotionRuleId: null,
-        voucherCode: null,
-        voucherCodeId: null,
-        discountClass: 'order',
-        promotionType: null,
-        name: loyalty.name,
-        reason: null,
-        valueType: 'fixed',
-        value: amount,
+        ...LOYALTY_DISCOUNT,
+        scope: 'line',
+        lineId: gift.row.id,
+        sourceId: reward.redemptionId,
+        discountClass: 'line',
+        name: reward.name,
+        valueType: 'percentage',
+        value: unitsOf('100'),
         amount,
-        allocations: allocations.filter((a) => a.amount > ZERO),
-        quantityAffected: null,
-        applicationCount: loyalty.points,
-        isGiftReward: false,
+        quantityAffected: gift.row.quantity,
+        isGiftReward: true,
       });
+    }
+  }
+  if (steps.loyalty) {
+    const points = await steps.loyalty.requote(ctx, sum(loyaltyWeights()));
+    if (points?.discount) {
+      loyaltyDiscount({
+        sourceId: points.discount.redemptionId,
+        name: points.discount.name,
+        amount: points.discount.amount,
+        valueType: 'fixed',
+        value: points.discount.amount,
+        points: points.discount.points,
+      });
+    }
+    const left = points?.discount?.points ?? 0;
+    if (points && left < points.previousPoints) {
+      loyaltyProblems.push(
+        makeProblem('LOYALTY_POINTS_REDUCED', now, {
+          details: { points: left, previous_points: points.previousPoints },
+        }),
+      );
     }
   }
   for (const line of priced) {
@@ -962,12 +1080,28 @@ export async function recalculate(
     ? await steps.discounts.evaluateShipping(ctx, r1, shippingPrice)
     : null;
   if (shippingDiscount) applied.push(shippingDiscount);
-  const shippingDiscountAmount =
+  const f13ShippingDiscount =
     shippingDiscount === null
       ? ZERO
       : shippingDiscount.amount > shippingPrice
         ? shippingPrice
         : shippingDiscount.amount;
+  // BR-F20-32: a free delivery reward pays what F13 left of the shipping price.
+  const freeDelivery = rewards.rewards.find((reward) => reward.kind === 'shipping');
+  const loyaltyShipping = freeDelivery ? shippingPrice - f13ShippingDiscount : ZERO;
+  if (freeDelivery && loyaltyShipping > ZERO) {
+    applied.push({
+      ...LOYALTY_DISCOUNT,
+      scope: 'shipping',
+      sourceId: freeDelivery.redemptionId,
+      discountClass: 'shipping',
+      name: freeDelivery.name,
+      valueType: 'percentage',
+      value: unitsOf('100'),
+      amount: loyaltyShipping,
+    });
+  }
+  const shippingDiscountAmount = f13ShippingDiscount + loyaltyShipping;
   const shippingAfter = shippingPrice - shippingDiscountAmount;
 
   // ---- Step 5b: bundle allocation --------------------------------------------------------
@@ -1137,7 +1271,11 @@ export async function recalculate(
       )),
     );
   }
-  checkoutProblems.push(...deliveryProblems);
+  checkoutProblems.push(
+    ...(options.loyaltyProblems ?? []),
+    ...loyaltyProblems,
+    ...deliveryProblems,
+  );
   const problems = carrySince(row.problems, [
     ...priced.flatMap((line) => line.problems),
     ...checkoutProblems,

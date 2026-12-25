@@ -869,6 +869,13 @@
       "when": 1798191755030,
       "tag": "0123_loyalty_earning",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1798193564368,
+      "tag": "0124_loyalty_rewards_tiers",
+      "breakpoints": true
     }
   ]
 }

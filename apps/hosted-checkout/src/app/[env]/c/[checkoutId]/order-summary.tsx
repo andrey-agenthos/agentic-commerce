@@ -9,9 +9,11 @@ import {
   isEditable,
   loyaltyView,
   pointsToUse,
+  shownRewards,
   tendersOf,
   totalsView,
   type LoyaltyQuote,
+  type LoyaltyRewardOffer,
 } from '../../../../lib/summary';
 import {
   errorText,
@@ -21,15 +23,18 @@ import {
   type UiMessages,
 } from '../../../../lib/translate';
 import { Input } from '../../../../shared/ui/input';
+import { Select } from '../../../../shared/ui/select';
 import {
   acceptPrices,
   addGiftCard,
   applyPoints,
+  applyReward,
   declineGift,
   promoCode,
   removeGiftCard,
   removeLine,
   removePoints,
+  removeReward,
   stepQuantity,
   setStoreCredit,
   type StepResult,
@@ -117,6 +122,14 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui, loy
     if (points !== null) act('loyalty', () => applyPoints(environment, c.id, points));
   };
   const points = loyaltyView(loyalty);
+  const rewards = shownRewards(loyalty);
+  const onReward = (event: SubmitEvent<HTMLFormElement>, reward: LoyaltyRewardOffer) => {
+    event.preventDefault();
+    const variant = textOf(new FormData(event.currentTarget), 'variant');
+    act('loyalty', () =>
+      applyReward(environment, c.id, reward.id, variant === '' ? null : variant),
+    );
+  };
 
   const priceChanged = c.problems.some((p) => p.code === 'PRICE_CHANGED');
   const minimum = c.problems.find((p) => p.code === 'MINIMUM_ORDER_AMOUNT_NOT_REACHED');
@@ -327,7 +340,7 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui, loy
         </>
       )}
 
-      {loyalty === null || points === 'hidden' ? null : (
+      {loyalty === null || (points === 'hidden' && rewards.length === 0) ? null : (
         <section className="hc-loyalty" aria-labelledby="hc-loyalty">
           <h3 id="hc-loyalty">{t.t(m.loyalty)}</h3>
           {/* While points are held the row below says what is used; the balance would mislead. */}
@@ -376,14 +389,76 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui, loy
                 {t.t(m.loyalty_use)}
               </button>
             </form>
-          ) : (
+          ) : points === 'reason' ? (
             <p className="hc-muted">{reasonText(t, loyalty.reason)}</p>
-          )}
+          ) : null}
           {pointsInvalid ? (
             <p className="hc-field-error" role="alert">
               {t.t(m.loyalty_invalid)}
             </p>
           ) : null}
+          {rewards.length === 0 ? null : (
+            <ul className="hc-rewards" aria-label={t.t(m.loyalty_rewards)}>
+              {rewards.map((reward) => (
+                <li key={reward.id}>
+                  <form
+                    className="hc-line"
+                    onSubmit={(event) => {
+                      onReward(event, reward);
+                    }}
+                  >
+                    <span>
+                      {reward.name}
+                      <br />
+                      <span className="hc-muted">
+                        {reward.applied || reward.eligible
+                          ? t.t(m.loyalty_reward_cost, { points: reward.points_cost })
+                          : reward.points_missing > 0
+                            ? t.t(m.loyalty_reward_missing, { points: reward.points_missing })
+                            : t.t(m.loyalty_below_minimum_order)}
+                      </span>
+                      {!reward.applied && reward.eligible && reward.free_products.length > 1 ? (
+                        <Select
+                          name="variant"
+                          aria-label={t.t(m.loyalty_reward_product, { name: reward.name })}
+                          options={reward.free_products.map((product) => ({
+                            value: product.variant_id,
+                            label: [product.product_name, product.variant_name]
+                              .filter(Boolean)
+                              .join(' – '),
+                          }))}
+                        />
+                      ) : null}
+                    </span>
+                    <span className="hc-line-end">
+                      {reward.applied ? (
+                        <button
+                          type="button"
+                          className="hc-link"
+                          disabled={pending}
+                          aria-label={t.t(m.loyalty_reward_remove, { name: reward.name })}
+                          onClick={() => {
+                            act('loyalty', () => removeReward(environment, c.id, reward.id));
+                          }}
+                        >
+                          {t.t(m.remove)}
+                        </button>
+                      ) : reward.eligible ? (
+                        <button
+                          type="submit"
+                          className="hc-link"
+                          disabled={pending}
+                          aria-label={t.t(m.loyalty_reward_use, { name: reward.name })}
+                        >
+                          {t.t(m.apply)}
+                        </button>
+                      ) : null}
+                    </span>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          )}
           {errorsOf('loyalty')}
         </section>
       )}

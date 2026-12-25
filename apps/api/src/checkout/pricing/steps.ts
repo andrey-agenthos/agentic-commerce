@@ -114,6 +114,8 @@ export type DiscountLine = {
 export type GiftLineWanted = {
   promotionRuleId: string | null;
   voucherId: string | null;
+  /** The held redemption of a loyalty free product reward (F20 BR-F20-32). */
+  loyaltyRedemptionId?: string | null;
   variantId: string;
   quantity: number;
 };
@@ -281,15 +283,49 @@ export type LoyaltyDiscount = {
   name: string;
 };
 
+/** A held loyalty reward as the pricing applies it (BR-F20-32). */
+export type LoyaltyRewardDiscount = {
+  /** The held `loyalty_redemption` (raw id): the discount's `source_id`. */
+  redemptionId: string;
+  /** The reward's name (merchant text). */
+  name: string;
+  valueType: 'fixed' | 'percentage';
+  /** 4-decimal units: money, or the percentage. */
+  value: bigint;
+} & (
+  | { kind: 'order'; /** Money off the merchandise, at most what is left of it. */ amount: bigint }
+  | { kind: 'shipping' }
+  | { kind: 'gift'; variantId: string }
+);
+
+export type LoyaltyRewards = {
+  rewards: LoyaltyRewardDiscount[];
+  /** Names of rewards that stopped applying and were released now. */
+  released: string[];
+};
+
+/** What became of the points hold (F20 §8.9 requote). */
+export type LoyaltyRequote = {
+  /** Null when the hold was released. */
+  discount: LoyaltyDiscount | null;
+  /** The points held before; more than the discount's when the cap lowered them. */
+  previousPoints: number;
+};
+
 /** Step 4b (F15 §8.1 loyalty pass): what F20 discounts after the F13 discounts. */
 export interface LoyaltyStep {
-  /** §8.2 hash input `loyalty`: the checkout's hold (id and points); '' without one. */
+  /** §8.2 hash input `loyalty`: the checkout's holds (ids and points); '' without one. */
   version(ctx: PricingContext): Promise<string>;
   /**
    * F20 `loyalty.checkout_requote`: the hold against the discountable subtotal (after F13, loyalty
    * excluded). Lowers the hold when the cap fell; never raises it. Null without a hold.
    */
-  requote(ctx: PricingContext, discountable: bigint): Promise<LoyaltyDiscount | null>;
+  requote(ctx: PricingContext, discountable: bigint): Promise<LoyaltyRequote | null>;
+  /**
+   * BR-F20-32: the checkout's held rewards against the same subtotal, before the points. A reward
+   * that no longer applies (customer, program, tier, minimum order) is released.
+   */
+  rewards(ctx: PricingContext, discountable: bigint): Promise<LoyaltyRewards>;
 }
 
 export type PricingSteps = {

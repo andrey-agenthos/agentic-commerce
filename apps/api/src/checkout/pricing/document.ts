@@ -211,7 +211,7 @@ export async function calculateDocument(
   const variantIds = [
     ...new Set(doc.lines.flatMap((line) => (line.variantId ? [line.variantId] : []))),
   ];
-  const variants = await deps.catalog.variants(doc.channelId, variantIds, now);
+  const variants = await deps.catalog.variants(doc.channelId, variantIds, now, doc.customerId);
 
   // ---- Step 1: base unit prices (override, frozen price, F12 price list / F07 listing).
   const quantityOfVariant = new Map<string, number>();

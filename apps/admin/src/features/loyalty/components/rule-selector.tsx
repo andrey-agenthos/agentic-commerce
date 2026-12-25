@@ -31,7 +31,8 @@ async function find(
   }
 }
 
-function SelectorPicker({
+/** Several products, categories, brands, collections or tags by name. */
+export function SelectorPicker({
   client,
   field,
   label,

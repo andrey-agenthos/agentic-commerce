@@ -51,6 +51,17 @@ export const PROBLEMS = {
       ui_element: 'message',
     }),
   ),
+  EARLY_ACCESS_REQUIRED: problem(
+    'blocking',
+    'line',
+    defineMessage({
+      key: 'checkout.problem.EARLY_ACCESS_REQUIRED',
+      source: 'This product is only for members of a loyalty tier until it goes on sale.',
+      description:
+        'Checkout problem EARLY_ACCESS_REQUIRED: a line on early sale for a loyalty tier the shopper does not have (or no longer has).',
+      ui_element: 'message',
+    }),
+  ),
   VARIANT_DELETED: problem(
     'blocking',
     'line',
@@ -222,6 +233,28 @@ export const PROBLEMS = {
       source: 'A gift card can no longer be used, so the amount to pay went up.',
       description:
         'Checkout problem GIFT_CARD_INVALIDATED: an attached gift card that paid part of the order pays nothing now (expired, deactivated, used up elsewhere).',
+      ui_element: 'message',
+    }),
+  ),
+  LOYALTY_POINTS_REDUCED: problem(
+    'warning',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.LOYALTY_POINTS_REDUCED',
+      source: 'Fewer points can be used on this order now, so the amount to pay went up.',
+      description:
+        'Checkout problem LOYALTY_POINTS_REDUCED: the cart changed and the points used on it were lowered or removed (F20 §8.9).',
+      ui_element: 'message',
+    }),
+  ),
+  LOYALTY_REWARD_REMOVED: problem(
+    'warning',
+    'checkout',
+    defineMessage({
+      key: 'checkout.problem.LOYALTY_REWARD_REMOVED',
+      source: 'A loyalty reward no longer applies to your cart. Its points are back.',
+      description:
+        'Checkout problem LOYALTY_REWARD_REMOVED: a reward used on the checkout stopped applying (minimum order, tier, ended) and was released (F20 BR-F20-32).',
       ui_element: 'message',
     }),
   ),

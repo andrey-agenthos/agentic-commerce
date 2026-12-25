@@ -16,6 +16,8 @@ import {
   type checkoutStoreCreditSet,
   type checkoutLoyaltyPointsApply,
   type checkoutLoyaltyPointsRemove,
+  type checkoutLoyaltyRewardApply,
+  type checkoutLoyaltyRewardRemove,
   type checkoutLoyaltyQuote,
   loyaltyError,
   type checkoutGiftCardAdd,
@@ -1024,7 +1026,9 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
 
   /** The points and amount of the checkout's loyalty discount (none: 0). */
   async function appliedLoyalty(checkoutId: string) {
-    const rows = (await discountsOf(checkoutId)).filter((d) => d.source === 'loyalty');
+    const rows = (await discountsOf(checkoutId)).filter(
+      (d) => d.source === 'loyalty' && d.application_count !== null,
+    );
     return {
       points: rows.reduce((total, d) => total + (d.application_count ?? 0), 0),
       amount: rows.reduce((total, d) => total + unitsOf(d.amount), 0n),
@@ -1050,11 +1054,17 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         spendable_points: 0,
         applied_points: 0,
         discount_amount: money(0n),
+        rewards: [],
       };
     }
     const now = deps.now();
     const ctx = await pricingContextOf(row, decimals, now);
     const quote = await deps.loyalty.quote(ctx, await loyaltyDiscountable(deps, row, now));
+    const offers = await deps.loyalty.rewardOffers(
+      ctx,
+      await loyaltyDiscountable(deps, row, now, 'all'),
+      context.request.localeHeader,
+    );
     return {
       eligible: quote.eligible,
       reason: quote.reason as never,
@@ -1066,6 +1076,16 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       spendable_points: quote.spendable,
       applied_points: applied.points,
       discount_amount: money(applied.amount),
+      rewards: offers.map((offer) => ({
+        ...offer.reward,
+        applied: offer.applied,
+        selected_variant_id: offer.selectedVariantId
+          ? encodePublicId('var', offer.selectedVariantId)
+          : null,
+        eligible: offer.eligible,
+        ineligible_reason: offer.reason as never,
+        points_missing: offer.pointsMissing,
+      })),
     };
   };
 
@@ -1103,6 +1123,52 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       if (before === 0) return { silent: true };
       await deps.loyalty.release(context, row.id);
       return { force: true, changes: { loyalty_points: [before, 0] } };
+    });
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  const loyaltyRewardApply: OperationHandler<typeof checkoutLoyaltyRewardApply> = async (
+    input,
+    context,
+  ) => {
+    const shopper = context.customer;
+    if (!shopper) throw new ApiError({ code: 'UNAUTHENTICATED' });
+    const priced = await mutate(context, input, async ({ row }) => {
+      if (row.customer_id !== shopper.customerId) throw new ApiError({ code: 'UNAUTHENTICATED' });
+      const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), deps.now());
+      await deps.loyalty.holdReward(
+        context,
+        ctx,
+        { rewardId: input.reward_id, variantId: input.selected_variant_id ?? null },
+        row.expires_at,
+      );
+      return { force: true, changes: { loyalty_reward: [null, input.reward_id] } };
+    });
+    // The calculation released it: it does not apply to this cart (the transaction rolls back).
+    const ctx = await pricingContextOf(
+      priced.row,
+      await currencyDecimals(priced.row.currency),
+      deps.now(),
+    );
+    const offers = await deps.loyalty.rewardOffers(ctx, 0n, undefined);
+    if (!offers.some((offer) => offer.applied && offer.reward.id === input.reward_id)) {
+      throw loyaltyError('LOYALTY_REWARD_UNAVAILABLE', 'reward_id', {
+        reason: 'below_minimum_order',
+      });
+    }
+    return presentCheckout(priced.row, priced.lines);
+  };
+
+  const loyaltyRewardRemove: OperationHandler<typeof checkoutLoyaltyRewardRemove> = async (
+    input,
+    context,
+  ) => {
+    const shopper = context.customer;
+    if (!shopper) throw new ApiError({ code: 'UNAUTHENTICATED' });
+    const priced = await mutate(context, input, async ({ row }) => {
+      if (row.customer_id !== shopper.customerId) throw new ApiError({ code: 'UNAUTHENTICATED' });
+      if (!(await deps.loyalty.releaseReward(row.id, input.reward_id))) return { silent: true };
+      return { force: true, changes: { loyalty_reward: [input.reward_id, null] } };
     });
     return presentCheckout(priced.row, priced.lines);
   };
@@ -1491,6 +1557,8 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     loyaltyQuote,
     loyaltyPointsApply,
     loyaltyPointsRemove,
+    loyaltyRewardApply,
+    loyaltyRewardRemove,
     deliveryOptions,
     discountHints,
     setDelivery,

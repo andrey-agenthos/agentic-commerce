@@ -11,6 +11,7 @@ import { eventRegistry } from '../events.js';
 import { ExpectedVersionSchema, listInput, listOutput } from '../list.js';
 import { DeliveryOptionSchema, FreeShippingProgressSchema } from './delivery-options.js';
 import { NearMissHintSchema } from './discounts.js';
+import { StorefrontLoyaltyRewardSchema } from './loyalty.js';
 import { BundleSelectionSchema } from './merchandising-bundle.js';
 import { registry } from './registry.js';
 
@@ -739,8 +740,31 @@ export const CheckoutLoyaltyQuoteSchema = z
     spendable_points: z.number().int(),
     applied_points: z.number().int(),
     discount_amount: z.string(),
+    /** BR-F20-32: the rewards that can be used on a checkout, with the ones on it now. */
+    rewards: z.array(
+      StorefrontLoyaltyRewardSchema.extend({
+        applied: z.boolean(),
+        selected_variant_id: z.string().nullable(),
+        eligible: z.boolean(),
+        ineligible_reason: z
+          .enum([
+            'tier',
+            'limit',
+            'stock',
+            'not_in_checkout',
+            'program',
+            'member',
+            'below_minimum_order',
+            'one_per_type',
+            'not_enough_points',
+          ])
+          .nullable(),
+        points_missing: z.number().int(),
+      }),
+    ),
   })
   .meta({ id: 'CheckoutLoyaltyQuote' });
+export type CheckoutLoyaltyQuote = z.infer<typeof CheckoutLoyaltyQuoteSchema>;
 
 export const checkoutLoyaltyQuote = registry.define({
   ...STOREFRONT,
@@ -749,7 +773,7 @@ export const checkoutLoyaltyQuote = registry.define({
   http: { method: 'GET', path: '/checkout/{id}/loyalty' },
   title: 'Points a shopper can use on a checkout',
   summary:
-    'For the signed-in shopper: whether loyalty points can pay part of this checkout, the slider bounds (`min_points`, `max_points`, `step`: a multiple of the step, at most the spendable points and the program’s maximum share of the order after other discounts), the value of a point and the points applied now. Not signed in: `eligible: false` with `not_signed_in`.',
+    'For the signed-in shopper: whether loyalty points can pay part of this checkout, the slider bounds (`min_points`, `max_points`, `step`: a multiple of the step, at most the spendable points and the program’s maximum share of the order after other discounts), the value of a point, the points applied now and the rewards that can be used on it. Not signed in: `eligible: false` with `not_signed_in`.',
   input: z.object({ ...Id }),
   output: CheckoutLoyaltyQuoteSchema,
 });
@@ -776,6 +800,37 @@ export const checkoutLoyaltyPointsRemove = registry.define({
   summary:
     'Removes the points discount and releases the held points. Removing when none are applied is a no-op. Errors: UNAUTHENTICATED.',
   input: z.object({ ...Id, ...Version }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutLoyaltyRewardApply = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.loyalty_reward_apply',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/loyalty/rewards' },
+  title: 'Use a loyalty reward on a checkout',
+  summary:
+    'Holds the points of a reward (`redeem_in` checkout or both) for this checkout and applies it: an amount or percentage off, free delivery, or a free product (`selected_variant_id` when the reward has more than one). One reward of a type per checkout, together with points. The points are spent when the order is placed. Using the same reward again only changes the chosen product. Errors: UNAUTHENTICATED, LOYALTY_NOT_MEMBER, LOYALTY_INSUFFICIENT_POINTS, LOYALTY_REWARD_UNAVAILABLE (`details.reason`), LOYALTY_REDEMPTION_LIMIT.',
+  input: z.object({
+    ...Id,
+    ...Version,
+    reward_id: z.string().min(1).max(64),
+    selected_variant_id: z.string().min(1).max(64).nullable().optional(),
+  }),
+  output: CheckoutSchema,
+  supportsExpectedVersion: true,
+});
+
+export const checkoutLoyaltyRewardRemove = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.loyalty_reward_remove',
+  kind: 'action',
+  http: { method: 'POST', path: '/checkout/{id}/loyalty/rewards/remove' },
+  title: 'Take a loyalty reward off a checkout',
+  summary:
+    'Removes the reward and releases its points. Removing one that is not applied is a no-op. Errors: UNAUTHENTICATED.',
+  input: z.object({ ...Id, ...Version, reward_id: z.string().min(1).max(64) }),
   output: CheckoutSchema,
   supportsExpectedVersion: true,
 });
