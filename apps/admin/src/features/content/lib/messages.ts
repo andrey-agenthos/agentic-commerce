@@ -651,13 +651,25 @@ export const contentMessages = {
         none: m('seo.urls.deleted.none', 'Do nothing (page not found)'),
       },
     },
+    channel: {
+      label: m('seo.channel', 'Channel'),
+      all: m('seo.channel.all', 'All channels'),
+      same: m('seo.channel.same', 'As in all channels'),
+      hint: m(
+        'seo.channel.hint',
+        'Only what you change here differs for this channel. The rest follows the settings of all channels.',
+      ),
+    },
     robots: {
       text: m('seo.robots.text', 'robots.txt'),
       hint: m(
         'seo.robots.hint',
         'Tells search engines which pages to skip. Leave it empty to use the standard text. A Sitemap line is added when missing.',
       ),
-      channels: m('seo.robots.channels', 'Channels with their own text: {channels}.'),
+      channelHint: m(
+        'seo.robots.channel_hint',
+        'The text for this channel only. Leave it empty to use the text of all channels.',
+      ),
       warnings: m(
         'seo.robots.warnings',
         'Lines {lines} are not robots.txt directives; search engines ignore them.',
@@ -677,6 +689,10 @@ export const contentMessages = {
       pathsHelp: m('seo.sitemaps.paths_help', 'Add pages that are missing, or leave some out.'),
       maxUrls: m('seo.sitemaps.max_urls', 'URLs per file'),
       maxUrlsHint: m('seo.sitemaps.max_urls_hint', 'Up to 50 000; empty is 10 000.'),
+      maxUrlsChannelHint: m(
+        'seo.sitemaps.max_urls_channel_hint',
+        'Up to 50 000; empty is the same as in all channels.',
+      ),
       types: m('seo.sitemaps.types', 'Content in the sitemaps'),
       typeNames: {
         product: m('seo.sitemaps.type.product', 'Products'),

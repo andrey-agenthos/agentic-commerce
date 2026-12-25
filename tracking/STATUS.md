@@ -493,7 +493,7 @@ On main and usable, without the parts listed here.
 | Slice | Still missing |
 |---|---|
 | F21.6 Route resolution & auto redirects | Edge export |
-| F21.9 Sitemaps & robots | Settings per channel in the dashboard |
+| F21.9 Sitemaps & robots | Choice of page types, leaving out sold-out products, images and language alternates in the entries, cached files |
 | F21.10 SEO audit | Nightly run, export, products and menus, checks per channel and language |
 | F21.12 Dashboard: content models & pages | Attribute columns and filters in the pages list; translation of text attributes, machine translation; snippet preview |
 
