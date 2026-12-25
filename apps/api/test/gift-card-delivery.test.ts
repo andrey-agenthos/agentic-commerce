@@ -441,6 +441,20 @@ describe('purchased cards (§8.11.5)', () => {
     ).toHaveLength(2);
   });
 
+  it('issues nothing when an unpaid order is edited or cancelled', async () => {
+    const orderId = await paidOrder([
+      { gross: '50.0000', quantity: 1, shipped: true },
+      { gross: '20.0000', quantity: 1, shipped: false },
+    ]);
+    await app.inEnvironment(() =>
+      db.execute(sql`update sales_order set paid_at = null where id = ${orderId}::uuid`),
+    );
+    // order.edited / order.cancelled queue `paid` work for the re-check.
+    await queue(orderId, 'paid');
+    expect(await module().giftCardPurchases().tick()).toBe(0);
+    expect(await cardsOf(orderId)).toEqual([]);
+  });
+
   it('deactivates the pending cards of cancelled units, never an active one (§7.4)', async () => {
     const orderId = await paidOrder([{ gross: '50.0000', quantity: 3, shipped: true }]);
     await queue(orderId, 'paid');

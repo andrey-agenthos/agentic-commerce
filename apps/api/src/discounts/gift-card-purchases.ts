@@ -98,6 +98,9 @@ export async function issueOrderCards(
   const channelId = decodePublicId('chn', order.channel.id);
   if (!orderId || !channelId) return 0;
   const wanted: Kind = issueOn === 'payment' ? 'paid' : 'fulfilled';
+  // `paid` work also comes from a cancellation or an edit (re-read to deactivate cards); only an
+  // order that was paid issues from it. A fulfillment issues as before.
+  const mayIssue = kind === 'fulfilled' || order.paid_at !== null;
   let done = 0;
   for (const line of order.lines.filter(isGiftCardLine)) {
     const lineId = decodePublicId('orl', line.id);
@@ -105,7 +108,8 @@ export async function issueOrderCards(
     const physical = isPhysicalCardLine(line);
     // E-cards at the store's moment; physical cards are all issued (pending) once the order is paid.
     let due = 0;
-    if (physical) due = unitsDue(line, 'payment');
+    if (!mayIssue) due = 0;
+    else if (physical) due = unitsDue(line, 'payment');
     else if (kind === wanted) due = unitsDue(line, issueOn);
     // One issuer per line at a time; the count of its cards is the unit index (key line:unit).
     await db.execute(sql`select pg_advisory_xact_lock(hashtext(${`gift_card_line:${lineId}`}))`);
@@ -200,6 +204,14 @@ export function giftCardPurchaseJob(handlers: OperationHandlers, cards: Cards) {
     for (const row of rows) {
       try {
         await db.transaction(async () => {
+          // Holds the work row: a re-queue (cancellation, edit) that lands while the order is
+          // read waits and resets `processed_at` after this run, so it is not lost.
+          const [held] = await db
+            .select({ processed_at: schema.giftCardOrderWork.processed_at })
+            .from(schema.giftCardOrderWork)
+            .where(eq(schema.giftCardOrderWork.id, row.id))
+            .for('update');
+          if (!held || held.processed_at !== null) return;
           const order = await invoke(
             handlers,
             orderGet,
