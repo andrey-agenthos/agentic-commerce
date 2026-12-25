@@ -68,6 +68,8 @@ CREATE TABLE "referral_program_translation" (
 );
 --> statement-breakpoint
 ALTER TABLE "referral_program_translation" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "checkout_line" DROP CONSTRAINT "checkout_line_gift_source";--> statement-breakpoint
+ALTER TABLE "checkout_line" ADD COLUMN "gift_loyalty_redemption_id" uuid;--> statement-breakpoint
 ALTER TABLE "loyalty_reward" ADD COLUMN "image_asset_id" uuid;--> statement-breakpoint
 ALTER TABLE "loyalty_tier" ADD COLUMN "icon_asset_id" uuid;--> statement-breakpoint
 ALTER TABLE "loyalty_earn_rule_translation" ADD CONSTRAINT "loyalty_earn_rule_translation_environment_id_environment_id_fk" FOREIGN KEY ("environment_id") REFERENCES "public"."environment"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -82,6 +84,8 @@ ALTER TABLE "referral_program_translation" ADD CONSTRAINT "referral_program_tran
 ALTER TABLE "referral_program_translation" ADD CONSTRAINT "referral_program_translation_referral_program_id_referral_program_id_fk" FOREIGN KEY ("referral_program_id") REFERENCES "public"."referral_program"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "loyalty_reward" ADD CONSTRAINT "loyalty_reward_image_asset_id_asset_id_fk" FOREIGN KEY ("image_asset_id") REFERENCES "public"."asset"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "loyalty_tier" ADD CONSTRAINT "loyalty_tier_icon_asset_id_asset_id_fk" FOREIGN KEY ("icon_asset_id") REFERENCES "public"."asset"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "ux_checkout_loyalty_gift_line" ON "checkout_line" USING btree ("environment_id","checkout_id","gift_loyalty_redemption_id") WHERE "checkout_line"."is_gift" AND "checkout_line"."gift_loyalty_redemption_id" IS NOT NULL;--> statement-breakpoint
+ALTER TABLE "checkout_line" ADD CONSTRAINT "checkout_line_gift_source" CHECK (num_nonnulls("checkout_line"."gift_promotion_rule_id", "checkout_line"."gift_voucher_id", "checkout_line"."gift_loyalty_redemption_id") = CASE WHEN "checkout_line"."is_gift" THEN 1 ELSE 0 END);--> statement-breakpoint
 CREATE POLICY "tenant_isolation" ON "loyalty_earn_rule_translation" AS PERMISSIVE FOR ALL TO public USING (environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)) WITH CHECK (environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid));--> statement-breakpoint
 CREATE POLICY "tenant_isolation" ON "loyalty_program_translation" AS PERMISSIVE FOR ALL TO public USING (environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)) WITH CHECK (environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid));--> statement-breakpoint
 CREATE POLICY "tenant_isolation" ON "loyalty_reward_translation" AS PERMISSIVE FOR ALL TO public USING (environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid)) WITH CHECK (environment_id = (SELECT nullif(current_setting('app.environment_id', true), '')::uuid));--> statement-breakpoint

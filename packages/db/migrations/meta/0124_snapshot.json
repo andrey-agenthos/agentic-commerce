@@ -1,5 +1,5 @@
 {
-  "id": "ab2ff104-4da3-46e8-a1a9-49ed1b576a3f",
+  "id": "a80863d1-2285-4f91-ac9c-9227d55181f0",
   "prevId": "521440a3-0bc6-4cd5-8de9-8215bc65eb00",
   "version": "7",
   "dialect": "postgresql",
@@ -65310,6 +65310,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "gift_loyalty_redemption_id": {
+          "name": "gift_loyalty_redemption_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "bundle_parent_line_id": {
           "name": "bundle_parent_line_id",
           "type": "uuid",
@@ -65662,6 +65668,34 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "ux_checkout_loyalty_gift_line": {
+          "name": "ux_checkout_loyalty_gift_line",
+          "columns": [
+            {
+              "expression": "environment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "checkout_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "gift_loyalty_redemption_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"checkout_line\".\"is_gift\" AND \"checkout_line\".\"gift_loyalty_redemption_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -65799,7 +65833,7 @@
         },
         "checkout_line_gift_source": {
           "name": "checkout_line_gift_source",
-          "value": "(\"checkout_line\".\"gift_promotion_rule_id\" IS NOT NULL OR \"checkout_line\".\"gift_voucher_id\" IS NOT NULL) = \"checkout_line\".\"is_gift\"\n        AND (\"checkout_line\".\"gift_promotion_rule_id\" IS NULL OR \"checkout_line\".\"gift_voucher_id\" IS NULL)"
+          "value": "num_nonnulls(\"checkout_line\".\"gift_promotion_rule_id\", \"checkout_line\".\"gift_voucher_id\", \"checkout_line\".\"gift_loyalty_redemption_id\") = CASE WHEN \"checkout_line\".\"is_gift\" THEN 1 ELSE 0 END"
         },
         "checkout_line_bundle_parent": {
           "name": "checkout_line_bundle_parent",

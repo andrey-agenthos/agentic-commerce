@@ -1,4 +1,4 @@
-import { ApiError, type BundleSelection } from '@commerce/contracts';
+import { ApiError, type BundleSelection, type StorefrontLoyaltyReward } from '@commerce/contracts';
 import type { Redis } from 'ioredis';
 import type { CheckoutRow } from './store.js';
 import { DEVELOPMENT_RECOVERY_KEY } from './recovery.js';
@@ -46,6 +46,8 @@ export type UnpurchasableReason =
   | 'not_listed'
   | 'not_published'
   | 'not_yet_available'
+  /** On sale early for a loyalty tier the customer does not have (F20 BR-F20-47). */
+  | 'early_access'
   | 'no_price'
   | 'not_available_for_purchase'
   | 'custom_amount_bounds_missing'
@@ -83,6 +85,8 @@ export type CheckoutVariant = {
   listingUpdatedAt: string | null;
   purchasable: boolean;
   reason: UnpurchasableReason | null;
+  /** The tier of the early sale and its start, while the product is not on sale for everyone. */
+  earlyAccess: { tierName: string; opensAt: string } | null;
 };
 
 /** F07's internal read model for F15 (F15 §2.1): variants with their listing in one channel. */
@@ -91,6 +95,8 @@ export interface CheckoutCatalog {
     channelId: string,
     variantIds: readonly string[],
     now: Date,
+    /** The buyer, for early access by loyalty tier (F20 BR-F20-47). */
+    customerId: string | null,
   ): Promise<Map<string, CheckoutVariant>>;
 }
 
@@ -377,6 +383,17 @@ export class LateBoundCheckoutPayments implements CheckoutPayments {
   }
 }
 
+/** A loyalty reward as `checkout.loyalty_quote` offers it on a checkout (F20 BR-F20-32). */
+export type CheckoutLoyaltyRewardOffer = {
+  reward: StorefrontLoyaltyReward;
+  /** Already used on this checkout, with the chosen gift (raw variant id). */
+  applied: boolean;
+  selectedVariantId: string | null;
+  eligible: boolean;
+  reason: string | null;
+  pointsMissing: number;
+};
+
 /** F20 `checkout.loyalty_quote` (F20 §8.9). */
 export type CheckoutLoyaltyQuote = {
   eligible: boolean;
@@ -405,8 +422,24 @@ export interface CheckoutLoyalty extends LoyaltyStep {
     points: number,
     expiresAt: Date | null,
   ): Promise<void>;
-  /** Ends the checkout's hold (shopper removed it, customer detached, checkout expired). */
-  release(context: OperationContext, checkoutId: string): Promise<void>;
+  /** The rewards the shopper can use on the checkout (BR-F20-32); empty without a membership. */
+  rewardOffers(
+    ctx: PricingContext,
+    discountable: bigint,
+    locale: string | undefined,
+  ): Promise<CheckoutLoyaltyRewardOffer[]>;
+  /** Holds a reward for the checkout; the next price calculation applies it. */
+  holdReward(
+    context: OperationContext,
+    ctx: PricingContext,
+    /** Public ids of the reward and, for a free product, the chosen variant. */
+    input: { rewardId: string; variantId: string | null },
+    expiresAt: Date | null,
+  ): Promise<void>;
+  /** Takes a reward off the checkout; false when it was not on it. */
+  releaseReward(checkoutId: string, rewardId: string): Promise<boolean>;
+  /** Ends the checkout's points hold; `all` its rewards too (checkout expired). */
+  release(context: OperationContext, checkoutId: string, all?: boolean): Promise<void>;
   /** §8.8 step 7: the hold is spent on the order (same transaction; idempotent). */
   commit(context: OperationContext, checkoutId: string, orderId: string): Promise<void>;
 }
@@ -421,6 +454,18 @@ export class NoCheckoutLoyalty implements CheckoutLoyalty {
   }
   requote() {
     return Promise.resolve(null);
+  }
+  rewards() {
+    return Promise.resolve({ rewards: [], released: [] });
+  }
+  rewardOffers() {
+    return Promise.resolve([]);
+  }
+  holdReward(): Promise<void> {
+    return this.hold();
+  }
+  releaseReward() {
+    return Promise.resolve(false);
   }
   quote(): Promise<CheckoutLoyaltyQuote> {
     return Promise.resolve({
@@ -464,8 +509,25 @@ export class LateBoundCheckoutLoyalty implements CheckoutLoyalty {
   hold(context: OperationContext, ctx: PricingContext, points: number, expiresAt: Date | null) {
     return this.#target.hold(context, ctx, points, expiresAt);
   }
-  release(context: OperationContext, checkoutId: string) {
-    return this.#target.release(context, checkoutId);
+  rewards(ctx: PricingContext, discountable: bigint) {
+    return this.#target.rewards(ctx, discountable);
+  }
+  rewardOffers(ctx: PricingContext, discountable: bigint, locale: string | undefined) {
+    return this.#target.rewardOffers(ctx, discountable, locale);
+  }
+  holdReward(
+    context: OperationContext,
+    ctx: PricingContext,
+    input: { rewardId: string; variantId: string | null },
+    expiresAt: Date | null,
+  ) {
+    return this.#target.holdReward(context, ctx, input, expiresAt);
+  }
+  releaseReward(checkoutId: string, rewardId: string) {
+    return this.#target.releaseReward(checkoutId, rewardId);
+  }
+  release(context: OperationContext, checkoutId: string, all?: boolean) {
+    return this.#target.release(context, checkoutId, all);
   }
   commit(context: OperationContext, checkoutId: string, orderId: string) {
     return this.#target.commit(context, checkoutId, orderId);

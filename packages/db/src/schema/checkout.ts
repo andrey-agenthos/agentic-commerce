@@ -341,6 +341,8 @@ export const checkoutLine = pgTable(
     gift_promotion_rule_id: uuid('gift_promotion_rule_id'),
     // A gift of a `free_gift` voucher (F13 §8.8) names the voucher instead of a rule.
     gift_voucher_id: uuid('gift_voucher_id'),
+    // F20 BR-F20-32: the held `loyalty_redemption` of a free product reward (F20 owns the row).
+    gift_loyalty_redemption_id: uuid('gift_loyalty_redemption_id'),
     bundle_parent_line_id: uuid('bundle_parent_line_id').references(
       (): AnyPgColumn => checkoutLine.id,
       { onDelete: 'cascade' },
@@ -393,8 +395,7 @@ export const checkoutLine = pgTable(
     check('checkout_line_gift', sql`${t.is_gift} = (${t.line_kind} = 'gift')`),
     check(
       'checkout_line_gift_source',
-      sql`(${t.gift_promotion_rule_id} IS NOT NULL OR ${t.gift_voucher_id} IS NOT NULL) = ${t.is_gift}
-        AND (${t.gift_promotion_rule_id} IS NULL OR ${t.gift_voucher_id} IS NULL)`,
+      sql`num_nonnulls(${t.gift_promotion_rule_id}, ${t.gift_voucher_id}, ${t.gift_loyalty_redemption_id}) = CASE WHEN ${t.is_gift} THEN 1 ELSE 0 END`,
     ),
     check(
       'checkout_line_bundle_parent',
@@ -416,6 +417,9 @@ export const checkoutLine = pgTable(
     uniqueIndex('ux_checkout_voucher_gift_line')
       .on(t.environment_id, t.checkout_id, t.gift_voucher_id, t.variant_id)
       .where(sql`${t.is_gift} AND ${t.gift_voucher_id} IS NOT NULL`),
+    uniqueIndex('ux_checkout_loyalty_gift_line')
+      .on(t.environment_id, t.checkout_id, t.gift_loyalty_redemption_id)
+      .where(sql`${t.is_gift} AND ${t.gift_loyalty_redemption_id} IS NOT NULL`),
   ],
 );
 export type CheckoutLineRow = typeof checkoutLine.$inferSelect;

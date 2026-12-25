@@ -695,11 +695,14 @@ export function lostBasis(order: Order, breakdown: EarnBreakdown): number {
 export function redemptionShare(order: Order): (redemptionId: string) => number {
   const byId = new Map(order.lines.map((line) => [line.id, line]));
   const overall = adjustedShare(order);
+  const everything = order.payment.refund_status === 'full' ? 1 : 0;
   return (redemptionId) => {
     let total = 0;
     let refunded = 0;
     for (const discount of order.discounts) {
       if (discount.source !== 'loyalty' || discount.source_id !== redemptionId) continue;
+      // Free delivery and a free product come back only with the whole order.
+      if (discount.scope !== 'order') return everything;
       for (const { line_id, amount } of discount.allocations) {
         const line = byId.get(line_id);
         const minor = toMinor(amount);

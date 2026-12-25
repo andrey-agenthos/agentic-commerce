@@ -1957,7 +1957,18 @@ export const StorefrontLoyaltyRewardSchema = z.object({
   redeem_in: z.enum(['account', 'checkout', 'both']),
   image_asset_id: z.string().nullable(),
   ends_at: Timestamp.nullable(),
+  /** `free_product`: what to choose from; one is chosen by `selected_variant_id`. */
+  free_products: z.array(
+    z.object({
+      variant_id: z.string(),
+      product_id: z.string(),
+      product_name: z.string(),
+      variant_name: z.string().nullable(),
+    }),
+  ),
 });
+
+export type StorefrontLoyaltyReward = z.infer<typeof StorefrontLoyaltyRewardSchema>;
 
 /** §9.6 `loyalty.rewards.list_mine`: a reward with what it means for the signed-in shopper. */
 export const LoyaltyRewardMineSchema = StorefrontLoyaltyRewardSchema.extend({
@@ -1965,7 +1976,7 @@ export const LoyaltyRewardMineSchema = StorefrontLoyaltyRewardSchema.extend({
   points_missing: z.number().int(),
   eligible: z.boolean(),
   ineligible_reason: z
-    .enum(['tier', 'limit', 'stock', 'not_in_account', 'program', 'member'])
+    .enum(['tier', 'limit', 'stock', 'not_in_account', 'not_in_checkout', 'program', 'member'])
     .nullable(),
   remaining_limit: z.number().int().nullable(),
 });
@@ -2026,6 +2037,28 @@ export const storefrontLoyaltyRedemptions = registry.define({
   output: listOutput(LoyaltyRedemptionMineSchema),
   permissions: [],
   http: { method: 'GET', path: '/loyalty/me/redemptions' },
+});
+
+export const storefrontLoyaltyEarlyAccess = registry.define({
+  name: 'storefront_loyalty.early_access',
+  surface: 'storefront',
+  kind: 'read_action',
+  title: 'Check early access',
+  summary:
+    'Which of the given products (not on sale yet, `available_for_purchase_at` in the future) the signed-in shopper can already buy with their loyalty tier, and otherwise from when and for which tier. Products no tier gets early are left out.',
+  input: z.object({ channel: Ref, product_ids: z.array(Ref).min(1).max(50) }),
+  output: z.object({
+    items: z.array(
+      z.object({
+        product_id: z.string(),
+        allowed: z.boolean(),
+        opens_at: z.string(),
+        tier: z.object({ id: z.string(), name: z.string(), rank: z.number().int() }),
+      }),
+    ),
+  }),
+  permissions: [],
+  http: { method: 'POST', path: '/loyalty/me/early-access', success: 200 },
 });
 
 const rewardEvent = (type: string, description: string) =>

@@ -86,7 +86,7 @@ export async function expireRow(
   // F16 §8.9: funds of an expired checkout are released now when its TTL already passed.
   await deps.payments.releaseFunds?.(context, current.id);
   // F20 BR-F20-33: points held for the checkout come back.
-  await deps.loyalty.release(context, current.id);
+  await deps.loyalty.release(context, current.id, true);
   return current;
 }
 

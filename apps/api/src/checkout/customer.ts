@@ -119,7 +119,12 @@ async function mergeLines(
   const variantIds = [
     ...new Set(sourceLines.flatMap((line) => (line.variant_id ? [line.variant_id] : []))),
   ];
-  const variants = await deps.catalog.variants(target.channel_id, variantIds, deps.now);
+  const variants = await deps.catalog.variants(
+    target.channel_id,
+    variantIds,
+    deps.now,
+    target.customer_id,
+  );
   const byKey = new Map(targetLines.filter(mergeable).map((line) => [mergeKey(line), line]));
   let count = targetLines.length;
   let sortIndex = targetLines.reduce((max, line) => Math.max(max, line.sort_index), -1);

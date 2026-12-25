@@ -60,6 +60,12 @@ export type LineContext = {
 /** BR-F15-04: the variant may be bought in the channel, else VARIANT_NOT_AVAILABLE. */
 function assertPurchasable(variant: CheckoutVariant | undefined, field: string): CheckoutVariant {
   if (!variant) throw checkoutError('VARIANT_NOT_AVAILABLE', field, { reason: 'not_found' });
+  if (variant.reason === 'early_access') {
+    throw checkoutError('EARLY_ACCESS_REQUIRED', field, {
+      tier: variant.earlyAccess?.tierName ?? null,
+      opens_at: variant.earlyAccess?.opensAt ?? null,
+    });
+  }
   if (!variant.purchasable) {
     throw checkoutError('VARIANT_NOT_AVAILABLE', field, { reason: variant.reason });
   }
@@ -132,7 +138,12 @@ async function variantsOf(
     const id = decodeVariant(ref);
     return id === undefined ? [] : [id];
   });
-  return lc.catalog.variants(lc.checkout.channel_id, [...new Set(ids)], lc.now);
+  return lc.catalog.variants(
+    lc.checkout.channel_id,
+    [...new Set(ids)],
+    lc.now,
+    lc.checkout.customer_id,
+  );
 }
 
 function lookup(
@@ -178,7 +189,12 @@ async function bundleOf(
     lc.context,
     { variantId: variant.variantId, productId: variant.productId },
     async (ids) => {
-      const found = await lc.catalog.variants(lc.checkout.channel_id, ids, lc.now);
+      const found = await lc.catalog.variants(
+        lc.checkout.channel_id,
+        ids,
+        lc.now,
+        lc.checkout.customer_id,
+      );
       for (const [id, child] of found) variants.set(id, child);
       return new Map(
         ids.map((id) => {
@@ -553,8 +569,13 @@ export async function deleteLines(
 ): Promise<void> {
   const ids = refs.map((ref, index) => {
     const line = decodeLine(existing, ref, `line_ids.${String(index)}`);
-    // A voucher's gift goes with its code (`promo_code_remove`); only rule gifts can be declined.
-    if (line.line_kind === 'bundle_component' || line.gift_voucher_id !== null) {
+    // A voucher's gift goes with its code (`promo_code_remove`), a loyalty gift with its reward
+    // (`loyalty_reward_remove`); only rule gifts can be declined.
+    if (
+      line.line_kind === 'bundle_component' ||
+      line.gift_voucher_id !== null ||
+      line.gift_loyalty_redemption_id !== null
+    ) {
       throw checkoutError('LINE_NOT_EDITABLE', `line_ids.${String(index)}`, {
         line_kind: line.line_kind,
       });

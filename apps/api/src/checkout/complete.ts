@@ -55,7 +55,7 @@ async function productKindsOf(
 ): Promise<Map<string, CheckoutVariant['productKind']>> {
   const ids = [...new Set(lines.flatMap((line) => (line.variant_id ? [line.variant_id] : [])))];
   if (ids.length === 0) return new Map();
-  const variants = await deps.catalog.variants(row.channel_id, ids, deps.now());
+  const variants = await deps.catalog.variants(row.channel_id, ids, deps.now(), row.customer_id);
   return new Map([...variants].map(([id, variant]) => [id, variant.productKind]));
 }
 

@@ -26,6 +26,7 @@ import {
   type loyaltyRewardUpdate,
   type storefrontLoyaltyRedeem,
   type storefrontLoyaltyRedemptions,
+  type StorefrontLoyaltyReward,
   type storefrontLoyaltyRewards,
 } from '@commerce/contracts';
 import { and, asc, db, eq, inArray, newId, schema, sql } from '@commerce/db';
@@ -60,7 +61,8 @@ type RewardRow = schema.LoyaltyRewardRow;
 type RedemptionRow = schema.LoyaltyRedemptionRow;
 type ProgramChannelRow = schema.LoyaltyProgramChannelRow;
 type RewardType = schema.LoyaltyRewardType;
-type Ineligible = 'tier' | 'limit' | 'stock' | 'not_in_account' | 'program' | 'member';
+type Ineligible =
+  'tier' | 'limit' | 'stock' | 'not_in_account' | 'not_in_checkout' | 'program' | 'member';
 
 export const lrw = (id: string) => encodePublicId('lrw', id);
 export const lrd = (id: string) => encodePublicId('lrd', id);
@@ -231,13 +233,13 @@ function periodStart(period: RewardRow['limit_period'], now: Date): Date | null 
   }
 }
 
-/** Redemptions of a reward by a member that count toward its limit (not released or cancelled). */
+/** Redemptions of a reward by a member that count toward its limit (not released, cancelled or reversed). */
 async function redeemedByMember(reward: RewardRow, memberId: string, now: Date): Promise<number> {
   const since = periodStart(reward.limit_period ?? 'lifetime', now);
   const result = await db.execute<{ n: number }>(sql`
     select count(*)::int as n from loyalty_redemption
     where reward_id = ${reward.id} and member_id = ${memberId}
-      and status not in ('released', 'cancelled')
+      and status not in ('released', 'cancelled', 'reversed')
       ${since ? sql`and created_at >= ${since.toISOString()}` : sql``}`);
   return result.rows[0]?.n ?? 0;
 }
@@ -253,7 +255,7 @@ async function tierRankOf(member: MemberRow): Promise<number | null> {
 }
 
 /** Whether the reward is live in the channel at `now` (status, window, channel). */
-function liveIn(reward: RewardRow, channelId: string, now: Date): boolean {
+export function liveIn(reward: RewardRow, channelId: string, now: Date): boolean {
   if (reward.status !== 'active') return false;
   if (reward.starts_at && reward.starts_at > now) return false;
   if (reward.ends_at && reward.ends_at <= now) return false;
@@ -263,11 +265,13 @@ function liveIn(reward: RewardRow, channelId: string, now: Date): boolean {
 type Eligibility = { reason: Ineligible | null; remaining: number | null };
 
 /** BR-F20-30 for one member and a reward that is live in the channel. */
-async function eligibilityOf(
+export async function eligibilityOf(
   reward: RewardRow,
   member: MemberRow,
   program: ProgramRow,
   now: Date,
+  /** Where the shopper wants to use it (`redeem_in`). */
+  where: 'account' | 'checkout' = 'account',
 ): Promise<Eligibility> {
   let remaining: number | null = null;
   if (reward.max_per_member !== null) {
@@ -278,7 +282,12 @@ async function eligibilityOf(
   }
   if (program.status !== 'active') return { reason: 'program', remaining };
   if (member.status !== 'active') return { reason: 'member', remaining };
-  if (reward.redeem_in === 'checkout') return { reason: 'not_in_account', remaining };
+  if (where === 'account' && reward.redeem_in === 'checkout') {
+    return { reason: 'not_in_account', remaining };
+  }
+  if (where === 'checkout' && reward.redeem_in === 'account') {
+    return { reason: 'not_in_checkout', remaining };
+  }
   if (reward.stock_total !== null && reward.redeemed_count >= reward.stock_total) {
     return { reason: 'stock', remaining };
   }
@@ -295,11 +304,70 @@ async function eligibilityOf(
 }
 
 /** The value of a reward in a currency, from `value_by_currency`. */
-function valueIn(reward: RewardRow, currency: string): string | null {
+export function valueIn(reward: RewardRow, currency: string): string | null {
   return reward.value_by_currency?.[currency.trim()] ?? null;
 }
 
-export function storefrontReward(reward: RewardRow, currency: string) {
+/** The products of free-product rewards by variant id, named in `locale` when translated. */
+export async function freeProducts(
+  rewards: readonly RewardRow[],
+  locale: string | undefined,
+): Promise<Map<string, StorefrontLoyaltyReward['free_products'][number]>> {
+  const ids = [
+    ...new Set(
+      rewards.flatMap((reward) =>
+        reward.reward_type === 'free_product' ? (reward.free_product_variant_ids ?? []) : [],
+      ),
+    ),
+  ];
+  if (ids.length === 0) return new Map();
+  const rows = await db.execute<{
+    id: string;
+    product_id: string;
+    product: string;
+    variant: string | null;
+  }>(sql`
+    select v.id::text as id, p.id::text as product_id, coalesce(pt.name, p.name) as product,
+           coalesce(vt.name, v.name) as variant
+      from product_variant v
+      join product p on p.id = v.product_id
+      left join product_translation pt on pt.product_id = p.id and pt.locale = ${locale ?? null}
+        and pt.status = 'published'
+      left join product_variant_translation vt on vt.variant_id = v.id
+        and vt.locale = ${locale ?? null} and vt.status = 'published'
+     where ${inArray(sql`v.id`, ids)} and v.deleted_at is null and p.deleted_at is null`);
+  return new Map(
+    rows.rows.map((row) => [
+      row.id,
+      {
+        variant_id: encodePublicId('var', row.id),
+        product_id: encodePublicId('prd', row.product_id),
+        product_name: row.product,
+        variant_name: row.variant,
+      },
+    ]),
+  );
+}
+
+/** The product a shopper gets: the one chosen, or the only one. */
+export function giftVariant(reward: RewardRow, chosen: string | null): string | null {
+  if (reward.reward_type !== 'free_product') return null;
+  const variants = reward.free_product_variant_ids ?? [];
+  const id = chosen === null ? null : (decodePublicId('var', chosen) ?? '');
+  if (id === null && variants.length === 1) return variants[0] ?? null;
+  if (id === null || !variants.includes(id)) {
+    throw loyaltyError('LOYALTY_REWARD_UNAVAILABLE', 'selected_variant_id', {
+      reason: id === null ? 'variant_required' : 'variant_not_in_reward',
+    });
+  }
+  return id;
+}
+
+export function storefrontReward(
+  reward: RewardRow,
+  currency: string,
+  products: ReadonlyMap<string, StorefrontLoyaltyReward['free_products'][number]>,
+): StorefrontLoyaltyReward {
   const value = valueIn(reward, currency);
   const minOrder = reward.min_order_by_currency?.[currency.trim()] ?? null;
   return {
@@ -316,6 +384,10 @@ export function storefrontReward(reward: RewardRow, currency: string) {
     redeem_in: reward.redeem_in,
     image_asset_id: reward.image_asset_id ? encodePublicId('ast', reward.image_asset_id) : null,
     ends_at: iso(reward.ends_at),
+    free_products:
+      reward.reward_type === 'free_product'
+        ? (reward.free_product_variant_ids ?? []).flatMap((id) => products.get(id) ?? [])
+        : [],
   };
 }
 
@@ -642,8 +714,21 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
     reward: RewardRow,
     program: ProgramRow,
     context: OperationContext,
+    /** The product chosen among several: each has a voucher of its own. */
+    variantId: string | null,
   ): Promise<string> {
-    if (reward.voucher_template_id) return reward.voucher_template_id;
+    const choice = (reward.free_product_variant_ids ?? []).length > 1 ? variantId : null;
+    const reference = `loyalty_reward:${lrw(reward.id)}:${String(reward.version)}${
+      choice === null ? '' : `:${encodePublicId('var', choice)}`
+    }`;
+    if (choice !== null) {
+      const [known] = await db
+        .select({ id: schema.voucher.id })
+        .from(schema.voucher)
+        .where(eq(schema.voucher.external_reference, reference))
+        .limit(1);
+      if (known) return known.id;
+    } else if (reward.voucher_template_id) return reward.voucher_template_id;
     const channels = (await programChannels(program.id)).filter(
       (row) =>
         row.is_enabled &&
@@ -699,9 +784,10 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
               : 'percentage',
         ...(reward.reward_type === 'free_product'
           ? {
-              gift_variant_ids: (reward.free_product_variant_ids ?? []).map((id) =>
-                encodePublicId('var', id),
-              ),
+              gift_variant_ids: (choice === null
+                ? (reward.free_product_variant_ids ?? [])
+                : [choice]
+              ).map((id) => encodePublicId('var', id)),
               gift_quantity: 1,
             }
           : {}),
@@ -713,7 +799,7 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
           max_uses: 1,
           max_codes_per_customer: 100,
         },
-        external_reference: `loyalty_reward:${lrw(reward.id)}:${String(reward.version)}`,
+        external_reference: reference,
         channel_listings: listings,
         activate: true,
       },
@@ -721,10 +807,12 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
     );
     const voucherId = decodePublicId('vch', created.id);
     if (!voucherId) throw loyaltyError('LOYALTY_REWARD_ISSUE_FAILED');
-    await db
-      .update(schema.loyaltyReward)
-      .set({ voucher_template_id: voucherId })
-      .where(eq(schema.loyaltyReward.id, reward.id));
+    if (choice === null) {
+      await db
+        .update(schema.loyaltyReward)
+        .set({ voucher_template_id: voucherId })
+        .where(eq(schema.loyaltyReward.id, reward.id));
+    }
     return voucherId;
   }
 
@@ -745,7 +833,8 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
       channelId: string;
       key: string;
       waive: boolean;
-      selectedVariantId: string | null;
+      /** Public id of the free product the shopper chose. */
+      selectedVariant: string | null;
     },
   ): Promise<Issued> {
     const { program, reward } = input;
@@ -785,6 +874,7 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
     if (!liveIn(reward, input.channelId, now)) {
       throw loyaltyError('LOYALTY_REWARD_UNAVAILABLE', 'reward_id', { reason: 'not_live' });
     }
+    const selected = giftVariant(reward, input.selectedVariant);
     const { reason } = await eligibilityOf(reward, input.member, program, now);
     if (reason === 'limit') throw loyaltyError('LOYALTY_REDEMPTION_LIMIT', 'reward_id');
     if (reason !== null) {
@@ -826,7 +916,7 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
         channel_id: input.channelId,
         currency,
         point_value_amount: programChannel.point_value_amount,
-        selected_variant_id: input.selectedVariantId,
+        selected_variant_id: selected,
         idempotency_key: input.key,
         created_by_type: context.principal.actor.type,
         created_by_id: context.principal.actor.id,
@@ -858,7 +948,7 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
     let giftCardCode: string | null = null;
     const customer = cus(member.customer_id);
     if (redemptionType === 'account_voucher') {
-      const voucherId = await ensureTemplate(reward, program, context);
+      const voucherId = await ensureTemplate(reward, program, context, selected);
       const issued = await f13(
         voucherIssuePersonalCode,
         {
@@ -1240,9 +1330,6 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
       if (!member) throw loyaltyError('LOYALTY_NOT_MEMBER', 'customer_id');
       const reward = await findReward(program.id, input.reward_id, true);
       const channelId = await channelOf(environment.id, input.channel_id, 'channel_id');
-      const variant = input.selected_variant_id
-        ? (decodePublicId('var', input.selected_variant_id) ?? null)
-        : null;
       const result = await redeem(context, {
         program,
         member,
@@ -1250,7 +1337,7 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
         channelId,
         key: input.idempotency_key ? `admin:${input.idempotency_key}` : `admin:${newId()}`,
         waive: input.waive_points,
-        selectedVariantId: variant,
+        selectedVariant: input.selected_variant_id ?? null,
       });
       return {
         redemption: presentRedemption(result.row, reward.name),
@@ -1389,10 +1476,11 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
       const spendable = member.points_debt > 0 ? 0 : member.balance_available - member.balance_held;
       const items = [];
       const rewards = await liveRewards(program.id, channelId, now);
+      const products = await freeProducts(rewards, localeOf(context));
       for (const reward of await localized('reward', rewards, localeOf(context))) {
         const { reason, remaining } = await eligibilityOf(reward, member, program, now);
         items.push({
-          ...storefrontReward(reward, programChannel.currency),
+          ...storefrontReward(reward, programChannel.currency, products),
           affordable: spendable >= reward.points_cost,
           points_missing: Math.max(0, reward.points_cost - spendable),
           eligible: reason === null,
@@ -1414,9 +1502,6 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
       }
       const reward = await findReward(program.id, input.reward_id, true);
       const channelId = await channelOf(environment.id, input.channel, 'channel');
-      const variant = input.selected_variant_id
-        ? (decodePublicId('var', input.selected_variant_id) ?? null)
-        : null;
       const result = await redeem(context, {
         program,
         member,
@@ -1424,7 +1509,7 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
         channelId,
         key: `customer:${customerId}:${input.idempotency_key}`,
         waive: false,
-        selectedVariantId: variant,
+        selectedVariant: input.selected_variant_id ?? null,
       });
       return {
         redemption: mine(result.row, await localizedOne('reward', reward, localeOf(context))),

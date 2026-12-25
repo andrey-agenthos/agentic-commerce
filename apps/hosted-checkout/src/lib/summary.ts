@@ -73,6 +73,20 @@ export type LoyaltyQuote = {
   spendable_points: number;
   applied_points: number;
   discount_amount: string;
+  rewards: LoyaltyRewardOffer[];
+};
+
+/** A reward of the quote (F20 BR-F20-32), the fields the summary reads. */
+export type LoyaltyRewardOffer = {
+  id: string;
+  name: string;
+  points_cost: number;
+  free_products: { variant_id: string; product_name: string; variant_name: string | null }[];
+  applied: boolean;
+  selected_variant_id: string | null;
+  eligible: boolean;
+  ineligible_reason: string | null;
+  points_missing: number;
 };
 
 /** Reasons a member can do something about; the others hide the section (§8.4). */
@@ -88,6 +102,19 @@ export function loyaltyView(quote: LoyaltyQuote | null): 'hidden' | 'applied' | 
   if (quote.eligible) return 'form';
   return quote.reason !== null && SHOWN_REASONS.has(quote.reason) ? 'reason' : 'hidden';
 }
+
+/**
+ * The rewards the summary lists: the ones on the checkout, the ones the member can use now, and
+ * the ones only points or the order amount keep away.
+ */
+export const shownRewards = (quote: LoyaltyQuote | null): LoyaltyRewardOffer[] =>
+  (quote?.rewards ?? []).filter(
+    (reward) =>
+      reward.applied ||
+      reward.eligible ||
+      reward.ineligible_reason === 'not_enough_points' ||
+      reward.ineligible_reason === 'below_minimum_order',
+  );
 
 /** The points the shopper typed when F20 would take them: in range and a multiple of the step. */
 export function pointsToUse(text: string, quote: LoyaltyQuote): number | null {

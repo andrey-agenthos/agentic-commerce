@@ -51,7 +51,7 @@ import type { OperationContext, OperationHandler, OperationHandlers } from '../g
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { createSystemRule, ler } from './earn-rules.js';
 import { claimedRules, claimSocial, earnPreview } from './engagement.js';
-import { liveRewards, rewardsAvailable, storefrontReward } from './rewards.js';
+import { freeProducts, liveRewards, rewardsAvailable, storefrontReward } from './rewards.js';
 import type { LoyaltyCustomer, LoyaltyDependencies } from './ports.js';
 import { localeOf, localized, localizedOne } from './texts.js';
 import {
@@ -1438,6 +1438,7 @@ export function loyaltyHandlers(deps: LoyaltyDependencies, registered: Operation
       const locale = localeOf(context);
       const texts = await localizedOne('program', program, locale);
       const rewards = await liveRewards(program.id, programChannel.channel_id, new Date());
+      const products = await freeProducts(rewards, locale);
       return {
         name: texts.name,
         points_name: texts.points_name,
@@ -1469,7 +1470,7 @@ export function loyaltyHandlers(deps: LoyaltyDependencies, registered: Operation
         tier_period: program.tier_period,
         tiers: (await localized('tier', await activeTiers(program.id), locale)).map(storefrontTier),
         rewards: (await localized('reward', rewards, locale)).map((reward) =>
-          storefrontReward(reward, programChannel.currency),
+          storefrontReward(reward, programChannel.currency, products),
         ),
         terms_url: program.terms_url,
         description: program.description,
