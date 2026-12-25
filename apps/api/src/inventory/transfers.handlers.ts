@@ -4,6 +4,7 @@ import {
   encodePublicId,
   inventoryError,
   resolveList,
+  type ListSpec,
   type StockTransfer,
   type stockTransferCancel,
   type stockTransferClose,
@@ -16,12 +17,14 @@ import {
   type stockTransferUpdate,
 } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
+import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
 import { emit, environmentOf, notFound, writeAudit } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { findVariant } from '../products/support.js';
 import { findWarehouse } from '../warehouses/warehouse.handlers.js';
 import { StockChangeSet } from './ledger.js';
+import { countOf } from './list-count.js';
 import type { InventoryDependencies } from './ports.js';
 import { ensureStockRow, lockStock } from './stock-locks.js';
 
@@ -30,6 +33,7 @@ import { ensureStockRow, lockStock } from './stock-locks.js';
 
 type Transfer = schema.StockTransferRow;
 type Line = schema.StockTransferLineRow;
+type NamedLine = Line & { sku: string | null; name: string };
 
 const stt = (id: string) => encodePublicId('stt', id);
 const wh = (id: string) => encodePublicId('wh', id);
@@ -41,13 +45,49 @@ function stateTransition(from: string, to: string): ApiError {
   return new ApiError({ code: 'STATE_TRANSITION', field: 'status', details: { from, to } });
 }
 
-const SORT: SortColumns = { id: sql`t.id`, created_at: sql`t.created_at`, number: sql`t.number` };
+const SORT: SortColumns = {
+  id: sql`t.id`,
+  created_at: sql`t.created_at`,
+  number: sql`t.number`,
+};
+const LIST_SPEC: ListSpec = {
+  filters: {
+    status: ['eq', 'in'],
+    source_warehouse_id: ['eq', 'in'],
+    destination_warehouse_id: ['eq', 'in'],
+    is_overdue: ['eq'],
+    expected_arrival_on: ['gt', 'gte', 'lt', 'lte', 'between', 'is_null'],
+    shipped_at: ['gt', 'gte', 'lt', 'lte', 'between'],
+    created_at: ['gt', 'gte', 'lt', 'lte', 'between'],
+  },
+  sortable: ['created_at', 'number'],
+  defaultSort: [{ field: 'created_at', direction: 'desc' }],
+};
+const FILTERS: FilterColumns = {
+  id: { expr: sql`t.id`, type: 'uuid', prefix: 'stt' },
+  created_at: { expr: sql`t.created_at`, type: 'timestamp' },
+  updated_at: { expr: sql`t.updated_at`, type: 'timestamp' },
+  external_reference: { expr: sql`t.external_reference`, type: 'text' },
+  status: { expr: sql`t.status`, type: 'text' },
+  source_warehouse_id: { expr: sql`t.source_warehouse_id`, type: 'uuid', prefix: 'wh' },
+  destination_warehouse_id: { expr: sql`t.destination_warehouse_id`, type: 'uuid', prefix: 'wh' },
+  /** On its way after the day it was expected. */
+  is_overdue: {
+    expr: sql`(t.status in ('in_transit', 'partially_received') and coalesce(t.expected_arrival_on < current_date::text, false))`,
+    type: 'boolean',
+  },
+  expected_arrival_on: { expr: sql`t.expected_arrival_on`, type: 'text' },
+  shipped_at: { expr: sql`t.shipped_at`, type: 'timestamp' },
+};
+const escapeLike = (text: string) => text.replaceAll(/[%_\\]/g, '\\$&');
 
 export function transferHandlers(deps: InventoryDependencies) {
-  async function linesOf(transferId: string): Promise<(Line & { sku: string | null })[]> {
-    const found = await db.execute<Line & { sku: string | null }>(sql`
-      select l.*, v.sku::text as sku from stock_transfer_line l
+  async function linesOf(transferId: string): Promise<NamedLine[]> {
+    const found = await db.execute<NamedLine>(sql`
+      select l.*, v.sku::text as sku, concat_ws(' · ', p.name, v.name) as name
+      from stock_transfer_line l
       join product_variant v on v.id = l.variant_id
+      join product p on p.id = v.product_id
       where l.transfer_id = ${transferId}
       order by l.sort, l.created_at, l.id`);
     return found.rows;
@@ -81,6 +121,7 @@ export function transferHandlers(deps: InventoryDependencies) {
         id: encodePublicId('stl', line.id),
         variant_id: encodePublicId('var', line.variant_id),
         sku: line.sku,
+        name: line.name,
         quantity: line.quantity,
         quantity_received: line.quantity_received,
         quantity_damaged: line.quantity_damaged,
@@ -406,10 +447,7 @@ export function transferHandlers(deps: InventoryDependencies) {
   // -------------------------------------------------------------------------------------------
 
   const list = (async (input, context) => {
-    const resolved = resolveList(input, {
-      sortable: ['created_at', 'number'],
-      defaultSort: [{ field: 'created_at', direction: 'desc' }],
-    });
+    const resolved = resolveList(input, LIST_SPEC);
     const environment = environmentOf(context);
     const source = input.source_warehouse_id
       ? (
@@ -428,7 +466,7 @@ export function transferHandlers(deps: InventoryDependencies) {
     const variant = input.variant_id
       ? (await findVariant(environment.id, input.variant_id, { field: 'variant_id' })).id
       : undefined;
-    const search = input.search?.trim();
+    const like = resolved.search ? `%${escapeLike(resolved.search)}%` : undefined;
     const cursorQuery = {
       op: 'stock_transfer.list',
       filter: {
@@ -436,26 +474,39 @@ export function transferHandlers(deps: InventoryDependencies) {
         source: source ?? null,
         destination: destination ?? null,
         variant: variant ?? null,
-        search: search ?? null,
+        search: resolved.search ?? null,
+        filter: input.filter ?? null,
       },
       sort: resolved.sort,
     };
     const after = resolved.after ? context.cursors.verify(resolved.after, cursorQuery) : undefined;
-    const found = await db.execute<{ id: string; created_at: Date; number: string }>(sql`
-      select t.id, t.created_at, t.number from stock_transfer t
-      where true
+    const base = sql`
+      from stock_transfer t
+      where ${predicateToSql(resolved.filter, FILTERS)}
         ${input.status ? sql`and t.status = ${input.status}` : sql``}
         ${source ? sql`and t.source_warehouse_id = ${source}` : sql``}
         ${destination ? sql`and t.destination_warehouse_id = ${destination}` : sql``}
         ${variant ? sql`and exists (select 1 from stock_transfer_line l where l.transfer_id = t.id and l.variant_id = ${variant})` : sql``}
-        ${search ? sql`and (t.number ilike ${`%${search}%`} or t.tracking_number ilike ${`%${search}%`})` : sql``}
+        ${
+          like
+            ? sql`and (t.number ilike ${like} or t.tracking_number ilike ${like} or exists (
+                select 1 from stock_transfer_line l join product_variant v on v.id = l.variant_id
+                where l.transfer_id = t.id and v.sku::text ilike ${like}))`
+            : sql``
+        }`;
+    const found = await db.execute<{ id: string; created_at: Date; number: string }>(sql`
+      select t.id, t.created_at, t.number ${base}
         ${after ? sql`and ${keysetWhere(resolved.sort, after, SORT)}` : sql``}
       order by ${orderBy(resolved.sort, SORT)}
       limit ${resolved.first + 1}`);
     const page = buildPage(found.rows, resolved, cursorQuery, context.cursors);
     const items: StockTransfer[] = [];
     for (const row of page.items) items.push(await present(await load(stt(row.id), false)));
-    return { items, page_info: page.page_info };
+    return {
+      items,
+      page_info: page.page_info,
+      ...(resolved.includeTotal ? { total_count: await countOf(base) } : {}),
+    };
   }) satisfies OperationHandler<typeof stockTransferList>;
 
   const get = (async (input) => present(await load(input.id, false))) satisfies OperationHandler<

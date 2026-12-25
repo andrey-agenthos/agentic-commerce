@@ -210,4 +210,35 @@ describe('stock transfers (F10.9)', () => {
     );
     expect(listed.items.map((item) => item.id)).toEqual([received.id]);
   });
+
+  it('lists by several statuses, overdue arrival, SKU and total, and names the lines', async () => {
+    const v = await variant(9, a);
+    const make = async (body: Json) =>
+      ok<Transfer>(
+        await post('/stock-transfer', {
+          source_warehouse_id: a,
+          destination_warehouse_id: b,
+          lines: [{ variant_id: v, quantity: 1 }],
+          ...body,
+        }),
+        201,
+      );
+    const late = await make({ ship_now: true, expected_arrival_on: '2020-01-02' });
+    const draft = await make({ expected_arrival_on: '2020-01-02' });
+    const onTime = await make({ ship_now: true, expected_arrival_on: '2999-01-02' });
+    const sku = (late.lines[0] as unknown as { sku: string }).sku;
+    expect((late.lines[0] as unknown as { name: string }).name).toMatch(/^Item/);
+
+    type Listed = { items: Transfer[]; total_count: number };
+    const list = async (filter: Json) =>
+      ok<Listed>(
+        await get(`/stock-transfer?include_total=true&search=${sku}&filter=${flt(filter)}`),
+      );
+    const open = await list({ status: { in: ['draft', 'in_transit'] } });
+    expect(open.items.map((item) => item.id)).toEqual([onTime.id, draft.id, late.id]);
+    expect(open.total_count).toBe(3);
+    const overdue = await list({ is_overdue: { eq: true } });
+    expect(overdue.items.map((item) => item.id)).toEqual([late.id]);
+    expect((await list({ source_warehouse_id: { in: [b] } })).total_count).toBe(0);
+  });
 });

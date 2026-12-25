@@ -205,4 +205,30 @@ describe('stocktakes (F10.10)', () => {
     expect((await stockOf(counted))?.quantity_on_hand).toBe(6);
     expect((await stockOf(skipped))?.quantity_on_hand).toBe(7);
   });
+
+  it('lists by status and name with the total, and returns public ids in the scope', async () => {
+    const v = await variant(3);
+    const name = uniqueName('Shelf 100%');
+    const take = ok<{ id: string; scope: Json }>(
+      await post('/stocktake', {
+        warehouse_id: wh,
+        name,
+        scope: { type: 'partial', variant_ids: [v], product_type_ids: [typeId] },
+      }),
+      201,
+    );
+    expect(take.scope).toEqual({ type: 'partial', variant_ids: [v], product_type_ids: [typeId] });
+    const list = async (filter: Json) =>
+      ok<{ items: { id: string }[]; total_count: number }>(
+        await get(
+          `/stocktake?include_total=true&search=${encodeURIComponent(name)}&filter=${flt(filter)}`,
+        ),
+      );
+    const drafts = await list({ status: { in: ['draft', 'counting'] } });
+    expect(drafts.items.map((item) => item.id)).toEqual([take.id]);
+    expect(drafts.total_count).toBe(1);
+    expect((await list({ status: { in: ['completed'] } })).items).toEqual([]);
+    // The scope as returned can be sent back.
+    ok(await app.call(admin, 'PATCH', `/stocktake/${take.id}`, { scope: take.scope }));
+  });
 });

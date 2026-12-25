@@ -37,6 +37,8 @@ export const StocktakeLineSchema = z.object({
   id: z.string(),
   variant_id: z.string(),
   sku: z.string().nullable(),
+  /** Product and variant name. */
+  name: z.string(),
   bin_location: z.string().nullable(),
   /** Null for a blind count when the caller lacks `inventory:stocktake_approve`. */
   expected_quantity: z.number().int().nullable(),
@@ -84,7 +86,8 @@ export const stocktakeList = registry.define({
   surface: 'admin',
   kind: 'list',
   title: 'List stocktakes',
-  summary: 'Counting sessions, newest first. Narrow with `warehouse_id` and `status`.',
+  summary:
+    'Counting sessions, newest first. Narrow with `warehouse_id` and `status`; `filter` takes status, warehouse_id, created_at, started_at and completed_at; `search` matches the number and the name.',
   input: listInput({
     warehouse_id: Reference.optional(),
     status: z.enum(STOCKTAKE_STATUS_VALUES).optional(),

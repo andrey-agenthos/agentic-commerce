@@ -5,6 +5,7 @@ import {
   inventoryError,
   MAX_STOCKTAKE_LINES,
   resolveList,
+  type ListSpec,
   type Stocktake,
   type StocktakeDetail,
   type stocktakeCancel,
@@ -21,12 +22,14 @@ import {
   type stocktakeUpdate,
 } from '@commerce/contracts';
 import { db, newId, schema, sql, type SQL } from '@commerce/db';
+import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
 import { emit, environmentOf, notFound, writeAudit } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { findVariant } from '../products/support.js';
 import { findWarehouse } from '../warehouses/warehouse.handlers.js';
 import { StockChangeSet, toScaled } from './ledger.js';
+import { countOf } from './list-count.js';
 import type { InventoryDependencies } from './ports.js';
 import { findReason } from './reasons.js';
 import { ensureStockRow, lockStock } from './stock-locks.js';
@@ -36,13 +39,35 @@ import { ensureStockRow, lockStock } from './stock-locks.js';
 // movements between the snapshot and the moment the line was counted (§8.10).
 
 type Take = schema.StocktakeRow;
-type Line = schema.StocktakeLineRow & { sku: string | null };
+type Line = schema.StocktakeLineRow & { sku: string | null; name: string };
 type Scope = schema.StocktakeScope;
 
 const stc = (id: string) => encodePublicId('stc', id);
 const scl = (id: string) => encodePublicId('scl', id);
 const iso = (value: Date | null) => (value ? new Date(value).toISOString() : null);
 const SORT: SortColumns = { id: sql`t.id`, created_at: sql`t.created_at` };
+const LIST_SPEC: ListSpec = {
+  filters: {
+    status: ['eq', 'in'],
+    warehouse_id: ['eq', 'in'],
+    created_at: ['gt', 'gte', 'lt', 'lte', 'between'],
+    started_at: ['gt', 'gte', 'lt', 'lte', 'between'],
+    completed_at: ['gt', 'gte', 'lt', 'lte', 'between'],
+  },
+  sortable: ['created_at'],
+  defaultSort: [{ field: 'created_at', direction: 'desc' }],
+};
+const FILTERS: FilterColumns = {
+  id: { expr: sql`t.id`, type: 'uuid', prefix: 'stc' },
+  created_at: { expr: sql`t.created_at`, type: 'timestamp' },
+  updated_at: { expr: sql`t.updated_at`, type: 'timestamp' },
+  external_reference: { expr: sql`null::text`, type: 'text' },
+  status: { expr: sql`t.status`, type: 'text' },
+  warehouse_id: { expr: sql`t.warehouse_id`, type: 'uuid', prefix: 'wh' },
+  started_at: { expr: sql`t.started_at`, type: 'timestamp' },
+  completed_at: { expr: sql`t.completed_at`, type: 'timestamp' },
+};
+const escapeLike = (text: string) => text.replaceAll(/[%_\\]/g, '\\$&');
 
 function stateTransition(from: string, to: string): ApiError {
   return new ApiError({ code: 'STATE_TRANSITION', field: 'status', details: { from, to } });
@@ -68,7 +93,15 @@ export function stocktakeHandlers(deps: InventoryDependencies) {
       name: row.name,
       warehouse_id: encodePublicId('wh', row.warehouse_id),
       status: row.status,
-      scope: row.scope,
+      scope: {
+        ...row.scope,
+        ...(row.scope.variant_ids
+          ? { variant_ids: row.scope.variant_ids.map((id) => encodePublicId('var', id)) }
+          : {}),
+        ...(row.scope.product_type_ids
+          ? { product_type_ids: row.scope.product_type_ids.map((id) => encodePublicId('pty', id)) }
+          : {}),
+      },
       is_blind: row.is_blind,
       include_zero_stock: row.include_zero_stock,
       snapshot_at: iso(row.snapshot_at),
@@ -89,8 +122,10 @@ export function stocktakeHandlers(deps: InventoryDependencies) {
 
   async function linesOf(id: string): Promise<Line[]> {
     const found = await db.execute<Line>(sql`
-      select l.*, v.sku::text as sku from stocktake_line l
+      select l.*, v.sku::text as sku, concat_ws(' · ', p.name, v.name) as name
+      from stocktake_line l
       join product_variant v on v.id = l.variant_id
+      join product p on p.id = v.product_id
       where l.stocktake_id = ${id}
       order by l.bin_location nulls last, v.sku, l.id`);
     return found.rows;
@@ -110,6 +145,7 @@ export function stocktakeHandlers(deps: InventoryDependencies) {
           id: scl(line.id),
           variant_id: encodePublicId('var', line.variant_id),
           sku: line.sku,
+          name: line.name,
           bin_location: line.bin_location,
           expected_quantity: hide ? null : line.expected_quantity,
           counted_quantity: line.counted_quantity,
@@ -343,10 +379,8 @@ export function stocktakeHandlers(deps: InventoryDependencies) {
   // -------------------------------------------------------------------------------------------
 
   const list = (async (input, context) => {
-    const resolved = resolveList(input, {
-      sortable: ['created_at'],
-      defaultSort: [{ field: 'created_at', direction: 'desc' }],
-    });
+    const resolved = resolveList(input, LIST_SPEC);
+    const like = resolved.search ? `%${escapeLike(resolved.search)}%` : undefined;
     const warehouseId = input.warehouse_id
       ? (
           await findWarehouse(environmentOf(context).id, input.warehouse_id, {
@@ -356,22 +390,34 @@ export function stocktakeHandlers(deps: InventoryDependencies) {
       : undefined;
     const cursorQuery = {
       op: 'stocktake.list',
-      filter: { warehouse: warehouseId ?? null, status: input.status ?? null },
+      filter: {
+        warehouse: warehouseId ?? null,
+        status: input.status ?? null,
+        search: resolved.search ?? null,
+        filter: input.filter ?? null,
+      },
       sort: resolved.sort,
     };
     const after = resolved.after ? context.cursors.verify(resolved.after, cursorQuery) : undefined;
-    const found = await db.execute<{ id: string; created_at: Date }>(sql`
-      select t.id, t.created_at from stocktake t
-      where true
+    const base = sql`
+      from stocktake t
+      where ${predicateToSql(resolved.filter, FILTERS)}
         ${warehouseId ? sql`and t.warehouse_id = ${warehouseId}` : sql``}
         ${input.status ? sql`and t.status = ${input.status}` : sql``}
+        ${like ? sql`and (t.number ilike ${like} or t.name ilike ${like})` : sql``}`;
+    const found = await db.execute<{ id: string; created_at: Date }>(sql`
+      select t.id, t.created_at ${base}
         ${after ? sql`and ${keysetWhere(resolved.sort, after, SORT)}` : sql``}
       order by ${orderBy(resolved.sort, SORT)}
       limit ${resolved.first + 1}`);
     const page = buildPage(found.rows, resolved, cursorQuery, context.cursors);
     const items: Stocktake[] = [];
     for (const row of page.items) items.push(present(await load(stc(row.id), false)));
-    return { items, page_info: page.page_info };
+    return {
+      items,
+      page_info: page.page_info,
+      ...(resolved.includeTotal ? { total_count: await countOf(base) } : {}),
+    };
   }) satisfies OperationHandler<typeof stocktakeList>;
 
   const get = (async (input, context) =>
