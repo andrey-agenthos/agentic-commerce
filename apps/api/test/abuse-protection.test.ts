@@ -313,8 +313,11 @@ describe('credential-stuffing challenge (BR-F01-23, AC-F01-50)', () => {
 
 describe('timing equalization (BR-F01-16, AC-F01-07)', () => {
   it('answers an unknown email like a wrong password, in the same time', async () => {
-    const email = 'timing@example.com';
-    await account(email, '10.0.4.1');
+    // Nine interleaved pairs, alternating which side goes first, compared by the median of the
+    // per-pair differences: one slow request (other test files load the CPU) cannot decide it.
+    // Three accounts take three wrong passwords each, so none reaches the 5-failure lockout tier.
+    const accounts = ['timing-0@example.com', 'timing-1@example.com', 'timing-2@example.com'];
+    for (const [n, email] of accounts.entries()) await account(email, `10.0.4.${n + 1}`);
     const sample = async (address: string, ip: string) => {
       const started = performance.now();
       const response = await signIn(address, WRONG, ip);
@@ -324,20 +327,23 @@ describe('timing equalization (BR-F01-16, AC-F01-07)', () => {
         status: response.statusCode,
       };
     };
-    const wrong: number[] = [];
-    const unknown: number[] = [];
+    const differences: number[] = [];
     let lastWrong;
     let lastUnknown;
-    for (let i = 0; i < 4; i++) {
-      // The lockout tier of the real account stays below 5 failures.
-      lastWrong = await sample(email, `10.0.4.${10 + i}`);
-      lastUnknown = await sample(`nobody-${i}@example.com`, `10.0.4.${20 + i}`);
-      wrong.push(lastWrong.ms);
-      unknown.push(lastUnknown.ms);
+    for (let i = 0; i < 9; i++) {
+      const wrong = () => sample(accounts[i % 3] as string, `10.0.4.${10 + i}`);
+      const unknown = () => sample(`nobody-${i}@example.com`, `10.0.4.${30 + i}`);
+      if (i % 2 === 0) {
+        lastWrong = await wrong();
+        lastUnknown = await unknown();
+      } else {
+        lastUnknown = await unknown();
+        lastWrong = await wrong();
+      }
+      differences.push(lastWrong.ms - lastUnknown.ms);
     }
-    const median = (values: number[]) =>
-      [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
-    expect(Math.abs(median(wrong) - median(unknown))).toBeLessThan(50);
+    const median = [...differences].sort((a, b) => a - b)[4] ?? 0;
+    expect(Math.abs(median)).toBeLessThan(50);
     expect(lastWrong?.status).toBe(lastUnknown?.status);
     expect(lastWrong?.body).toMatchObject({ errors: [{ code: 'INVALID_CREDENTIALS' }] });
     expect(lastUnknown?.body).toMatchObject({ errors: [{ code: 'INVALID_CREDENTIALS' }] });
