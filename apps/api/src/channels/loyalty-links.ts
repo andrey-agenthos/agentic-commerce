@@ -44,4 +44,13 @@ export class DatabaseLoyaltyChannels implements LoyaltyChannels {
       .limit(1);
     return store?.url ?? null;
   }
+
+  async timezone(environmentId: string): Promise<string> {
+    const [row] = await db
+      .select({ timezone: schema.storeSettings.timezone })
+      .from(schema.storeSettings)
+      .where(eq(schema.storeSettings.environment_id, environmentId))
+      .limit(1);
+    return row?.timezone ?? 'UTC';
+  }
 }

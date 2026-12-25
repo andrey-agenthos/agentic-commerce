@@ -251,9 +251,9 @@ async function earnReview(environment: Environment, program: Program, work: Even
   }
 }
 
-type AwardSource = {
+export type AwardSource = {
   key: string;
-  sourceType: 'review' | 'consent';
+  sourceType: 'review' | 'consent' | 'birthday';
   sourceId: string;
   publicSourceId: string;
 };
@@ -262,7 +262,7 @@ type AwardSource = {
  * One fixed award of a non-purchase rule, within its per-member caps, budget and `max_balance`
  * (truncated, BR-F20-17/18); the rule row is locked so concurrent awards respect the budget.
  */
-async function awardFixed(
+export async function awardFixed(
   environment: Environment,
   program: Program,
   memberId: string,

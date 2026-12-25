@@ -144,6 +144,35 @@ describe('loyalty enrollment by customer events (F20.1)', () => {
   });
 });
 
+describe('loyalty birth date changes (F20.4 E11)', () => {
+  it('stamps birth_date_changed_at when the birth date of a member changes', async () => {
+    const person = await customer(false);
+    await handle(
+      customerEvent('customer.created', person, { is_guest_profile: false, status: 'active' }),
+    );
+    const changedAt = () =>
+      runInScope(
+        scope,
+        async () =>
+          (
+            await db.execute<{ birth_date_changed_at: Date | string | null }>(
+              sql`select birth_date_changed_at from loyalty_member where customer_id = ${person}`,
+            )
+          ).rows[0]?.birth_date_changed_at ?? null,
+      );
+    await handle({
+      ...customerEvent('customer.updated', person, { is_guest_profile: false, status: 'active' }),
+      changes: { first_name: ['A', 'B'] },
+    } as EventEnvelope);
+    expect(await changedAt()).toBeNull();
+    await handle({
+      ...customerEvent('customer.updated', person, { is_guest_profile: false, status: 'active' }),
+      changes: { birth_date: [null, '1990-06-15'] },
+    } as EventEnvelope);
+    expect(new Date(String(await changedAt())).toISOString()).toBe('2026-12-20T10:00:00.000Z');
+  });
+});
+
 describe('loyalty order work (F20.3)', () => {
   it('queues each order event once for the points job', async () => {
     const orderId = newId();

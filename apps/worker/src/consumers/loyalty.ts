@@ -7,6 +7,8 @@ import { emitEvent, type ConsumerDefinition } from '@commerce/events';
  * - `customer.created` / `customer.updated` of a registered, active customer enroll them when the
  *   program is active and enrolls automatically (a guest converted to an account counts too). A
  *   customer who opted out is not enrolled again.
+ * - `customer.updated` with a new `birth_date` stamps `birth_date_changed_at` (F20.4 E11: birthday
+ *   points wait until the date has been stable for the rule's `birth_date_stable_days`).
  * - `customer.deleted` closes the member. Expiring the remaining points is the ledger's (F20.2).
  * - F18 order events are queued for the API points job (F20.3, `queueOrderWork`).
  */
@@ -38,6 +40,18 @@ function memberEvent(
 export async function enrollFromCustomerEvent(envelope: EventEnvelope): Promise<boolean> {
   const data = (envelope.data ?? {}) as CustomerData;
   const customerId = decodePublicId('cus', String(data.id));
+  if (
+    customerId &&
+    envelope.type === 'customer.updated' &&
+    'birth_date' in (envelope.changes ?? {})
+  ) {
+    await db.execute(sql`
+      update loyalty_member
+         set birth_date_changed_at = ${envelope.occurred_at}::timestamptz,
+             version = version + 1, updated_at = now(),
+             updated_by_type = 'system', updated_by_id = null
+       where customer_id = ${customerId}::uuid`);
+  }
   if (!customerId || data.is_guest_profile !== false || data.status !== 'active') return false;
   const inserted = await db.execute<{
     id: string;

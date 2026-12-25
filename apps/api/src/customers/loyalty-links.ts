@@ -59,4 +59,31 @@ export class DatabaseLoyaltyCustomers implements LoyaltyCustomers {
       .limit(limit);
     return rows.map((row) => row.id);
   }
+
+  async birthdays(
+    environmentId: string,
+    ids: readonly string[],
+    monthDays: readonly string[],
+  ): Promise<Map<string, string>> {
+    if (ids.length === 0 || monthDays.length === 0) return new Map();
+    const c = schema.customer;
+    const rows = await db
+      .select({ id: c.id, birth_date: c.birth_date })
+      .from(c)
+      .where(
+        and(
+          eq(c.environment_id, environmentId),
+          inArray(c.id, [...ids]),
+          eq(c.is_guest_profile, false),
+          eq(c.status, 'active'),
+          sql`to_char(${c.birth_date}, 'MM-DD') in (${sql.join(
+            monthDays.map((monthDay) => sql`${monthDay}`),
+            sql`, `,
+          )})`,
+        ),
+      );
+    return new Map(
+      rows.flatMap((row) => (row.birth_date ? [[row.id, row.birth_date] as const] : [])),
+    );
+  }
 }

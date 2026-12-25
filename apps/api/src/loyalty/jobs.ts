@@ -3,7 +3,9 @@ import { and, db, eq, inArray, runCrossEnv, runInScope, schema, sql } from '@com
 import { emit } from '../attributes/support.js';
 import { jobContext } from '../checkout/auto-complete.js';
 import type { OperationHandlers } from '../gateway/handlers.js';
+import { awardBirthdays } from './birthdays.js';
 import { awardSignups, drainEventWork } from './engagement.js';
+import { resolveLoyaltyDependencies, type LoyaltyDependencies } from './ports.js';
 import { drainOrderWork } from './order-earn.js';
 import { referralTick } from './referrals.js';
 import { releaseExpiredHolds } from './checkout-points.js';
@@ -39,6 +41,7 @@ export type PointsTickResult = {
 export async function loyaltyPointsTick(
   now: Date = new Date(),
   handlers?: OperationHandlers,
+  deps: Pick<LoyaltyDependencies, 'customers' | 'channels'> = resolveLoyaltyDependencies(),
 ): Promise<PointsTickResult> {
   const environments = await runCrossEnv('loyalty_points_scan', async () => {
     const found = await db.execute<Environment>(sql`
@@ -55,7 +58,7 @@ export async function loyaltyPointsTick(
         organizationId: environment.organization_id,
         environmentId: environment.id,
       },
-      () => tickEnvironment(environment, now, handlers),
+      () => tickEnvironment(environment, now, handlers, deps),
     );
     total.released += result.released;
     total.expired += result.expired;
@@ -68,7 +71,8 @@ export async function loyaltyPointsTick(
 async function tickEnvironment(
   environment: Environment,
   now: Date,
-  handlers?: OperationHandlers,
+  handlers: OperationHandlers | undefined,
+  deps: Pick<LoyaltyDependencies, 'customers' | 'channels'>,
 ): Promise<PointsTickResult> {
   const [program] = await db.select().from(schema.loyaltyProgram).limit(1);
   if (!program) return { released: 0, expired: 0, warned: 0 };
@@ -76,6 +80,8 @@ async function tickEnvironment(
   if (handlers) await drainOrderWork(handlers, environment, program, now);
   // F20.4: signup bonuses of members who joined while the rule was live.
   await awardSignups(environment, program, now);
+  // F20.4 / F20.7: birthday points and the tier's birthday gift.
+  await awardBirthdays(deps, environment, program, now);
   await drainEventWork(environment, program, now);
   const released = await releasePending(environment, program, now);
   const expired =

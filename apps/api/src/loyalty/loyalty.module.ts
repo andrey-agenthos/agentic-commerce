@@ -216,7 +216,7 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     // F20.2 §8.6: release, expiry and expiry warnings of points.
     this.#points = startJobProcessor(
       LOYALTY_POINTS_JOB,
-      () => loyaltyPointsTick(new Date(), this.handlers),
+      () => loyaltyPointsTick(new Date(), this.handlers, this.deps),
       {
         connection,
         onError: (error: unknown) => {

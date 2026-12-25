@@ -29,6 +29,15 @@ export interface LoyaltyCustomers {
    * insensitive), for the members search (§12.3).
    */
   search(environmentId: string, text: string, limit: number): Promise<string[]>;
+  /**
+   * F20.4 birthday points: raw customer id → birth date (`YYYY-MM-DD`) of the active, registered
+   * customers among `ids` whose birthday (month and day) is one of `monthDays` (`MM-DD`).
+   */
+  birthdays(
+    environmentId: string,
+    ids: readonly string[],
+    monthDays: readonly string[],
+  ): Promise<Map<string, string>>;
 }
 
 export interface LoyaltyChannels {
@@ -38,6 +47,8 @@ export interface LoyaltyChannels {
   resolve(environmentId: string, ref: string): Promise<string | undefined>;
   /** The storefront URL of a channel (its own base URL, else the store's), for share links. */
   storefrontUrl(channelId: string): Promise<string | null>;
+  /** The store's IANA time zone (F05 store settings), for the days of birthday points. */
+  timezone(environmentId: string): Promise<string>;
 }
 
 export type LoyaltyDependencies = {
