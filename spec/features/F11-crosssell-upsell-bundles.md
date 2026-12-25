@@ -2116,7 +2116,7 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
   - `copurchase.stats` (`GET /product/{product_id}/copurchase-stats`, `signal`, `window_days` default the long window of the signal, `limit ≤ 100`).
   - Runs are listed, read and cancelled (while queued) with F11.4's `merchandising_job.list/get/cancel`; filter `job_type = copurchase_mining`.
   - `relation.evidence` (`GET /relation-evidence`) returns the long-window co-purchase, co-view, co-cart and view-then-buy rows and the classification. `rules_matching`, `embedding_cosine` and `llm` are empty: the F11.4 rules matching the pair are not looked up yet, and embeddings and the LLM judge come with F11.10 and F11.11.
-- **Not built.** The F19 session adapter; per-channel statistics; per-day incremental buckets and the separate weekly full run; `rules_matching` in `relation.evidence`; the F11.4 ranking key `copurchase_lift` (still compares equal); BR-F11-07 re-suggestion after a fingerprint change; the §8.7.1 feedback buckets (F11.12); the co-purchase settings section of the dashboard (F11.18); and the E8 small-store notice.
+- **Not built.** The F19 session adapter; per-channel statistics; per-day incremental buckets and the separate weekly full run; `rules_matching` in `relation.evidence`; BR-F11-07 re-suggestion after a fingerprint change; the §8.7.1 feedback buckets (F11.12); the co-purchase settings section of the dashboard (F11.18); and the E8 small-store notice.
 
 **F11.7 recommendation read path as built.** Builds on the MVP above (same `recommendations.get` contract, only fields added) in `apps/api/src/merchandising/recommend.ts` (pipeline and handlers), `recommend-rank.ts` (pure ordering, diversity, variant and reason choice) and `recommend-cache.ts`.
 
