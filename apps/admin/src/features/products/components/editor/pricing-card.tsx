@@ -13,10 +13,11 @@ type PricingCardProps = {
   channels: readonly PricedChannel[];
   canReadCost: boolean;
   locale: string;
+  managed?: boolean;
 };
 
 /** Prices per channel, SKU, barcode, weight and inventory of the single variant of a product (§12.3.4). */
-export function PricingCard({ channels, canReadCost, locale }: PricingCardProps) {
+export function PricingCard({ channels, canReadCost, locale, managed = false }: PricingCardProps) {
   const t = useT();
   const { control } = useFormContext();
   const listed = useWatch({ control, name: 'channel_listings' }) as ListingValue[];
@@ -25,7 +26,13 @@ export function PricingCard({ channels, canReadCost, locale }: PricingCardProps)
   const check = checkGtin(gtin);
   return (
     <Card title={t(m.cards.pricing)} control={control} fields={['variant', 'channel_listings']}>
-      <PriceTable prefix="variant." channels={rows} canReadCost={canReadCost} locale={locale} />
+      <PriceTable
+        prefix="variant."
+        channels={rows}
+        canReadCost={canReadCost}
+        locale={locale}
+        managed={managed}
+      />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <TextField name="variant.sku" label={t(m.variant.sku)} mono max={64} />
         <TextField

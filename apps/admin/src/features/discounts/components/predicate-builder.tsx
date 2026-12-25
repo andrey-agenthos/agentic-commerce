@@ -16,7 +16,7 @@ import {
   Switch,
   Textarea,
 } from '../../../shared/ui';
-import { entitySearch, type Client } from '../api/search';
+import { entityNames, entitySearch, type Client } from '../api/search';
 import { builderMessages as m } from '../lib/builder-messages';
 import {
   appendAt,
@@ -479,6 +479,19 @@ function ValueEditor({
   const t = useT();
   const ids = asArray(value).map(String);
   const [picked, setPicked] = useState<PickerOption[]>(() => ids.map((id) => ({ id, label: id })));
+  // Saved conditions hold ids only: their names are looked up.
+  const unnamed = picked.flatMap((option) => (option.label === option.id ? [option.id] : []));
+  const entity = spec.entity ?? 'product';
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  const names = useQuery({
+    queryKey: ['promotion-predicate-entity', client.environmentId, entity, 'names', unnamed],
+    queryFn: ({ signal }) => entityNames(client, entity, unnamed, signal),
+    enabled: spec.value === 'ids' && unnamed.length > 0,
+    staleTime: 60_000,
+  });
+  const shown = picked.map(
+    (option) => names.data?.find((found) => found.id === option.id) ?? option,
+  );
   const ranged = op === 'between';
 
   switch (spec.value) {
@@ -488,9 +501,9 @@ function ValueEditor({
           label={t(m.predicate.value)}
           multiple
           disabled={readOnly}
-          value={picked}
-          queryKey={['promotion-predicate-entity', spec.entity]}
-          search={entitySearch(client, spec.entity ?? 'product')}
+          value={shown}
+          queryKey={['promotion-predicate-entity', client.environmentId, entity]}
+          search={entitySearch(client, entity)}
           onChange={(next) => {
             setPicked(next);
             onChange(next.map((option) => option.id));

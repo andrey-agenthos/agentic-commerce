@@ -36,5 +36,6 @@ export { SuggestionsPage } from './pages/suggestions-page';
 export { suggestionMessages } from './lib/suggestion-messages';
 export { suggestionFilter, suggestionsSearchSchema } from './lib/suggestion-search';
 export { BundleCard } from './components/bundle-card';
+export { usePriceManaged } from './api/bundle-queries';
 export { bundleMargin } from './lib/bundle-form';
 export { bundleMessages } from './lib/bundle-messages';

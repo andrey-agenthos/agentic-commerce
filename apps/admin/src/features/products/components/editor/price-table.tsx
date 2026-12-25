@@ -19,6 +19,8 @@ type PriceTableProps = {
   /** Read-only prices from the server (discounted, prior, purchasable), by channel. */
   listings?: readonly VariantChannelListing[];
   locale: string;
+  /** The price follows the items of the bundle (F11 BR-F11-20): price and compare-at are read-only. */
+  managed?: boolean;
 };
 
 function PriceInput({ name, label, disabled }: { name: string; label: string; disabled: boolean }) {
@@ -60,6 +62,7 @@ export function PriceTable({
   canReadCost,
   listings = [],
   locale,
+  managed = false,
 }: PriceTableProps) {
   const t = useT();
   const readOnly = useReadOnly();
@@ -71,164 +74,172 @@ export function PriceTable({
     return <p className="text-muted-fg text-sm">{t(m.pricing.addToChannel)}</p>;
   }
   return (
-    <table className="w-full text-sm">
-      <caption className="sr-only">{t(m.pricing.channelPrices)}</caption>
-      <thead>
-        <tr className="text-muted-fg text-left text-xs">
-          <th scope="col" className="py-1 pr-2 font-medium">
-            {t(m.pricing.channel)}
-          </th>
-          <th scope="col" className="px-1 font-medium">
-            {t(m.pricing.price)}
-          </th>
-          <th scope="col" className="px-1 font-medium">
-            {t(m.pricing.compareAt)}
-          </th>
-          {canReadCost ? (
+    <>
+      {managed ? <p className="text-muted-fg text-xs">{t(m.pricingExtra.managed)}</p> : null}
+      <table className="w-full text-sm">
+        <caption className="sr-only">{t(m.pricing.channelPrices)}</caption>
+        <thead>
+          <tr className="text-muted-fg text-left text-xs">
+            <th scope="col" className="py-1 pr-2 font-medium">
+              {t(m.pricing.channel)}
+            </th>
             <th scope="col" className="px-1 font-medium">
-              {t(m.pricing.cost)}
+              {t(m.pricing.price)}
             </th>
-          ) : null}
-          <th scope="col" className="px-1 font-medium">
-            {t(m.pricing.available)}
-          </th>
-          {canReadCost ? (
-            <th scope="col" className="px-1 text-right font-medium">
-              {t(m.pricing.margin)}
+            <th scope="col" className="px-1 font-medium">
+              {t(m.pricing.compareAt)}
             </th>
-          ) : null}
-        </tr>
-      </thead>
-      <tbody>
-        {channels.map((channel) => {
-          const index = rows.findIndex((row) => row.channel === channel.id);
-          const row = rows[index];
-          const label = t(productMessages.channelLabel, { name: channel.name, code: channel.code });
-          const server = listings.find((item) => item.channel === channel.id);
-          if (!row) {
+            {canReadCost ? (
+              <th scope="col" className="px-1 font-medium">
+                {t(m.pricing.cost)}
+              </th>
+            ) : null}
+            <th scope="col" className="px-1 font-medium">
+              {t(m.pricing.available)}
+            </th>
+            {canReadCost ? (
+              <th scope="col" className="px-1 text-right font-medium">
+                {t(m.pricing.margin)}
+              </th>
+            ) : null}
+          </tr>
+        </thead>
+        <tbody>
+          {channels.map((channel) => {
+            const index = rows.findIndex((row) => row.channel === channel.id);
+            const row = rows[index];
+            const label = t(productMessages.channelLabel, {
+              name: channel.name,
+              code: channel.code,
+            });
+            const server = listings.find((item) => item.channel === channel.id);
+            if (!row) {
+              return (
+                <tr key={channel.id}>
+                  <th scope="row" className="py-1 pr-2 text-left font-normal">
+                    {label}
+                  </th>
+                  <td colSpan={canReadCost ? 5 : 3}>
+                    <Button
+                      type="button"
+                      disabled={readOnly}
+                      onClick={() => {
+                        field.onChange([
+                          ...rows,
+                          {
+                            channel: channel.id,
+                            currency: channel.currency,
+                            price: '',
+                            compare_at: '',
+                            cost: '',
+                            is_available_for_purchase: true,
+                          } satisfies PriceRow,
+                        ]);
+                      }}
+                    >
+                      {t(m.pricingExtra.setPrice, { channel: label })}
+                    </Button>
+                  </td>
+                </tr>
+              );
+            }
+            const warnings = priceWarnings(row);
+            const margin = marginPercent(row.price, row.cost);
+            const at = `${name}.${String(index)}`;
             return (
-              <tr key={channel.id}>
+              <tr key={channel.id} className="align-top">
                 <th scope="row" className="py-1 pr-2 text-left font-normal">
                   {label}
+                  <span className="text-muted-fg block text-xs">{channel.currency}</span>
+                  {server ? (
+                    <>
+                      {server.discounted_price !== null ? (
+                        <span className="text-muted-fg block text-xs">
+                          {t(m.pricingExtra.discountedLabel, {
+                            price: money(locale, server.currency, server.discounted_price),
+                          })}
+                        </span>
+                      ) : null}
+                      {server.prior_price !== null ? (
+                        <span className="text-muted-fg block text-xs">
+                          {t(m.pricingExtra.prior, {
+                            price: money(locale, server.currency, server.prior_price),
+                          })}
+                        </span>
+                      ) : null}
+                      {server.purchasable ? null : (
+                        <span className="text-warn-fg block text-xs">
+                          {t(m.pricing.notPurchasable, {
+                            reason: server.unpurchasable_reason
+                              ? t(m.pricing.reasons[server.unpurchasable_reason])
+                              : '',
+                          })}
+                        </span>
+                      )}
+                    </>
+                  ) : null}
                 </th>
-                <td colSpan={canReadCost ? 5 : 3}>
-                  <Button
-                    type="button"
-                    disabled={readOnly}
-                    onClick={() => {
-                      field.onChange([
-                        ...rows,
-                        {
-                          channel: channel.id,
-                          currency: channel.currency,
-                          price: '',
-                          compare_at: '',
-                          cost: '',
-                          is_available_for_purchase: true,
-                        } satisfies PriceRow,
-                      ]);
-                    }}
-                  >
-                    {t(m.pricingExtra.setPrice, { channel: label })}
-                  </Button>
-                </td>
-              </tr>
-            );
-          }
-          const warnings = priceWarnings(row);
-          const margin = marginPercent(row.price, row.cost);
-          const at = `${name}.${String(index)}`;
-          return (
-            <tr key={channel.id} className="align-top">
-              <th scope="row" className="py-1 pr-2 text-left font-normal">
-                {label}
-                <span className="text-muted-fg block text-xs">{channel.currency}</span>
-                {server ? (
-                  <>
-                    {server.discounted_price !== null ? (
-                      <span className="text-muted-fg block text-xs">
-                        {t(m.pricingExtra.discountedLabel, {
-                          price: money(locale, server.currency, server.discounted_price),
-                        })}
-                      </span>
-                    ) : null}
-                    {server.prior_price !== null ? (
-                      <span className="text-muted-fg block text-xs">
-                        {t(m.pricingExtra.prior, {
-                          price: money(locale, server.currency, server.prior_price),
-                        })}
-                      </span>
-                    ) : null}
-                    {server.purchasable ? null : (
-                      <span className="text-warn-fg block text-xs">
-                        {t(m.pricing.notPurchasable, {
-                          reason: server.unpurchasable_reason
-                            ? t(m.pricing.reasons[server.unpurchasable_reason])
-                            : '',
-                        })}
-                      </span>
-                    )}
-                  </>
-                ) : null}
-              </th>
-              <td className="px-1 py-1">
-                <PriceInput
-                  name={`${at}.price`}
-                  label={`${t(m.pricing.price)}: ${label}`}
-                  disabled={readOnly}
-                />
-                {warnings.belowCost ? (
-                  <span role="status" className="text-warn-fg block text-xs">
-                    {t(m.pricing.belowCost)}
-                  </span>
-                ) : null}
-              </td>
-              <td className="px-1 py-1">
-                <PriceInput
-                  name={`${at}.compare_at`}
-                  label={`${t(m.pricing.compareAt)}: ${label}`}
-                  disabled={readOnly}
-                />
-                {warnings.compareLow ? (
-                  <span role="status" className="text-warn-fg block text-xs">
-                    {t(m.pricing.compareLow)}
-                  </span>
-                ) : null}
-              </td>
-              {canReadCost ? (
                 <td className="px-1 py-1">
                   <PriceInput
-                    name={`${at}.cost`}
-                    label={`${t(m.pricing.cost)}: ${label}`}
+                    name={`${at}.price`}
+                    label={`${t(m.pricing.price)}: ${label}`}
+                    disabled={readOnly || managed}
+                  />
+                  {warnings.belowCost ? (
+                    <span role="status" className="text-warn-fg block text-xs">
+                      {t(m.pricing.belowCost)}
+                    </span>
+                  ) : null}
+                </td>
+                <td className="px-1 py-1">
+                  <PriceInput
+                    name={`${at}.compare_at`}
+                    label={`${t(m.pricing.compareAt)}: ${label}`}
+                    disabled={readOnly || managed}
+                  />
+                  {warnings.compareLow ? (
+                    <span role="status" className="text-warn-fg block text-xs">
+                      {t(m.pricing.compareLow)}
+                    </span>
+                  ) : null}
+                </td>
+                {canReadCost ? (
+                  <td className="px-1 py-1">
+                    <PriceInput
+                      name={`${at}.cost`}
+                      label={`${t(m.pricing.cost)}: ${label}`}
+                      disabled={readOnly}
+                    />
+                  </td>
+                ) : null}
+                <td className="px-1 py-2">
+                  <Checkbox
+                    aria-label={`${t(m.pricing.available)}: ${label}`}
+                    checked={row.is_available_for_purchase}
                     disabled={readOnly}
+                    onCheckedChange={(checked) => {
+                      field.onChange(
+                        rows.map((item, position) =>
+                          position === index
+                            ? { ...item, is_available_for_purchase: checked }
+                            : item,
+                        ),
+                      );
+                    }}
                   />
                 </td>
-              ) : null}
-              <td className="px-1 py-2">
-                <Checkbox
-                  aria-label={`${t(m.pricing.available)}: ${label}`}
-                  checked={row.is_available_for_purchase}
-                  disabled={readOnly}
-                  onCheckedChange={(checked) => {
-                    field.onChange(
-                      rows.map((item, position) =>
-                        position === index ? { ...item, is_available_for_purchase: checked } : item,
-                      ),
-                    );
-                  }}
-                />
-              </td>
-              {canReadCost ? (
-                <td className="num px-1 py-2 text-right">
-                  {margin === null
-                    ? t(m.pricingExtra.noMargin)
-                    : t(m.pricingExtra.margin, { margin })}
-                </td>
-              ) : null}
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+                {canReadCost ? (
+                  <td className="num px-1 py-2 text-right">
+                    {margin === null
+                      ? t(m.pricingExtra.noMargin)
+                      : t(m.pricingExtra.margin, { margin })}
+                  </td>
+                ) : null}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </>
   );
 }

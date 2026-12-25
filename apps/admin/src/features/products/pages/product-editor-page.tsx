@@ -4,7 +4,7 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
-import { BundleCard } from '../../merchandising';
+import { BundleCard, usePriceManaged } from '../../merchandising';
 import { AddAttributeDialog, EditTypeAttributesDialog } from '../../product-types';
 import { DetailForm, DetailLayout, HistoryPanel } from '../../../shared/form';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
@@ -71,6 +71,7 @@ export function ProductEditor({ product: initial, mode }: EditorProps) {
     initialData: initial,
   });
   const product = mode === 'edit' ? live.data : initial;
+  const priceManaged = usePriceManaged(client, product, mode === 'edit');
   const [history, setHistory] = useState(false);
   const [typeDialog, setTypeDialog] = useState<'add' | 'edit' | null>(null);
 
@@ -240,6 +241,7 @@ export function ProductEditor({ product: initial, mode }: EditorProps) {
                 channels={store.channels}
                 canReadCost={canReadCost}
                 locale={store.locale}
+                managed={priceManaged}
               />
             ) : (
               <VariantsCard
@@ -248,6 +250,7 @@ export function ProductEditor({ product: initial, mode }: EditorProps) {
                 channels={store.channels}
                 canReadCost={canReadCost}
                 canWrite={can(permissions, 'products:write')}
+                priceManaged={priceManaged}
                 base={base}
                 onChanged={changed}
                 onOpen={open}

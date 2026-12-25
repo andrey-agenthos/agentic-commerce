@@ -37,6 +37,8 @@ type VariantsCardProps = {
   channels: readonly Channel[];
   canReadCost: boolean;
   canWrite: boolean;
+  /** The price follows the items of the bundle (F11 BR-F11-20). */
+  priceManaged: boolean;
   base: string;
   onChanged: (product: Product) => void;
   onOpen: (href: string) => void;
@@ -70,6 +72,7 @@ export function VariantsCard({
   channels,
   canReadCost,
   canWrite,
+  priceManaged,
   base,
   onChanged,
   onOpen,
@@ -243,7 +246,7 @@ export function VariantsCard({
     return (
       <Input
         value={value}
-        disabled={!canWrite}
+        disabled={!canWrite || (priceManaged && (cell === 'price' || cell === 'compare_at'))}
         aria-label={t(v.grid.cellLabel, { column: label, name: variant.display_name })}
         aria-invalid={problem ? true : undefined}
         title={problem || undefined}
@@ -287,6 +290,7 @@ export function VariantsCard({
           </Button>
         ) : null}
       </div>
+      {priceManaged ? <p className="text-muted-fg text-xs">{t(m.pricingExtra.managed)}</p> : null}
       <div role="status" aria-live="polite" className="sr-only">
         {announce}
       </div>

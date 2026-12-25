@@ -1,10 +1,10 @@
-import type { Bundle } from '@commerce/contracts';
+import type { Bundle, BundleChoiceGroup } from '@commerce/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { bundleMargin } from '../src/features/merchandising';
 import { renderDashboard } from './dashboard-fixture';
-import { json, page, product, variant } from './products-fixture';
+import { json, listItem, page, product, variant } from './products-fixture';
 
 const CHANNEL = 'chn_pl_prod';
 const PERMISSIONS = ['products:read', 'products:write', 'products:read_cost', 'inventory:read'];
@@ -34,11 +34,13 @@ const GROUP = {
   option_source: 'variants' as const,
   option_variant_ids: ['var_belt'],
   option_product_id: null,
+  option_selector: null as Record<string, unknown> | null,
   min_choices: 1,
   max_choices: 2,
   allow_duplicates: true,
   option_surcharges: {},
   sort_order: 0,
+  translations: [] as BundleChoiceGroup['translations'],
   version: 3,
 };
 
@@ -145,6 +147,12 @@ function render(
               : ITEMS.filter((item) => item.display_name.toLowerCase().includes(search)),
           ),
         );
+      }
+      if (path === '/product' && searchParams.get('filter')?.includes('prd_belts')) {
+        return json(200, page([listItem(9, { id: 'prd_belts', name: 'Leather belts' })]));
+      }
+      if (path === '/promotion/validate-predicate') {
+        return json(200, { valid: true, errors: [], warnings: [], normalized: null });
       }
       if (path.startsWith('/bundle-choice-group')) return json(200, GROUP);
       return json(404, { errors: [{ code: 'NOT_FOUND', message: 'x', message_key: 'x' }] });
@@ -298,6 +306,64 @@ describe('bundle card of the product editor (F11 §12.2)', () => {
         option_surcharges: { var_tie: { [CHANNEL]: '5' } },
       },
     });
+  });
+
+  it('takes the options from conditions and translates the group', async () => {
+    const user = userEvent.setup();
+    const group = {
+      ...GROUP,
+      option_source: 'selector' as const,
+      option_variant_ids: [],
+      option_selector: { field: 'product', op: 'in', value: ['prd_belts'] },
+      translations: [
+        {
+          locale: 'pl',
+          name: 'Paski',
+          description: null,
+          status: 'published' as const,
+          translated_by: 'human' as const,
+          is_outdated: true,
+        },
+      ],
+    };
+    const sent = render({ bundle: bundle({ choice_groups: [group] }) });
+    const view = await card();
+    expect(
+      await view.findByText(/Choose 1 to 2 from Products that match conditions/),
+    ).toBeInTheDocument();
+    await user.click(view.getByRole('button', { name: 'Edit Belts' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    // The saved condition holds an id; its name is looked up.
+    expect(await dialog.findByText('Leather belts')).toBeInTheDocument();
+    expect(dialog.getByText('Outdated')).toBeInTheDocument();
+    const name = dialog.getByDisplayValue('Paski');
+    await user.clear(name);
+    await user.type(name, 'Pasek');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]).toMatchObject({
+      method: 'PATCH',
+      path: '/bundle-choice-group/bcg_1',
+      body: {
+        option_source: 'selector',
+        option_variant_ids: [],
+        option_product_id: null,
+        option_selector: { field: 'product', op: 'in', value: ['prd_belts'] },
+        translations: [{ locale: 'pl', name: 'Pasek', description: null }],
+      },
+    });
+  });
+
+  it('makes a price that follows the items read-only in the pricing table', async () => {
+    const base = bundle();
+    render({ bundle: { ...base, definition: { ...base.definition, price_managed: true } } });
+    expect(
+      await screen.findByText(/The price follows the items of the bundle/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Price: Poland/)).toBeDisabled();
+    expect(screen.getByLabelText(/^Cost: Poland/)).toBeEnabled();
   });
 
   it('does not guess a margin while a cost is unknown', () => {
