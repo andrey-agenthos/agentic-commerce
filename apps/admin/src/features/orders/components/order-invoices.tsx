@@ -75,7 +75,8 @@ export function OrderInvoices({ client, order, canWrite, draft }: Props) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const items = documents.data?.items ?? [];
-  const canRequest = order.available_actions.includes('request_invoice') && canWrite;
+  const canRequest =
+    order.available_actions.includes('request_invoice') && canWrite && order.status !== 'draft';
 
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);

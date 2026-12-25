@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderDashboard } from './dashboard-fixture';
-import { EVENT, json, ORDER, PAGE, SUMMARY } from './order-fixture';
+import { EVENT, INVOICE, json, ORDER, PAGE, SUMMARY } from './order-fixture';
 
 const BASE = '/demo/webshop/production';
 
@@ -174,6 +174,8 @@ function render(path: string, draft: unknown, permissions: string[], calls: Call
       if (url === '/env/api/order/ord_d1/notes') return json(201, EVENT);
       if (url.startsWith('/env/api/draft-order/ord_d1/complete'))
         return json(200, { ...ORDER, id: 'ord_9' });
+      if (url.startsWith('/env/api/draft-order/ord_d1/send-invoice')) return json(201, INVOICE);
+      if (url.startsWith('/env/api/order-invoice')) return json(200, { items: [], ...PAGE });
       if (url.startsWith('/env/api/draft-order/ord_d1/'))
         return json(200, { ...DRAFT, version: 4, draft: { ...DRAFT_STATE, missing: [] } });
       if (url.startsWith('/env/api/draft-order/ord_d1')) return json(200, draft);
@@ -394,6 +396,22 @@ describe('draft orders (F18.4, §12.6)', () => {
     await userEvent.type(screen.getByLabelText('Add a note for your team'), 'Call first');
     await userEvent.click(screen.getByRole('button', { name: 'Add note' }));
     expect(bodyOf(calls, '/env/api/order/ord_d1/notes')).toMatchObject({ message: 'Call first' });
+  });
+
+  it('sends a proforma of a complete draft', async () => {
+    const calls: Call[] = [];
+    const ready = { ...DRAFT, draft: { ...DRAFT_STATE, missing: [] } };
+    render(`${BASE}/draft-orders/ord_d1`, ready, [...WRITE, 'orders:read'], calls);
+    await userEvent.click(await screen.findByRole('button', { name: 'Send proforma' }));
+    expect(screen.queryByRole('button', { name: 'Add existing invoice' })).toBeNull();
+    await userEvent.click(inDialog('Send'));
+    expect(bodyOf(calls, '/env/api/draft-order/ord_d1/send-invoice')).toEqual({ kind: 'proforma' });
+  });
+
+  it('cannot send a document of an incomplete draft', async () => {
+    render(`${BASE}/draft-orders/ord_d1`, DRAFT, [...WRITE, 'orders:read']);
+    const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Send proforma' });
+    expect(button.disabled).toBe(true);
   });
 
   it('is read-only without draft_orders:write', async () => {

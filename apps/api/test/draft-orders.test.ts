@@ -584,10 +584,7 @@ describe('F18.4 draft orders', () => {
       has_document: true,
       total_gross_amount: '135.00',
     });
-    const [event] = await app.eventsOf(
-      'order.invoice.sent',
-      decodePublicId('oin', proforma.id) as string,
-    );
+    const [event] = await app.eventsOf('order.invoice.sent', decodePublicId('oin', proforma.id));
     expect(event?.data).toMatchObject({ order: { id: draft.id, number: draft.draft_number } });
     // Listed for who may see drafts.
     const listed = ok<{ items: { id: string }[] }>(
