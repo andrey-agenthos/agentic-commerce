@@ -10,11 +10,20 @@ import {
   type Fulfillment,
   type Order,
 } from '@commerce/contracts';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useT } from '../../../shared/i18n';
 import { FulfillmentLabels } from '../../shipping';
-import { Button, Checkbox, Dialog, Input, StatusBadge, type StatusTone } from '../../../shared/ui';
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  Input,
+  Select,
+  StatusBadge,
+  type StatusTone,
+} from '../../../shared/ui';
+import { returnWarehousesQuery } from '../api/queries';
 import { workLines } from '../lib/bundles';
 import { orderMessages as m } from '../messages';
 import { BundleHint } from './bundle-hint';
@@ -42,6 +51,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 /** Runs one mutation, then refreshes every order query; keeps the API message on failure. */
 function useRun(fallback: string) {
+  const t = useT();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -54,7 +64,12 @@ function useRun(fallback: string) {
       await queryClient.invalidateQueries();
     } catch (error) {
       const first = error instanceof ApiRequestError ? error.body?.errors[0] : undefined;
-      setProblem(first?.message ?? fallback);
+      // No allocation says where the units are: the dialog asks for the warehouse.
+      setProblem(
+        first?.code === 'REQUIRED' && first.field === 'warehouse_id'
+          ? t(m.fulfillment.warehouseRequired)
+          : (first?.message ?? fallback),
+      );
     } finally {
       setBusy(false);
     }
@@ -73,6 +88,12 @@ export function FulfillAction({ client, order }: { client: Client; order: Order 
   const [shipNow, setShipNow] = useState(false);
   const [notify, setNotify] = useState(true);
   const [separately, setSeparately] = useState(false);
+  const [warehouse, setWarehouse] = useState('');
+  const { data: warehouses } = useQuery({
+    ...returnWarehousesQuery(client, client.environmentId),
+    enabled: open,
+    retry: false,
+  });
   const fulfillable = workLines(order).filter((line) => line.quantity_to_fulfill > 0);
   const hasBundle = fulfillable.some((line) => line.bundle_parent_line_id !== null);
   const quantityOf = (id: string) => {
@@ -94,6 +115,7 @@ export function FulfillAction({ client, order }: { client: Client; order: Order 
               fulfillable.map((line) => [line.id, String(line.quantity_to_fulfill)]),
             ),
           );
+          setWarehouse('');
           setTracking('');
           setCarrier('');
           setShipNow(false);
@@ -118,6 +140,7 @@ export function FulfillAction({ client, order }: { client: Client; order: Order 
                 () =>
                   callOperation(client, orderFulfill, {
                     id: order.id,
+                    ...(warehouse === '' ? {} : { warehouse_id: warehouse }),
                     lines: chosen.map((line) => ({
                       order_line_id: line.id,
                       quantity: quantityOf(line.id),
@@ -163,6 +186,22 @@ export function FulfillAction({ client, order }: { client: Client; order: Order 
               </li>
             ))}
           </ul>
+          {(warehouses?.items.length ?? 0) > 0 ? (
+            <Field label={t(m.fulfillment.fromWarehouse)}>
+              <Select
+                aria-label={t(m.fulfillment.fromWarehouse)}
+                value={warehouse}
+                onValueChange={setWarehouse}
+                options={[
+                  { value: '', label: t(m.fulfillment.allocatedWarehouse) },
+                  ...(warehouses?.items ?? []).map((item) => ({
+                    value: item.id,
+                    label: item.name,
+                  })),
+                ]}
+              />
+            </Field>
+          ) : null}
           {order.requires_shipping ? (
             <div className="grid grid-cols-2 gap-3">
               <Field label={t(m.fulfillment.tracking)}>

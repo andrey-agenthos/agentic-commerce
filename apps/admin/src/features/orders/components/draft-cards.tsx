@@ -17,23 +17,11 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
 import { AddressForm, EntityPicker } from '../../../shared/inputs';
-import {
-  Button,
-  Checkbox,
-  Dialog,
-  Input,
-  RadioGroup,
-  RadioGroupItem,
-  StatusBadge,
-  type StatusTone,
-} from '../../../shared/ui';
+import { Button, Checkbox, Dialog, Input, StatusBadge, type StatusTone } from '../../../shared/ui';
 import { draftMessages as m } from '../lib/draft-messages';
-import {
-  CustomerPick,
-  DeliveryPrice,
-  LineAdjustments,
-  OrderManualDiscount,
-} from './draft-adjustments';
+import { DeliveryOptions, deliveryOf } from './delivery-options';
+import { DeliveryPrice, LineAdjustments, OrderManualDiscount } from './draft-adjustments';
+import { AddressBook } from './draft-customer';
 
 export type DraftEditor = {
   client: ApiClientOptions & { environmentId: string };
@@ -46,6 +34,8 @@ export type DraftEditor = {
   canDiscount: boolean;
   /** `customers:read`: the customer search. */
   canReadCustomers: boolean;
+  /** `customers:write`: the quick create of a customer. */
+  canCreateCustomers: boolean;
   /** Runs one draft operation with the current version; resolves false when it failed. */
   change: (action: (version: number) => Promise<DraftOrder>) => Promise<boolean>;
 };
@@ -107,6 +97,7 @@ export function DraftProducts({ editor }: { editor: DraftEditor }) {
         <div className="border-border border-b p-3">
           <EntityPicker
             label={t(m.products.add)}
+            placeholder={t(m.products.add)}
             value={[]}
             queryKey={['draft-variant-picker']}
             disabled={busy}
@@ -139,9 +130,9 @@ export function DraftProducts({ editor }: { editor: DraftEditor }) {
           {draft.lines.map((line) => (
             <li
               key={line.id}
-              className="border-border flex items-center justify-between gap-4 border-b p-3 text-sm last:border-b-0"
+              className="border-border flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b p-3 text-sm last:border-b-0"
             >
-              <div className="min-w-0">
+              <div className="min-w-48 flex-1">
                 <p className="font-medium">{line.product_name}</p>
                 {line.variant_name ? <p className="text-muted-fg">{line.variant_name}</p> : null}
                 {line.sku ? <p className="text-muted-fg num text-xs">{line.sku}</p> : null}
@@ -193,54 +184,6 @@ export function DraftProducts({ editor }: { editor: DraftEditor }) {
   );
 }
 
-/** §12.6 Customer card: the email the order confirmation goes to. */
-export function DraftCustomer({ editor }: { editor: DraftEditor }) {
-  const t = useT();
-  const { client, draft, busy, canWrite, change } = editor;
-  const [email, setEmail] = useState<string | null>(null);
-  const value = email ?? draft.customer_email ?? '';
-  const changed = email !== null && email.trim() !== (draft.customer_email ?? '');
-
-  return (
-    <section className={card}>
-      <h2 className="mb-2 font-semibold">{t(m.customer.title)}</h2>
-      <CustomerPick editor={editor} />
-      <label className="flex flex-col gap-1">
-        <span>{t(m.customer.email)}</span>
-        <Input
-          type="email"
-          disabled={!canWrite || busy}
-          value={value}
-          onChange={(event) => {
-            setEmail(event.target.value);
-          }}
-        />
-      </label>
-      {canWrite && changed ? (
-        <Button
-          className="mt-2"
-          size="sm"
-          disabled={busy}
-          onClick={() => {
-            const next = value.trim();
-            void change((version) =>
-              callOperation(client, draftOrderUpdate, {
-                id: draft.id,
-                expected_version: version,
-                customer_email: next === '' ? null : next,
-              }),
-            ).then((done) => {
-              if (done) setEmail(null);
-            });
-          }}
-        >
-          {t(m.customer.save)}
-        </Button>
-      ) : null}
-    </section>
-  );
-}
-
 export const toForm = (address: OrderAddress | null, country: string): Address =>
   address
     ? { ...address }
@@ -281,11 +224,14 @@ export function DraftAddresses({ editor }: { editor: DraftEditor }) {
   const [editing, setEditing] = useState<'shipping_address' | 'billing_address' | null>(null);
   const [form, setForm] = useState<Address | null>(null);
   const [same, setSame] = useState(false);
+  const [keep, setKeep] = useState(false);
+  const account = draft.customer && !draft.customer.is_guest ? draft.customer.id : null;
   const fallbackCountry = draft.shipping_address?.country ?? draft.billing_address?.country ?? 'BA';
 
   const open = (field: 'shipping_address' | 'billing_address') => {
     setForm(toForm(draft[field], fallbackCountry));
     setSame(false);
+    setKeep(false);
     setEditing(field);
   };
 
@@ -304,6 +250,7 @@ export function DraftAddresses({ editor }: { editor: DraftEditor }) {
         expected_version: version,
         ...(shipping ? { shipping_address: shipping } : {}),
         ...(billing ? { billing_address: billing } : {}),
+        ...(keep && account ? { save_addresses_to_customer: true } : {}),
       }),
     ).then((done) => {
       if (done) setEditing(null);
@@ -354,6 +301,9 @@ export function DraftAddresses({ editor }: { editor: DraftEditor }) {
               <span>{t(m.address.sameAsShipping)}</span>
             </label>
           ) : null}
+          {account && editor.canReadCustomers && !same ? (
+            <AddressBook editor={editor} customerId={account} onPick={setForm} />
+          ) : null}
           {form && !same ? (
             <AddressForm
               api={client}
@@ -361,6 +311,12 @@ export function DraftAddresses({ editor }: { editor: DraftEditor }) {
               onChange={setForm}
               channelId={draft.channel.id}
             />
+          ) : null}
+          {account ? (
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={keep} onCheckedChange={setKeep} />
+              <span>{t(m.address.saveToCustomer)}</span>
+            </label>
           ) : null}
         </div>
       </Dialog>
@@ -371,7 +327,6 @@ export function DraftAddresses({ editor }: { editor: DraftEditor }) {
 /** §12.6 Delivery card: the options F17 offers for the draft's address and lines. */
 export function DraftDelivery({ editor }: { editor: DraftEditor }) {
   const t = useT();
-  const format = useFormat();
   const { client, draft, busy, canWrite, change } = editor;
   const ready = draft.lines.length > 0 && draft.shipping_address !== null;
   const options = useQuery({
@@ -384,7 +339,6 @@ export function DraftDelivery({ editor }: { editor: DraftEditor }) {
   useEffect(() => {
     if (ready) void refetch();
   }, [draft.version, ready, refetch]);
-  const chosen = draft.delivery.method?.id ?? '';
   const list = options.data?.options ?? [];
 
   return (
@@ -395,37 +349,22 @@ export function DraftDelivery({ editor }: { editor: DraftEditor }) {
       ) : list.length === 0 && !options.isPending ? (
         <p className="text-muted-fg">{t(m.delivery.none)}</p>
       ) : (
-        <RadioGroup
-          value={chosen}
+        <DeliveryOptions
+          options={list}
+          chosen={deliveryOf(draft.delivery.snapshot)}
+          country={draft.shipping_address?.country ?? 'BA'}
           disabled={!canWrite || busy}
-          onValueChange={(value) => {
+          onChoose={(next) => {
             void change((version) =>
               callOperation(client, draftOrderSetDelivery, {
                 id: draft.id,
                 expected_version: version,
-                option_id: value,
+                option_id: next.optionId,
+                ...(next.pickupPointId ? { pickup_point_id: next.pickupPointId } : {}),
               }),
             );
           }}
-        >
-          {list.map((option) => (
-            <label key={option.id} className="flex items-center justify-between gap-3">
-              <span className="flex items-center gap-2">
-                <RadioGroupItem value={option.id} disabled={!option.is_available} />
-                <span className={option.is_available ? undefined : 'text-muted-fg'}>
-                  {option.name}
-                </span>
-              </span>
-              <span className="num text-muted-fg">
-                {!option.is_available
-                  ? t(m.delivery.unavailable)
-                  : option.price === null || Number(option.price.amount) === 0
-                    ? t(m.delivery.free)
-                    : format.money(option.price.amount, option.price.currency)}
-              </span>
-            </label>
-          ))}
-        </RadioGroup>
+        />
       )}
       <DeliveryPrice editor={editor} />
     </section>

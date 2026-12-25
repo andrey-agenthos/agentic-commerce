@@ -443,7 +443,7 @@ export async function computeEdit(
         0,
       ),
       code: 'DELIVERY_OPTION_REQUIRED',
-      ...(result.delivery.reason ? { reason: result.delivery.reason } : {}),
+      ...(result.delivery.status === 'invalid' ? { reason: result.delivery.reason } : {}),
     });
   }
 

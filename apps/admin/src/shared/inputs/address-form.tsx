@@ -19,7 +19,7 @@ import {
   postalCodeMatches,
   type AddressFieldCode,
 } from './address-fields';
-import { inputMessages } from './messages';
+import { addressNameMessages, inputMessages } from './messages';
 
 type AddressFormProps = {
   api: ApiClientOptions;
@@ -96,11 +96,16 @@ export function AddressForm({
   const order = country ? addressFieldOrder(country, { b2b }) : [];
   const last = lastAddressField(order);
 
+  const named = (code: string) => {
+    const message = addressNameMessages[code];
+    return message ? t(message) : code;
+  };
+
   function label(field: AddressFieldCode): string {
     if (country) {
-      if (field === 'postal_code') return country.postal_code_label;
-      if (field === 'country_area') return country.subdivision_label;
-      if (field === 'city') return country.city_label;
+      if (field === 'postal_code') return named(country.postal_code_label);
+      if (field === 'country_area') return named(country.subdivision_label);
+      if (field === 'city') return named(country.city_label);
     }
     return t(LABELS[field]);
   }

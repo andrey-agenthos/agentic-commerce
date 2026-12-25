@@ -29,6 +29,8 @@ type EntityPickerProps = {
   multiple?: boolean;
   /** Shows "Create …" when the user can create; receives the typed text. */
   onCreate?: (query: string) => void;
+  /** Shown in the empty field where no visible label stands above it. */
+  placeholder?: string;
   debounceMs?: number;
   disabled?: boolean;
   invalid?: boolean;
@@ -46,6 +48,7 @@ export function EntityPicker({
   queryKey,
   multiple = false,
   onCreate,
+  placeholder,
   debounceMs = 250,
   disabled = false,
   invalid = false,
@@ -116,6 +119,7 @@ export function EntityPicker({
       <Input
         role="combobox"
         aria-label={label}
+        placeholder={placeholder}
         aria-expanded={open}
         aria-controls={listId}
         aria-autocomplete="list"

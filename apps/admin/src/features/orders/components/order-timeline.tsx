@@ -11,18 +11,25 @@ type Props = {
   client: ApiClientOptions & { environmentId: string };
   orderId: string;
   canNote: boolean;
+  /** Only the staff notes, for a draft: every change of a draft is an event of its own. */
+  notesOnly?: boolean;
 };
 
 const EVENT_LABELS: Record<string, (typeof m.timeline.events)[keyof typeof m.timeline.events]> =
   m.timeline.events;
 
 /** The order timeline (§5.4) with the note composer (slice F18.1). */
-export function OrderTimeline({ client, orderId, canNote }: Props) {
+export function OrderTimeline({ client, orderId, canNote, notesOnly = false }: Props) {
   const t = useT();
   const format = useFormat();
   const queryClient = useQueryClient();
   const { data: timeline } = useSuspenseQuery(
-    orderTimelineQuery(client, client.environmentId, orderId),
+    orderTimelineQuery(
+      client,
+      client.environmentId,
+      orderId,
+      notesOnly ? ['note_added'] : undefined,
+    ),
   );
   const [message, setMessage] = useState('');
   const [visible, setVisible] = useState(false);
@@ -43,7 +50,9 @@ export function OrderTimeline({ client, orderId, canNote }: Props) {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-sm font-semibold">{t(m.timeline.title)}</h2>
+      <h2 className="text-sm font-semibold">
+        {t(notesOnly ? m.timeline.notes : m.timeline.title)}
+      </h2>
       {canNote ? (
         <div className="flex flex-col gap-2">
           <Textarea
@@ -95,7 +104,7 @@ export function OrderTimeline({ client, orderId, canNote }: Props) {
           </div>
         </div>
       ) : null}
-      {timeline.items.length === 0 ? (
+      {timeline.items.length === 0 && !notesOnly ? (
         <p className="text-muted-fg text-sm">{t(m.timeline.empty)}</p>
       ) : null}
       <ol className="flex flex-col gap-2">

@@ -290,6 +290,89 @@ describe('fulfillment (F18.6, §12.3)', () => {
     });
   });
 
+  const WAREHOUSE = {
+    id: 'wh_1',
+    name: 'Banja Luka main',
+    slug: 'banja-luka-main',
+    description: null,
+    address: {
+      street_address_1: 'Kralja Petra I 12',
+      city: 'Banja Luka',
+      postal_code: '78000',
+      country: 'BA',
+    },
+    country: 'BA',
+    country_area: null,
+    postal_code: '78000',
+    latitude: null,
+    longitude: null,
+    email: null,
+    phone: null,
+    is_active: true,
+    is_private: false,
+    is_shipping_enabled: true,
+    click_and_collect_option: 'local_stock',
+    pickup_instructions: null,
+    pickup_ready_minutes: 120,
+    pickup_hold_days: 7,
+    opening_hours: { regular: { mon: [{ open: '09:00', close: '17:00' }] } },
+    timezone: 'Europe/Sarajevo',
+    fulfillment_cutoff_time: null,
+    processing_days: 1,
+    business_days: [1, 2, 3, 4, 5],
+    holidays: [{ date: '2026-12-25', name: 'Christmas Day' }],
+    external_reference: null,
+    translations: [],
+    readiness: { warnings: [] },
+    stock_summary: { sku_count: 0, units_on_hand: 0, units_allocated: 0 },
+    channels: [],
+    metadata: {},
+    private_metadata: {},
+    version: 1,
+    deleted_at: null,
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+  };
+
+  it('asks for the warehouse when no stock is allocated', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderDashboard(`${BASE}/orders/ord_1`, {
+      permissions: ['orders:read', 'orders:fulfill', 'warehouses:read'],
+      handle: (url, init) => {
+        const body = typeof init?.body === 'string' ? init.body : undefined;
+        calls.push({ url, ...(body ? { body } : {}) });
+        if (url.startsWith('/env/api/order/ord_1/timeline'))
+          return json(200, { items: [EVENT], ...PAGE });
+        if (url.startsWith('/env/api/warehouse')) return json(200, { items: [WAREHOUSE], ...PAGE });
+        if (url.startsWith('/env/api/order/ord_1/fulfill'))
+          return body?.includes('warehouse_id')
+            ? json(200, { fulfillments: [FULFILLMENT], order: fulfillable })
+            : json(422, {
+                errors: [
+                  {
+                    code: 'REQUIRED',
+                    field: 'warehouse_id',
+                    message: 'A value is required.',
+                    message_key: 'errors.REQUIRED',
+                  },
+                ],
+                request_id: 'req_1',
+                documentation_url: 'https://docs.test',
+              });
+        if (url.startsWith('/env/api/order/ord_1')) return json(200, fulfillable);
+        return undefined;
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Fulfill items' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Fulfill' }));
+    expect(await screen.findByText(/Choose the warehouse they leave from/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Warehouse' }));
+    await userEvent.click(await screen.findByRole('option', { name: WAREHOUSE.name }));
+    await userEvent.click(screen.getByRole('button', { name: 'Fulfill' }));
+    const sent = calls.filter((entry) => entry.url === '/env/api/order/ord_1/fulfill').at(-1);
+    expect(JSON.parse(sent?.body ?? '{}')).toMatchObject({ warehouse_id: WAREHOUSE.id });
+  });
+
   it('fulfils a set by its items, together unless staff splits it (BR-F18-41)', async () => {
     const line = ORDER.lines[0] as (typeof ORDER.lines)[number];
     const set = {

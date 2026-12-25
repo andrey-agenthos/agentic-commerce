@@ -1,6 +1,6 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { renderDashboard } from './dashboard-fixture';
 import { EVENT, json, ORDER, PAGE } from './order-fixture';
 
@@ -61,6 +61,33 @@ const PREVIEW = {
   suggested_balance_action: { type: 'refund', mode: 'auto_refund', amount: '50.00' },
 };
 
+const STORE = {
+  id: 'wh_1',
+  type: 'collection_point',
+  name: 'Store Banja Luka',
+  description: null,
+  price: { amount: '0.00', currency: 'BAM' },
+  original_price: null,
+  is_free_by_threshold: false,
+  is_estimated_price: false,
+  tax_class_id: null,
+  carrier: null,
+  service_code: null,
+  requires_pickup_point: false,
+  pickup_point_provider: null,
+  pickup_point_types: [],
+  requires_phone: false,
+  allows_cash_on_delivery: true,
+  estimate: null,
+  quote_reference: null,
+  quote_expires_at: null,
+  is_available: true,
+  unavailable_reason: null,
+  warehouse: null,
+  ready_at: null,
+  metadata: {},
+};
+
 type Call = { url: string; body?: string };
 
 describe('edit order mode (F18.10, §12.7)', () => {
@@ -77,6 +104,8 @@ describe('edit order mode (F18.10, §12.7)', () => {
           return json(200, { ...ORDER, available_actions: ['edit'] });
         if (url.startsWith('/env/api/order-edit/oed_1/stage'))
           return json(200, { ...EDIT, preview: PREVIEW });
+        if (url.startsWith('/env/api/order-edit/oed_1/delivery-options'))
+          return json(200, { options: [STORE] });
         if (url.startsWith('/env/api/order-edit/oed_1/commit'))
           return json(200, { ...ORDER, edit_id: 'oed_1', refund_id: 'ref_1', payment_link: null });
         if (url.startsWith('/env/api/order-edit/oed_1')) return json(200, EDIT);
@@ -115,6 +144,8 @@ describe('edit order mode (F18.10, §12.7)', () => {
         calls.push({ url, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
         if (url.startsWith('/env/api/order-edit/oed_1/stage'))
           return json(200, { ...EDIT, preview: PREVIEW });
+        if (url.startsWith('/env/api/order-edit/oed_1/delivery-options'))
+          return json(200, { options: [STORE] });
         if (url.startsWith('/env/api/order-edit/oed_1')) return json(200, edit);
         if (url.startsWith('/env/api/order/ord_1')) return json(200, ORDER);
         return undefined;
@@ -155,6 +186,22 @@ describe('edit order mode (F18.10, §12.7)', () => {
         reason: 'Delay',
       },
     ]);
+  });
+
+  it('changes the delivery, and takes the change back', async () => {
+    const calls: Call[] = [];
+    renderEdit([], calls);
+    await userEvent.click(await screen.findByRole('radio', { name: /Store Banja Luka/ }));
+    expect(lastStage(calls).operations).toEqual([{ op: 'set_delivery', option_id: 'wh_1' }]);
+    // The options are asked for the order as it stands on the screen.
+    await vi.waitFor(() => {
+      const asked = calls.filter((entry) => entry.url.endsWith('/delivery-options')).at(-1);
+      expect(JSON.parse(asked?.body ?? '{}')).toMatchObject({
+        operations: [{ op: 'set_delivery', option_id: 'wh_1' }],
+      });
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(lastStage(calls).operations).toEqual([]);
   });
 
   it('stages a new email and keeps the changes of a resumed edit', async () => {

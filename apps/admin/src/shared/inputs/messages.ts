@@ -200,3 +200,29 @@ export const inputMessages = {
     source: 'Write something…',
   }),
 } as const;
+
+/** What a country calls its postal code, city and subdivision (the label codes of F05 countries). */
+export const addressNameMessages: Record<string, ReturnType<typeof defineMessage>> = {
+  postal: defineMessage({ key: 'inputs.address.name.postal', source: 'Postal code' }),
+  zip: defineMessage({ key: 'inputs.address.name.zip', source: 'ZIP code' }),
+  pin: defineMessage({ key: 'inputs.address.name.pin', source: 'PIN code' }),
+  eircode: defineMessage({ key: 'inputs.address.name.eircode', source: 'Eircode' }),
+  postcode: defineMessage({ key: 'inputs.address.name.postcode', source: 'Postcode' }),
+  city: defineMessage({ key: 'inputs.address.name.city', source: 'City' }),
+  district: defineMessage({ key: 'inputs.address.name.district', source: 'District' }),
+  post_town: defineMessage({ key: 'inputs.address.name.post_town', source: 'Town' }),
+  suburb: defineMessage({ key: 'inputs.address.name.suburb', source: 'Suburb' }),
+  region: defineMessage({ key: 'inputs.address.name.region', source: 'Region' }),
+  state: defineMessage({ key: 'inputs.address.name.state', source: 'State' }),
+  province: defineMessage({ key: 'inputs.address.name.province', source: 'Province' }),
+  county: defineMessage({ key: 'inputs.address.name.county', source: 'County' }),
+  department: defineMessage({ key: 'inputs.address.name.department', source: 'Department' }),
+  prefecture: defineMessage({ key: 'inputs.address.name.prefecture', source: 'Prefecture' }),
+  parish: defineMessage({ key: 'inputs.address.name.parish', source: 'Parish' }),
+  island: defineMessage({ key: 'inputs.address.name.island', source: 'Island' }),
+  emirate: defineMessage({ key: 'inputs.address.name.emirate', source: 'Emirate' }),
+  do_si: defineMessage({ key: 'inputs.address.name.do_si', source: 'Province or city' }),
+  oblast: defineMessage({ key: 'inputs.address.name.oblast', source: 'Oblast' }),
+  voivodeship: defineMessage({ key: 'inputs.address.name.voivodeship', source: 'Voivodeship' }),
+  area: defineMessage({ key: 'inputs.address.name.area', source: 'Area' }),
+};

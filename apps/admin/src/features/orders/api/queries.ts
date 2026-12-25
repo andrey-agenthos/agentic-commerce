@@ -16,9 +16,18 @@ export function orderQuery(client: ApiClientOptions, environmentId: string, id: 
   return queryOptions(operationQueryOptions({ ...client, environmentId }, orderGet, { id }));
 }
 
-export function orderTimelineQuery(client: ApiClientOptions, environmentId: string, id: string) {
+export function orderTimelineQuery(
+  client: ApiClientOptions,
+  environmentId: string,
+  id: string,
+  types?: string[],
+) {
   return queryOptions(
-    operationQueryOptions({ ...client, environmentId }, orderTimeline, { id, first: 100 }),
+    operationQueryOptions({ ...client, environmentId }, orderTimeline, {
+      id,
+      first: 100,
+      ...(types ? { types } : {}),
+    }),
   );
 }
 

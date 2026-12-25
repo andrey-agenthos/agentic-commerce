@@ -1,11 +1,18 @@
-import type { ApiClientOptions } from '@commerce/api-client';
-import type { Address, Order, OrderEditOperation } from '@commerce/contracts';
+import { operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
+import {
+  orderEditDeliveryOptions,
+  type Address,
+  type Order,
+  type OrderEditOperation,
+} from '@commerce/contracts';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
 import { AddressForm } from '../../../shared/inputs';
 import { Button, Dialog, Input } from '../../../shared/ui';
 import { draftMessages as dm } from '../lib/draft-messages';
 import { editMessages as m } from '../lib/edit-messages';
+import { DeliveryOptions, deliveryOf, type ChosenDelivery } from './delivery-options';
 import { DiscountDialog, PriceDialog, type ManualDiscount } from './draft-adjustments';
 import { AddressLines, toForm, toInput } from './draft-cards';
 
@@ -20,6 +27,7 @@ export type EditExtras = {
   shipping: EditAddressInput | null;
   billing: EditAddressInput | null;
   email: string | null;
+  delivery: ChosenDelivery | null;
 };
 
 /** The extras a resumed edit staged before. */
@@ -31,6 +39,7 @@ export function extrasOf(operations: readonly OrderEditOperation[]): EditExtras 
     shipping: null,
     billing: null,
     email: null,
+    delivery: null,
   };
   for (const operation of operations) {
     switch (operation.op) {
@@ -59,10 +68,16 @@ export function extrasOf(operations: readonly OrderEditOperation[]): EditExtras 
       case 'set_customer_email':
         extras.email = operation.email;
         break;
+      case 'set_delivery':
+        extras.delivery = {
+          optionId: operation.option_id,
+          pickupPointId: operation.pickup_point_id ?? null,
+          pickupPointName: operation.pickup_point_id ?? null,
+        };
+        break;
       case 'add_line':
       case 'update_quantity':
       case 'remove_line':
-      case 'set_delivery':
         break;
     }
   }
@@ -90,6 +105,17 @@ export function extraOperations(extras: EditExtras): OrderEditOperation[] {
       : []),
     ...(extras.billing
       ? [{ op: 'set_billing_address', address: extras.billing } as OrderEditOperation]
+      : []),
+    ...(extras.delivery
+      ? [
+          {
+            op: 'set_delivery',
+            option_id: extras.delivery.optionId,
+            ...(extras.delivery.pickupPointId
+              ? { pickup_point_id: extras.delivery.pickupPointId }
+              : {}),
+          } as OrderEditOperation,
+        ]
       : []),
     ...(extras.email
       ? [{ op: 'set_customer_email', email: extras.email } as OrderEditOperation]
@@ -382,6 +408,69 @@ export function EditContact({
           <AddressForm api={client} value={form} onChange={setForm} channelId={order.channel.id} />
         ) : null}
       </Dialog>
+    </section>
+  );
+}
+
+/**
+ * §12.7 the delivery: the options for the order as it stands on the screen, so a new address and a
+ * delivery that reaches it can be chosen one after the other.
+ */
+export function EditDelivery({
+  order,
+  client,
+  editId,
+  operations,
+  extras,
+  busy,
+  onChange,
+}: {
+  order: Order;
+  client: ApiClientOptions & { environmentId: string };
+  editId: string;
+  operations: OrderEditOperation[];
+  extras: EditExtras;
+  busy: boolean;
+  onChange: (next: EditExtras) => void;
+}) {
+  const t = useT();
+  const { data, isPending } = useQuery({
+    ...operationQueryOptions(client, orderEditDeliveryOptions, { edit_id: editId, operations }),
+    placeholderData: (previous) => previous,
+    retry: false,
+  });
+  const options = data?.options ?? [];
+  return (
+    <section className="border-border rounded-lg border p-3 text-sm">
+      <div className="mb-2 flex items-center justify-between">
+        <h2 className="font-semibold">{t(dm.delivery.title)}</h2>
+        {extras.delivery ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => {
+              onChange({ ...extras, delivery: null });
+            }}
+          >
+            {t(m.contact.undo)}
+          </Button>
+        ) : null}
+      </div>
+      {extras.delivery ? <p className="text-warn-fg text-xs">{t(m.contact.changed)}</p> : null}
+      {options.length === 0 && !isPending ? (
+        <p className="text-muted-fg">{t(dm.delivery.none)}</p>
+      ) : (
+        <DeliveryOptions
+          options={options}
+          chosen={extras.delivery ?? deliveryOf(order.delivery.snapshot)}
+          country={(extras.shipping ?? order.shipping_address)?.country ?? 'BA'}
+          disabled={busy}
+          onChoose={(delivery) => {
+            onChange({ ...extras, delivery });
+          }}
+        />
+      )}
     </section>
   );
 }
