@@ -110,6 +110,9 @@ export type DiscountLine = {
   isGift: boolean;
 };
 
+/** The choice of a `customer_choice` gift rule (raw ids). */
+export type GiftChoice = { promotionRuleId: string; selected: string; variantIds: string[] };
+
 /** A gift line the engine asks for (F13 `gift_lines`): from a promotion rule or a voucher. */
 export type GiftLineWanted = {
   promotionRuleId: string | null;
@@ -187,6 +190,11 @@ export interface DiscountEngine {
   ): Promise<AppliedDiscountInput | null>;
   /** Hash input: F13 `config_version` (§8.2). */
   version(ctx: PricingContext): Promise<string>;
+  /**
+   * The gifts of the `customer_choice` rules the cart gets now (`checkout.gift_options`), with the
+   * one it gets and every one it may choose. Read-only.
+   */
+  giftChoices?(ctx: PricingContext, lines: readonly DiscountLine[]): Promise<GiftChoice[]>;
   /**
    * F13.11 near-miss hints (F13 §8.13) of the cart, in `ctx.locale`; read-only. `shippingPrice`
    * is the selected delivery's undiscounted price (shipping promotions), null without one.

@@ -1286,6 +1286,7 @@ All require a publishable key for the checkout's environment & channel; customer
 | `checkout.gift_options_update` | `id`, `gift_wrap: bool`, `gift_message` | Checkout (adds/removes gift_wrap line) | GIFT_WRAP_DISABLED |
 | `checkout.terms_accept` | `id`, `version` | Checkout | TERMS_VERSION_MISMATCH |
 | `checkout.acknowledge_price_changes` | `id`, `line_ids?` (all if omitted) | Checkout | LINE_NOT_FOUND |
+| `checkout.gift_options` _(F30.6)_ | `id` | `{ gifts: [{promotion_rule_id, selected_variant_id, options: [{variant_id, product_name, variant_name}]}], message: {enabled, max_length} }` | NOT_FOUND |
 | `checkout.discount_hints` _(F13.11; the §9.1 `discount_hints` field as its own read)_ | `id`, `locale?` | `{ hints: NearMissHint[] }` (F13 §8.13) | NOT_FOUND |
 | `checkout.metadata_update` | `id`, `metadata` patch (public), `line_id?` | Checkout | METADATA_LIMIT |
 | `checkout.payment_methods` | `id` | F16 `payment.available_methods(checkout)` (after `checkout.filter_payment_methods`) | |
@@ -1704,6 +1705,8 @@ Parallelization: after F15.2, slices F15.3/4/5/6 in parallel; F15.10, 11, 12 in 
 
 **Build notes (implementation, discount hints — F13.11)**
 
+- **`checkout.gift_options`** (F30.6; `GET /checkout/{id}/gift-options`, Storefront): for each `customer_choice` gift rule the cart meets, the gifts that can be given now (sold in the channel, in stock) and the one the cart gets, plus whether the channel offers a gift message and its length. An operation of its own, like `discount_hints`: it runs the discount engine on the stored lines (port `DiscountEngine.giftChoices`) and writes nothing. A declined gift is not listed; a checkout that is not `active` lists none.
+- **Shopper details reach the order (F30.6):** the §8.8.2 snapshot carries `gift_message` and `purchase_order_number` next to `customer_note`, and F18 stores all three and `customer_phone` (billing phone, else shipping).
 - **`checkout.discount_hints`** (`GET /checkout/{id}/discount-hints`, Storefront, optional `locale`; output `{hints: NearMissHint[]}`, the shape of F13 `DiscountResult.hints`) is the §9.1 `discount_hints` field as an operation of its own: the representation does not carry it, so the cart is not re-priced with hints on every change. The handler reads the stored lines (step-1 base prices, no gift or bundle component lines), codes, customer and the selected delivery's quoted price, and asks the `DiscountEngine` port's optional `hints()` (F13 adapter `discounts/checkout-discounts.ts` → `presentHints`, capped by `near_miss_max_gap_percent` / `near_miss_max_hints`). A checkout that is not `active` answers no hints. Nothing is written (AC-F13-09, `discount-simulator.test.ts`).
 - **Simulator port:** F13's `discount.simulate_checkout` / `discount.explain_checkout` read a checkout through `CheckoutSnapshots`; F15's adapter is `checkout/discount-snapshot.ts` (read-only).
 

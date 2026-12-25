@@ -101,6 +101,11 @@ export const orderMessages = {
     }),
     noAddress: defineMessage({ key: 'orders.detail.no_address', source: 'No address' }),
     customerNote: defineMessage({ key: 'orders.detail.customer_note', source: 'Customer note' }),
+    giftMessage: defineMessage({ key: 'orders.detail.gift_message', source: 'Gift message' }),
+    poNumber: defineMessage({
+      key: 'orders.detail.purchase_order_number',
+      source: 'Purchase order number',
+    }),
     tags: defineMessage({ key: 'orders.detail.tags', source: 'Tags' }),
     noTags: defineMessage({ key: 'orders.detail.no_tags', source: 'No tags' }),
   },

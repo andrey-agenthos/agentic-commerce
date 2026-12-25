@@ -12,6 +12,7 @@ import {
 } from '../../../../lib/field-errors';
 import { Input } from '../../../../shared/ui/input';
 import { Select } from '../../../../shared/ui/select';
+import { Textarea } from '../../../../shared/ui/textarea';
 import { m } from '../../../../lib/messages';
 import type { DeclineReason } from '../../../../lib/payment';
 import {
@@ -27,12 +28,13 @@ import {
   pay,
   saveAddress,
   saveEmail,
+  saveGiftMessage,
   savePurchaseOrderNumber,
   type PaymentAction,
   type StepResult,
 } from './actions';
 import { OrderSummary } from './order-summary';
-import type { LoyaltyQuote } from '../../../../lib/summary';
+import type { GiftOptions, LoyaltyQuote } from '../../../../lib/summary';
 
 // The sections of §8.4 (contact, delivery, payment) and the order summary. Each step calls one
 // server action; the page re-renders from the checkout after it.
@@ -73,6 +75,8 @@ type Props = {
   defaultCountry: string | null;
   /** F20 points of a signed-in shopper (`checkout.loyalty_quote`), for the order summary. */
   loyalty: LoyaltyQuote | null;
+  /** F15 gifts to choose among and the gift message offer (`checkout.gift_options`). */
+  giftOptions: GiftOptions | null;
 };
 
 const PROBLEM_MESSAGES: Record<FieldProblem, (typeof m)[keyof typeof m]> = {
@@ -148,6 +152,11 @@ export function CheckoutForm(props: Props) {
     event.preventDefault();
     const value = textOf(new FormData(event.currentTarget), 'purchase_order_number');
     step(() => savePurchaseOrderNumber(environment, c.id, value));
+  };
+  const onGiftMessage = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const value = textOf(new FormData(event.currentTarget), 'gift_message');
+    step(() => saveGiftMessage(environment, c.id, value));
   };
   const onAddress = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -355,6 +364,31 @@ export function CheckoutForm(props: Props) {
           </section>
         ) : null}
 
+        {props.giftOptions?.message.enabled === true ? (
+          <section className="hc-section" aria-labelledby="hc-gift-message">
+            <h2 id="hc-gift-message">{t.t(m.gift_message)}</h2>
+            <form onSubmit={onGiftMessage}>
+              <label className="hc-field">
+                {t.t(m.gift_message_text)}
+                <Textarea
+                  name="gift_message"
+                  rows={3}
+                  maxLength={props.giftOptions.message.max_length}
+                  defaultValue={c.gift_message ?? ''}
+                />
+              </label>
+              <button className="hc-button" type="submit" disabled={pending}>
+                {t.t(m.gift_message_save)}
+              </button>
+              {c.gift_message === null ? null : (
+                <p className="hc-muted" role="status">
+                  {t.t(m.gift_message_saved)}
+                </p>
+              )}
+            </form>
+          </section>
+        ) : null}
+
         <section className="hc-section" aria-labelledby="hc-payment">
           <h2 id="hc-payment">{t.t(m.payment)}</h2>
           {askPurchaseOrder ? (
@@ -445,6 +479,7 @@ export function CheckoutForm(props: Props) {
         locale={locale}
         ui={props.ui}
         loyalty={props.loyalty}
+        giftOptions={props.giftOptions}
       />
     </main>
   );

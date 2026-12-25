@@ -551,6 +551,8 @@ export async function presentOrder(
     customer_phone: o.customer_phone,
     customer_locale: o.customer_locale,
     customer_note: o.customer_note,
+    gift_message: o.gift_message,
+    purchase_order_number: o.purchase_order_number,
     billing_address: address(o.billing_address),
     shipping_address: address(o.shipping_address),
     requires_shipping: o.requires_shipping,

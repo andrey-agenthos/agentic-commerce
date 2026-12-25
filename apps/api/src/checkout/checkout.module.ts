@@ -19,6 +19,7 @@ import {
   checkoutGiftCardRemove,
   checkoutGiftDecline,
   checkoutGiftRestore,
+  checkoutGiftOptions,
   checkoutGiftSelect,
   checkoutStoreCreditSet,
   checkoutDeliveryClear,
@@ -221,6 +222,7 @@ export class CheckoutModule implements OnModuleInit, OnApplicationBootstrap, OnA
     this.handlers.implement(checkoutGiftDecline, h.giftDecline);
     this.handlers.implement(checkoutGiftRestore, h.giftRestore);
     this.handlers.implement(checkoutGiftSelect, h.giftSelect);
+    this.handlers.implement(checkoutGiftOptions, h.giftOptions);
     this.handlers.implement(checkoutStoreCreditSet, h.storeCreditSet);
     this.handlers.implement(checkoutDeliveryOptions, h.deliveryOptions);
     this.handlers.implement(checkoutDiscountHints, h.discountHints);

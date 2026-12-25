@@ -882,6 +882,33 @@ export const checkoutGiftSelect = registry.define({
   supportsExpectedVersion: true,
 });
 
+export const checkoutGiftOptions = registry.define({
+  ...STOREFRONT,
+  name: 'checkout.gift_options',
+  kind: 'get',
+  http: { method: 'GET', path: '/checkout/{id}/gift-options' },
+  title: 'Get the gift options of a checkout',
+  summary:
+    'What the shopper can decide about gifts: for each `customer_choice` gift rule the cart meets, the gifts available now and the selected one (`checkout.gift_select` changes it), and whether the channel offers a gift message (`checkout.details_update` `gift_message`) with its maximum length. A declined gift is not listed.',
+  input: z.object({ ...Id }),
+  output: z.object({
+    gifts: z.array(
+      z.object({
+        promotion_rule_id: z.string(),
+        selected_variant_id: z.string(),
+        options: z.array(
+          z.object({
+            variant_id: z.string(),
+            product_name: z.string(),
+            variant_name: z.string().nullable(),
+          }),
+        ),
+      }),
+    ),
+    message: z.object({ enabled: z.boolean(), max_length: z.number().int() }),
+  }),
+});
+
 export const checkoutDeliveryOptions = registry.define({
   ...STOREFRONT,
   name: 'checkout.delivery_options',

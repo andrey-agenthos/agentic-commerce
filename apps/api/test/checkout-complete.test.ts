@@ -324,6 +324,58 @@ describe('extras (F15.12)', () => {
     }
   });
 
+  it('gives the order the note, the gift message, the PO number and the phone (F18 §8.2)', async () => {
+    try {
+      await t.settings({
+        po_number_mode: 'optional',
+        gift_message_enabled: true,
+        completion_payment_requirement: 'none',
+      });
+      // The unit this test sells, so the counts of the others stay as they are.
+      ok(
+        await t.call('POST', '/inventory/adjust', {
+          items: [
+            {
+              variant_id: variantOf(tee),
+              warehouse_id: warehouseId,
+              delta: 1,
+              reason_code: 'count_correction',
+            },
+          ],
+        }),
+      );
+      const checkout = await ready(1);
+      ok(
+        await t.sf(`/checkout/${checkout.id}/details`, {
+          purchase_order_number: 'PO-77',
+          gift_message: 'Sretan rođendan!',
+          customer_note: 'Ring twice',
+        }),
+      );
+      const done = ok<{ order: { id: string } }>(
+        await t.sf(`/checkout/${checkout.id}/complete`, {}),
+      );
+      const [order] = await t.app.inEnvironment(() =>
+        db
+          .select()
+          .from(schema.salesOrder)
+          .where(sql`${schema.salesOrder.id} = ${raw('ord', done.order.id)}`),
+      );
+      expect(order).toMatchObject({
+        purchase_order_number: 'PO-77',
+        gift_message: 'Sretan rođendan!',
+        customer_note: 'Ring twice',
+      });
+      expect(order?.customer_phone).toBe(order?.shipping_address?.phone ?? null);
+    } finally {
+      await t.settings({
+        po_number_mode: 'hidden',
+        gift_message_enabled: false,
+        completion_payment_requirement: 'full_authorization',
+      });
+    }
+  });
+
   it('asks for a purchase order number and guards the detail fields', async () => {
     const checkout = await ready(1);
     const hidden = await t.sf(`/checkout/${checkout.id}/details`, {

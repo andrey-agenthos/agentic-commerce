@@ -177,6 +177,8 @@ All tables environment-scoped (01 T-1); orders are **never deleted** (except exp
 | customer_phone | text | Y | | E.164 | |
 | customer_locale | text | N | channel default locale | BCP-47 | `language` of the order: notifications & translated snapshots |
 | customer_note | text | Y | | ≤ 2 000 | Note from shopper at checkout |
+| gift_message | text | Y | | ≤ 1 000 | Message for the recipient given at checkout (F15 `gift_message`) |
+| purchase_order_number | text | Y | | ≤ 64 | The buyer's PO number given at checkout (F15) |
 | customer_group_ids | uuid[] | N | `{}` | | Snapshot of customer groups at placement (pricing/eligibility audit) |
 | billing_address | jsonb | Y | | Address VO (01 §5.1); required unless draft | Immutable snapshot (changed only via edit) |
 | shipping_address | jsonb | Y | | Address VO; required when `requires_shipping` and delivery type = shipping/local_delivery | |
@@ -791,7 +793,7 @@ Staged edit session.
 | `payment_transaction.order_id`, `authorized_amount`, `charged_amount` (net of refunds), `refunded_amount`, `refund_pending_amount`, `canceled_amount`, `available_actions`, `psp`, `method_details` | F16 | Aggregation source |
 | F16 ops `transaction.request_charge`, `transaction.request_cancel`, `transaction.request_refund(transaction_id, amount, order_refund_id, lines?)`, `payment.create_order_payment_link(order_id, amount, expires_at)`, `payment.mark_as_paid(order_id, amount, reference)` (manual transaction), `payment.charge_stored_method(order_id, amount)` | F16 | |
 | F16 event `payment.transaction.*` carrying `order_refund_id` in refund events | F16 | Matches allocations |
-| `checkout_line.*`, `checkout_discount`, `checkout_delivery` (F17 snapshot), `checkout_gift_card`, `checkout.customer_note`, `language`, `client_ip` | F15 | Snapshot contract §8.1 |
+| `checkout_line.*`, `checkout_discount`, `checkout_delivery` (F17 snapshot), `checkout_gift_card`, `checkout.customer_note`, `gift_message`, `purchase_order_number`, `language`, `client_ip` | F15 | Snapshot contract §8.1 |
 | `gift_card.issue_for_refund`, `gift_card.credit`, `gift_card.refundable_amount`, `store_credit.credit`, `store_credit.reverse_debit`, `commit_discounts(mode=edit)`, `release(order)` | F13 | |
 | `digital_download_link.issue/revoke_for_order_line` | F07 | |
 | F17 `snapshot`, `list_delivery_options(purpose=draft_order|order_edit)`, `purchase_return` | F17 | |
@@ -1103,7 +1105,8 @@ function create_order_from_checkout(chk, result /* F15 final pricing result */, 
     o = new sales_order {
         origin: 'checkout', status: TBD, channel_id, checkout_id: chk.id, customer_id: cust,
         customer_email: chk.email, customer_phone: chk.billing_address.phone ?? chk.shipping_address?.phone,
-        customer_locale: chk.language, customer_note: chk.customer_note, customer_group_ids: groups(cust),
+        customer_locale: chk.language, customer_note: chk.customer_note, gift_message: chk.gift_message,
+        purchase_order_number: chk.purchase_order_number, customer_group_ids: groups(cust),
         billing_address: chk.billing_address, shipping_address: chk.shipping_address,
         requires_shipping: result.requires_shipping, currency: chk.currency,
         prices_entered_with_tax, display_gross_prices, tax_exempt, tax_calculation_strategy, tax_app_id: from result.tax_context,
@@ -1618,7 +1621,7 @@ packing_slip(fulfillment): store logo/address (F05), order number, fulfillment n
 ```
 order.reassign_customer(order_ids, customer_id, actor=system|staff): for o: old = o.customer_id; o.customer_id = new; event customer_changed; emit order.updated {changes.customer_id}
 anonymize(o):   -- F14 GDPR erasure or catalog_settings.order_pii_anonymize_after_days
-    customer_email → 'anon-<hash8>@anonymized.invalid'; customer_phone, client_ip, client_user_agent → NULL
+    customer_email → 'anon-<hash8>@anonymized.invalid'; customer_phone, customer_note, gift_message, client_ip, client_user_agent → NULL
     billing/shipping addresses → keep country, country_area, postal_code (first 2 chars), city; other fields '—'; vat_id kept if B2B (legal) per F14 policy
     notes containing PII are not parsed (staff responsibility) — order_event.message of note_added redacted to '[redacted]'
     F17 labels redacted (F17 §14); invoices: content_snapshot kept (legal retention) unless jurisdiction setting allows redaction

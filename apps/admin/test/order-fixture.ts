@@ -76,6 +76,8 @@ export const ORDER = {
   customer_phone: null,
   customer_locale: 'bs',
   customer_note: 'Ring twice',
+  gift_message: 'Sretan rođendan!',
+  purchase_order_number: 'PO-77',
   billing_address: ADDRESS,
   shipping_address: ADDRESS,
   requires_shipping: true,

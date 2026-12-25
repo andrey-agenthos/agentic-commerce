@@ -4,7 +4,7 @@ import { storefront } from '../../../../lib/api';
 import { callerFor, getCheckout } from '../../../../lib/page';
 import { parseDeclineReason } from '../../../../lib/payment';
 import { m } from '../../../../lib/messages';
-import type { LoyaltyQuote } from '../../../../lib/summary';
+import type { GiftOptions, LoyaltyQuote } from '../../../../lib/summary';
 import { themeStyle, type Theme } from '../../../../lib/theme';
 import { translator } from '../../../../lib/translate';
 import { uiMessages } from '../../../../lib/ui-messages';
@@ -112,6 +112,12 @@ export default async function CheckoutPage({
           'GET',
           `/checkout/${encodeURIComponent(c.id)}/loyalty`,
         );
+  // F15 `checkout.gift_options`: gifts to choose among and whether a gift message is offered.
+  const gifts = await storefront<GiftOptions>(
+    caller,
+    'GET',
+    `/checkout/${encodeURIComponent(c.id)}/gift-options`,
+  );
   const payment = await storefront<{ items: PaymentOption[] }>(
     caller,
     'GET',
@@ -159,6 +165,7 @@ export default async function CheckoutPage({
           countries={channel.ok ? channel.data.countries : []}
           defaultCountry={channel.ok ? channel.data.default_country : null}
           loyalty={loyalty?.ok ? loyalty.data : null}
+          giftOptions={gifts.ok ? gifts.data : null}
         />
       )}
     </div>

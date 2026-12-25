@@ -140,6 +140,22 @@ describe('gift lines (BR-F15-05)', () => {
       expect.arrayContaining([expect.objectContaining({ source: 'promotion', amount: '9.00' })]),
     );
 
+    // What the page needs to offer the choice (F30.6).
+    type Options = {
+      gifts: { promotion_rule_id: string; selected_variant_id: string; options: Json[] }[];
+      message: { enabled: boolean; max_length: number };
+    };
+    const optionsOf = async () => ok<Options>(await t.sf(`/checkout/${checkout.id}/gift-options`));
+    const offered = await optionsOf();
+    expect(offered.gifts).toHaveLength(1);
+    expect(offered.gifts[0]).toMatchObject({
+      promotion_rule_id: promo.ruleId,
+      selected_variant_id: variantOf(socks),
+      options: [{ variant_id: variantOf(socks) }, { variant_id: variantOf(cap) }],
+    });
+    expect(offered.gifts[0]?.options[0]?.['product_name']).toMatch(/Socks/);
+    expect(offered.message).toEqual({ enabled: false, max_length: 500 });
+
     // The shopper picks the other gift of the rule; a variant that is no gift is refused.
     const chosen = ok<Body>(
       await t.sf(`/checkout/${checkout.id}/gifts/select`, {
@@ -149,6 +165,7 @@ describe('gift lines (BR-F15-05)', () => {
     );
     expect(giftsOf(chosen).map((line) => line.variant?.id)).toEqual([variantOf(cap)]);
     expect(chosen.totals.subtotal.gross).toBe('98.00');
+    expect((await optionsOf()).gifts[0]?.selected_variant_id).toBe(variantOf(cap));
     const wrong = await t.sf(`/checkout/${checkout.id}/gifts/select`, {
       promotion_rule_id: promo.ruleId,
       variant_id: variantOf(tee),
@@ -160,6 +177,7 @@ describe('gift lines (BR-F15-05)', () => {
       await t.sf(`/checkout/${checkout.id}/gifts/decline`, { promotion_rule_id: promo.ruleId }),
     );
     expect(giftsOf(declined)).toEqual([]);
+    expect((await optionsOf()).gifts).toEqual([]);
     const restored = ok<Body>(
       await t.sf(`/checkout/${checkout.id}/gifts/restore`, { promotion_rule_id: promo.ruleId }),
     );

@@ -84,6 +84,8 @@ async function snapshotOf(
     shippingAddress: row.shipping_address,
     billingAddress: row.billing_address,
     customerNote: row.customer_note,
+    giftMessage: row.gift_message,
+    purchaseOrderNumber: row.purchase_order_number,
     pricesEnteredWithTax,
     lines: lines.map((line) => ({
       checkoutLineId: line.id,

@@ -249,6 +249,8 @@ export type CheckoutOrderSnapshot = {
   shippingAddress: schema.CheckoutAddress | null;
   billingAddress: schema.CheckoutAddress | null;
   customerNote: string | null;
+  giftMessage: string | null;
+  purchaseOrderNumber: string | null;
   pricesEnteredWithTax: boolean;
   lines: readonly {
     checkoutLineId: string;

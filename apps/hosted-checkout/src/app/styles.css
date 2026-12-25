@@ -56,11 +56,11 @@ body {
   padding: 24px;
   display: grid;
   gap: 32px;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 @media (min-width: 900px) {
   .hc-main {
-    grid-template-columns: 3fr 2fr;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   }
 }
 .hc-section {
@@ -80,6 +80,8 @@ body {
   margin-bottom: 12px;
 }
 .hc-input {
+  box-sizing: border-box;
+  width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--hc-muted);
   border-radius: var(--hc-radius);
@@ -90,7 +92,7 @@ body {
 .hc-row {
   display: grid;
   gap: 12px;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 .hc-button {
   background: var(--hc-accent);
@@ -228,6 +230,7 @@ body {
 }
 .hc-inline-form .hc-field {
   flex: 1;
+  min-width: 0;
   margin: 0;
 }
 .hc-notice {
