@@ -373,7 +373,7 @@ export function layoutRevisionHandlers(deps: LayoutsDependencies, core: LayoutCo
     const expiresAt = Math.floor(Date.now() / 1000) + ttl;
     const token = signPreviewToken(
       {
-        layoutId: encodePublicId('lay', row.id),
+        entityId: encodePublicId('lay', row.id),
         expiresAt,
         channelId: encodePublicId('chn', channelId),
         locale: input.locale ?? null,

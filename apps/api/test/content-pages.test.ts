@@ -575,3 +575,73 @@ describe('redirects of pages (F21.6: BR-F21-04, -05, -10, -43–45)', () => {
     expect(await lookup('/events/marathon')).toEqual([410, null]);
   });
 });
+
+describe('preview tokens (F21.3: AC-F21-29)', () => {
+  const token = async (id: string, body: Json = {}) => {
+    const made = await app.call(editor, 'POST', `/page/${id}/preview-token`, {
+      channel_id: pl.id,
+      ...body,
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    return made.body as { token: string; preview_url: string | null; expires_at: string };
+  };
+  const read = (query: string, preview: string, channel = pl.id) =>
+    store(`/page?${query}&channel=${channel}&preview_token=${encodeURIComponent(preview)}`);
+
+  it('shows a draft at its address only with its token, until the secret is rotated', async () => {
+    await app.inEnvironment(() =>
+      db
+        .update(schema.channel)
+        .set({ storefront_base_url: 'https://shop.example.com' })
+        .where(sql`${schema.channel.id} = ${pl.uuid}`),
+    );
+    const type = await pageType({
+      name: uniqueName('Landing'),
+      url_prefix: 'landing',
+      is_hierarchical: true,
+      nested_urls: true,
+    });
+    const make = async (title: string, extra: Json = {}) =>
+      (
+        await app.call(publisher, 'POST', '/page', {
+          page_type_id: type.id,
+          title,
+          content: paragraph('Soon'),
+          ...extra,
+        })
+      ).body as PageBody;
+    const parent = await make('Spring');
+    const draft = await make('Spring sale', { parent_page_id: parent.id });
+    const made = await token(draft.id);
+    const url = new URL(made.preview_url ?? '');
+    expect(`${url.origin}${url.pathname}`).toBe(
+      'https://shop.example.com/landing/spring/spring-sale',
+    );
+    expect(url.searchParams.get('preview_token')).toBe(made.token);
+
+    expect((await store(`/page?slug=${draft.slug}&channel=${pl.id}`)).status).toBe(404);
+    const shown = await read(`slug=${draft.slug}`, made.token);
+    expect(shown.status, JSON.stringify(shown.body)).toBe(200);
+    expect(shown.body).toMatchObject({ id: draft.id, path: '/landing/spring/spring-sale' });
+    const route = await store(
+      `/route?path=${encodeURIComponent(url.pathname)}&channel=${pl.id}&preview_token=${made.token}`,
+    );
+    expect(route.body).toMatchObject({ type: 'entity', entity: { type: 'page', id: draft.id } });
+
+    // The token opens its own page in its own channel, nothing else.
+    expect((await read(`id=${parent.id}`, made.token)).status).toBe(404);
+    expect(errorOf(await read(`id=${draft.id}`, made.token, de.id))).toMatchObject({
+      code: 'INVALID_PREVIEW_TOKEN',
+      details: { reason: 'channel' },
+    });
+    expect(errorOf(await read(`id=${draft.id}`, `${made.token}x`))?.code).toBe(
+      'INVALID_PREVIEW_TOKEN',
+    );
+
+    const rotated = await app.call(editor, 'POST', `/page/${draft.id}/rotate-preview-secret`, {});
+    expect(rotated.body).toEqual({ id: draft.id, rotated: true });
+    expect(errorOf(await read(`id=${draft.id}`, made.token))).toMatchObject({
+      details: { reason: 'signature' },
+    });
+  });
+});

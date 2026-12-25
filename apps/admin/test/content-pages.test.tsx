@@ -105,6 +105,12 @@ function render(path: string, permissions: string[]) {
         sent.push({ url, method, body: init?.body ? JSON.parse(init.body as string) : null });
         if (url.includes('/install-starter'))
           return json(200, { created: [TYPE], skipped: [], attributes_created: [] });
+        if (url.includes('/preview-token'))
+          return json(200, {
+            token: 'tok',
+            preview_url: 'https://shop.example.com/delivery?preview_token=tok',
+            expires_at: '2026-01-02T00:00:00.000Z',
+          });
         if (url.includes('/publish'))
           return json(200, { ...PAGE_ROW, status: 'published', state: 'published', version: 3 });
         return json(method === 'POST' ? 201 : 200, { ...PAGE_ROW, id: 'pag_2', title: 'Returns' });
@@ -153,6 +159,21 @@ describe('pages (F21.3)', () => {
     await waitFor(() => {
       expect(view.sent[0]?.url).toContain('/page/pag_1/publish');
       expect(view.sent[0]?.body).toMatchObject({ expected_version: 2 });
+    });
+  });
+
+  it('makes a preview link of a draft (AC-F21-29)', async () => {
+    const user = userEvent.setup();
+    const view = render(`${BASE}/pages/pag_1`, ['pages:read', 'page_types:read']);
+    await user.click(await screen.findByRole('button', { name: 'Preview' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Preview link' });
+    expect(within(dialog).queryByRole('button', { name: 'Revoke all links' })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Create link' }));
+    const link = await within(dialog).findByRole('link', { name: 'Open in a new tab' });
+    expect(link.getAttribute('href')).toBe('https://shop.example.com/delivery?preview_token=tok');
+    expect(view.sent[0]).toMatchObject({
+      url: '/env/api/page/pag_1/preview-token',
+      body: { ttl_s: 3600 },
     });
   });
 

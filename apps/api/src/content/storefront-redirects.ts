@@ -14,7 +14,8 @@ import { resolveStorefrontChannel } from '../storefront/channel.js';
 import { channelUrls } from './entity-urls.js';
 import type { ContentDependencies } from './ports.js';
 import { ENTITY_PREFIX, lookupRedirect, type EntityPathResolver } from './redirects.js';
-import { visiblePageByPath, visiblePages } from './storefront.js';
+import { previewedPage } from './page-preview.js';
+import { previewPage, visiblePageByPath, visiblePages } from './storefront.js';
 
 // F21 §9.6 Storefront redirect lookup (slice F21.5, MVP part). Entity targets resolve through
 // their owners' Storefront reads (03 C-24 b), pages through F21's own visibility; a target not
@@ -234,6 +235,17 @@ export function storefrontRedirectHandlers(
           ? page.page.path
           : (page.page.alternates.find((entry) => entry.locale === locale)?.path ?? page.page.path);
       return entity('page', page.page.id, page.page.slug, urls.localize(own, locale));
+    }
+
+    // A page a preview token opens, at its own path (§8.4.3 `valid_preview`).
+    if (input.preview_token !== undefined) {
+      const draft = await previewPage(
+        await previewedPage(deps, environment.id, channel.id, input.preview_token),
+        { ...channel, locale },
+      );
+      if (draft.path === rest.replace(/\/$/, '')) {
+        return entity('page', draft.id, draft.slug, urls.localize(draft.path, locale));
+      }
     }
 
     // 4–6. the other redirect rules, also in the default URL form of the channel.

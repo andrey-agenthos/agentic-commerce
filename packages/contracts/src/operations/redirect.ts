@@ -377,6 +377,8 @@ export const storefrontRouteResolve = registry.define({
     path: z.string().min(1).max(2048),
     channel: z.string().min(1).max(100).optional(),
     locale: z.string().min(2).max(35).optional(),
+    /** Of `page.preview_token`: the page resolves at its path although it is not public yet. */
+    preview_token: z.string().min(1).max(1024).optional(),
   }),
   output: RouteResultSchema,
   http: { method: 'GET', path: '/route' },

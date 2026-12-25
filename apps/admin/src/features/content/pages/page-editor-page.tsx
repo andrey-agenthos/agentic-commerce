@@ -27,6 +27,7 @@ import {
   useToast,
 } from '../../../shared/ui';
 import { pageQuery, pageTypesQuery } from '../api/queries';
+import { PagePreviewDialog } from '../components/page-preview';
 import { contentMessages as m } from '../lib/messages';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/pages/$pageId');
@@ -85,6 +86,7 @@ function PageEditor({ page }: { page: Page | null }) {
   const canDelete = can(context.permissions, 'pages:delete');
   const [problem, setProblem] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const { register, handleSubmit, control, setValue, formState } = useForm<Values>({
     defaultValues: {
       page_type_id: page?.page_type.id ?? types.items[0]?.id ?? '',
@@ -158,6 +160,13 @@ function PageEditor({ page }: { page: Page | null }) {
   const actions =
     page === null ? null : (
       <>
+        <Button
+          onClick={() => {
+            setPreviewing(true);
+          }}
+        >
+          {t(m.preview.button)}
+        </Button>
         {canPublish && page.status !== 'published' ? (
           <Button
             onClick={() => {
@@ -299,6 +308,16 @@ function PageEditor({ page }: { page: Page | null }) {
           disabled={!canWrite}
         />
       </form>
+      {page ? (
+        <PagePreviewDialog
+          page={page}
+          client={client}
+          channels={context.channels}
+          canRevoke={canWrite}
+          open={previewing}
+          onOpenChange={setPreviewing}
+        />
+      ) : null}
       {page ? (
         <ConfirmDialog
           open={confirming}

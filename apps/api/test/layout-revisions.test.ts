@@ -346,7 +346,7 @@ describe('preview tokens (AC-F27-10 admin part, BR-F27-33)', () => {
     );
     const { preview_secret: secret, environment_id: env } = await secretOf(layout.id);
     const claims = verifyPreviewToken(issued.token, keys.environmentKey(env), secret);
-    expect(claims).toMatchObject({ layoutId: layout.id, channelId: pl.id, locale: 'pl' });
+    expect(claims).toMatchObject({ entityId: layout.id, channelId: pl.id, locale: 'pl' });
 
     // Expired: 60 s tokens fail a minute later.
     const short = ok<{ token: string }>(

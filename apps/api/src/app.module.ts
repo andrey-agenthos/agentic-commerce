@@ -359,7 +359,11 @@ export class AppModule implements OnApplicationShutdown {
                 stock: new EngineStockAvailability(resolveInventoryDependencies(inventory)),
                 ...merchandising,
               }),
-              ContentModule.forRoot(),
+              ContentModule.forRoot(
+                options.layouts?.previewKeys === undefined
+                  ? {}
+                  : { previewKeys: options.layouts.previewKeys },
+              ),
               // F20.1: loyalty program and members.
               LoyaltyModule.forRoot({
                 // F20.11: invitations are emailed in-process through F19.

@@ -10,8 +10,10 @@ import {
   pageDelete,
   pageGet,
   pageList,
+  pagePreviewToken,
   pagePublish,
   pageRestore,
+  pageRotatePreviewSecret,
   pageTranslate,
   pageTypeAssignAttributes,
   pageTypeCreate,
@@ -64,6 +66,7 @@ import { SERVER_MESSAGES } from '../i18n/i18n.module.js';
 import type { ServerMessages } from '../i18n/server-messages.js';
 import { OperationStorefrontReads } from '../layouts/storefront-reads.js';
 import { menuHandlers } from './menu.handlers.js';
+import { pagePreviewHandlers, previewedPage } from './page-preview.js';
 import { pageHandlers } from './page.handlers.js';
 import { AttributeReader } from './page-type-attributes.js';
 import { pageTypeHandlers } from './page-type.handlers.js';
@@ -149,7 +152,12 @@ export class ContentModule implements OnModuleInit {
     this.handlers.implement(pageDelete, pages.delete);
     this.handlers.implement(pageRestore, pages.restore);
     this.handlers.implement(pageTranslate, pages.translate);
+    const previews = pagePreviewHandlers(this.deps, this.handlers);
+    this.handlers.implement(pagePreviewToken, previews.previewToken);
+    this.handlers.implement(pageRotatePreviewSecret, previews.rotateSecret);
     const storefront = storefrontPageHandlers(
+      (environmentId, channelId, token) =>
+        previewedPage(this.deps, environmentId, channelId, token),
       pageRenderer(this.handlers, new OperationStorefrontReads(this.handlers)),
     );
     this.handlers.implement(storefrontPageGet, storefront.get);

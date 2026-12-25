@@ -255,7 +255,7 @@ export function storefrontLayoutResolveHandler(
     const invalid = (reason: string) =>
       layoutError('INVALID_PREVIEW_TOKEN', 'preview_token', { reason });
     const claims = readPreviewToken(token);
-    const id = decodePublicId('lay', claims.layoutId);
+    const id = decodePublicId('lay', claims.entityId);
     const [row] =
       id === undefined
         ? []

@@ -563,6 +563,38 @@ export const pageRestore = registry.define({
   permissions: ['pages:delete'],
 });
 
+export const pagePreviewToken = registry.define({
+  name: 'page.preview_token',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Create a preview link of a page',
+  summary:
+    'A signed token that lets the storefront show this page before it is published, valid for `ttl_s` seconds (60 to 86 400, default 3 600). `preview_url` is the page’s address in the channel with the token; null when the page type has no URLs or the channel has no storefront address. `page.rotate_preview_secret` revokes every token of the page.',
+  input: z.object({
+    id: Reference,
+    channel_id: z.string().min(1).max(100).optional(),
+    locale: Locale.optional(),
+    ttl_s: z.number().int().min(60).max(86_400).optional(),
+  }),
+  output: z.object({
+    token: z.string(),
+    preview_url: z.string().nullable(),
+    expires_at: z.iso.datetime(),
+  }),
+  permissions: ['pages:read'],
+});
+
+export const pageRotatePreviewSecret = registry.define({
+  name: 'page.rotate_preview_secret',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Revoke the preview links of a page',
+  summary: 'Every preview link of the page made so far stops working.',
+  input: z.object({ id: Reference }),
+  output: z.object({ id: z.string(), rotated: z.boolean() }),
+  permissions: ['pages:write'],
+});
+
 export const pageTranslate = registry.define({
   name: 'page.translate',
   surface: 'admin',
@@ -630,7 +662,7 @@ export const storefrontPageGet = registry.define({
   kind: 'read_action',
   title: 'Get a page',
   summary:
-    'One page visible in the channel and locale (BR-F21-07) by `id` or `slug` (a translated slug of the locale resolves too); NOT_FOUND otherwise. `content_format: html` adds the content as HTML (entity links resolved to storefront paths, product and grid blocks as placeholders); `expand_assets` adds the public assets the content uses.',
+    'One page visible in the channel and locale (BR-F21-07) by `id` or `slug` (a translated slug of the locale resolves too); NOT_FOUND otherwise. `content_format: html` adds the content as HTML (entity links resolved to storefront paths, product and grid blocks as placeholders); `expand_assets` adds the public assets the content uses. With a `preview_token` the page it was made for is returned also as a draft, scheduled or outside the channel; a wrong or expired token is INVALID_PREVIEW_TOKEN.',
   input: z
     .object({
       id: z.string().min(1).max(300).optional(),
@@ -644,6 +676,8 @@ export const storefrontPageGet = registry.define({
       expand_assets: z
         .union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')])
         .optional(),
+      /** Of `page.preview_token`: that page is returned although it is not public yet. */
+      preview_token: z.string().min(1).max(1024).optional(),
     })
     .refine((v) => (v.id === undefined) !== (v.slug === undefined), {
       error: 'Exactly one of id and slug.',

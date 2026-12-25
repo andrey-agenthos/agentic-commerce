@@ -438,7 +438,7 @@ describe('preview (AC-F27-10, BR-F27-33)', () => {
     );
     const expired = signPreviewToken(
       {
-        layoutId: home.id,
+        entityId: home.id,
         expiresAt: Math.floor(Date.now() / 1000) - 10,
         channelId: pl.id,
         locale: null,

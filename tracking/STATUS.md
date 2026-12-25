@@ -476,7 +476,7 @@ On main and usable, without the parts listed here.
 | Slice | Still missing |
 |---|---|
 | F20.4 Earn rules engine | Custom event points and customer segments on rules (both need F19) |
-| F20.11 Referral core | The tracked click on a referral link (needs F19 tracking), the pages in the shops |
+| F20.11 Referral core | The tracked click on a referral link (needs F19 tracking) |
 | F20.12 Referral fraud & review | Scoring (e-mail, velocity, delivery address, gift cards), review queue, approve and reject are built; F19 identity signals (device, IP), payment fingerprints (F16) |
 | F20.14 Import/export & MCP composites | Import and export jobs (need F23) |
 | F20.15 Setup wizard & member UI | Saved views of the members list, link to the person profile (F19) |
@@ -485,7 +485,7 @@ On main and usable, without the parts listed here.
 
 | Slice | Still missing |
 |---|---|
-| F21.3 Pages core | Attribute values of pages, preview tokens |
+| F21.3 Pages core | Attribute values of pages |
 | F21.6 Route resolution & auto redirects | Edge export |
 | F21.9 Sitemaps & robots | Settings per channel in the dashboard |
 | F21.10 SEO audit | Nightly run, export, products and menus, checks per channel and language |
