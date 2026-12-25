@@ -506,7 +506,7 @@ Spec: [F17 §16](../spec/features/F17-shipping-delivery.md#16-build-slices)
 
 | Slice | Still missing | Waits for |
 |---|---|---|
-| F17.11 Tracking | Shipments list and timeline in the dashboard, carrier webhooks | Carrier API documentation for the webhooks; the dashboard can start |
+| F17.11 Tracking | Carrier webhooks, polling of tracking numbers typed by hand, live tracking status on the shopper's order page, printing several labels at once. The Shipments list, timeline and manual statuses work without a carrier | Carrier API documentation (webhooks, polling); stored label files (F09) for printing; the shopper's page can start |
 
 ### F18 Orders, fulfillment, returns: partly built
 

@@ -1,4 +1,4 @@
-import { decodePublicId, type ShipmentLabel } from '@commerce/contracts';
+import { decodePublicId, type Shipment, type ShipmentLabel } from '@commerce/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DatabaseAuditWriter } from '../src/audit/writer.js';
 import type { OperationContext } from '../src/gateway/handlers.js';
@@ -496,5 +496,116 @@ describe('shipment tracking (§8.11)', () => {
     });
     expect(result.status).toBe(422);
     expect(errorOf(result)?.code).toBe('INVALID');
+  });
+});
+
+describe('shipments list (§12.10)', () => {
+  const SORT = encodeURIComponent(JSON.stringify([{ field: 'last_update_at' }]));
+  const list = async (filter: Json | null, extra = '') =>
+    ok<{ items: Shipment[]; total_count: number }>(
+      await get(
+        `/shipment?include_total=true${filter ? `&filter=${encodeURIComponent(JSON.stringify(filter))}` : ''}${extra}`,
+      ),
+    );
+
+  it('lists a label once, with its order, fulfillment, cost and tracking', async () => {
+    const { order, fulfillment, label, number } = await labelled();
+    ok(
+      await ingest([
+        { tracking_number: number, status: 'exception', occurred_at: new Date().toISOString() },
+      ]),
+    );
+    const found = await list({ order_id: { eq: order.id } });
+    expect(found.total_count).toBe(1);
+    expect(found.items[0]).toMatchObject({
+      id: label.id,
+      kind: 'label',
+      order: { id: order.id },
+      fulfillment: { id: fulfillment.id },
+      carrier_account: { id: account, name: 'InPost labels' },
+      service_name: 'Kurier InPost',
+      tracking_number: number,
+      parcels_count: 1,
+      label_status: 'purchased',
+      tracking_status: 'exception',
+      is_stuck: false,
+      is_return: false,
+    });
+    expect(Number(found.items[0]?.cost?.amount)).toBe(14.5);
+    const exceptions = await list({ tracking_status: { in: ['exception'] } });
+    expect(exceptions.items.map((item) => item.id)).toContain(label.id);
+    const byNumber = await list(null, `&search=${number}`);
+    expect(byNumber.items.map((item) => item.id)).toEqual([label.id]);
+  });
+
+  it('lists a tracking number added by hand and follows its fulfillment and events', async () => {
+    const { order, fulfillment } = await fulfilledOrder();
+    const mine = async () => (await list({ order_id: { eq: order.id } })).items;
+    expect(await mine()).toEqual([]);
+    ok(
+      await post(`/fulfillment/${fulfillment.id}/set-tracking`, {
+        tracking_number: 'BH123',
+        carrier: 'euroexpress',
+      }),
+    );
+    expect(await mine()).toMatchObject([
+      {
+        id: fulfillment.id,
+        kind: 'manual',
+        carrier: 'euroexpress',
+        carrier_account: null,
+        tracking_number: 'BH123',
+        label_status: null,
+        tracking_status: null,
+        parcels_count: null,
+      },
+    ]);
+    ok(await post(`/fulfillment/${fulfillment.id}/mark-shipped`));
+    expect(await mine()).toMatchObject([{ tracking_status: 'in_transit' }]);
+    ok(
+      await post('/shipment-tracking/add-event', {
+        fulfillment_id: fulfillment.id,
+        status: 'exception',
+        exception_reason: 'refused',
+        occurred_at: new Date().toISOString(),
+      }),
+    );
+    expect(await mine()).toMatchObject([{ tracking_status: 'exception' }]);
+    ok(await post(`/fulfillment/${fulfillment.id}/mark-delivered`));
+    const [delivered] = await mine();
+    expect(delivered).toMatchObject({ tracking_status: 'delivered', is_stuck: false });
+    expect(delivered?.delivered_at).not.toBeNull();
+  });
+
+  it('marks a shipment without an update for 3 days as stuck and pages by last update', async () => {
+    const { label, number } = await labelled();
+    ok(
+      await ingest([
+        {
+          tracking_number: number,
+          status: 'in_transit',
+          occurred_at: '2026-11-02T08:00:00.000Z',
+        },
+      ]),
+    );
+    const stuck = await list({ is_stuck: { eq: true } });
+    expect(stuck.items.map((item) => item.id)).toContain(label.id);
+    expect(stuck.items.every((item) => item.is_stuck)).toBe(true);
+
+    const all = await list(null, `&sort=${SORT}`);
+    const paged: string[] = [];
+    let after = '';
+    do {
+      const page = ok<{
+        items: Shipment[];
+        page_info: { end_cursor: string; has_next_page: boolean };
+      }>(await get(`/shipment?first=2&sort=${SORT}${after}`));
+      paged.push(...page.items.map((item) => item.id));
+      after = page.page_info.has_next_page
+        ? `&after=${encodeURIComponent(page.page_info.end_cursor)}`
+        : '';
+    } while (after !== '');
+    expect(paged).toEqual(all.items.map((item) => item.id));
+    expect(all.items[0]?.id).toBe(label.id);
   });
 });

@@ -1,9 +1,14 @@
 // F17 §9.6 shipment tracking (slice F17.11): tracking events of labels and fulfillments, manual
-// events, a forced poll, the ingest endpoint of app carriers, and the shipment events of §10.1.
+// events, a forced poll, the Shipments list (§12.10), the ingest endpoint of app carriers, and the shipment events of §10.1.
 // Handlers: apps/api/src/shipping/tracking.
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
-import { ShipmentLabelSchema, TRACKING_STATUS_VALUES } from './shipment-label.js';
+import { listInput, listOutput } from '../list.js';
+import {
+  LABEL_STATUS_VALUES,
+  ShipmentLabelSchema,
+  TRACKING_STATUS_VALUES,
+} from './shipment-label.js';
 import { registry } from './registry.js';
 
 export const TRACKING_EXCEPTION_REASON_VALUES = [
@@ -107,6 +112,56 @@ export const shipmentTrackingRefresh = registry.define({
   }),
   permissions: ['orders:read'],
   externalEffects: true,
+});
+
+/** §12.10: a shipment without a tracking update for this many days is stuck. */
+export const SHIPMENT_STUCK_DAYS = 3;
+export const SHIPMENT_KIND_VALUES = ['label', 'manual'] as const;
+
+/** §12.10 a row of the Shipments list: a label, or a fulfillment tracked without one. */
+export const ShipmentSchema = z.object({
+  /** The label (`lbl_…`) or, for a manual shipment, the fulfillment (`ful_…`). */
+  id: z.string(),
+  kind: z.enum(SHIPMENT_KIND_VALUES),
+  order: z.object({ id: z.string(), number: z.string().nullable() }),
+  fulfillment: z.object({ id: z.string(), number: z.string() }).nullable(),
+  return_id: z.string().nullable(),
+  is_return: z.boolean(),
+  channel_id: z.string().nullable(),
+  carrier: z.string().nullable(),
+  carrier_account: z.object({ id: z.string(), name: z.string().nullable() }).nullable(),
+  service_code: z.string().nullable(),
+  /** The label’s service, or the shipping method of a manual shipment. */
+  service_name: z.string().nullable(),
+  tracking_number: z.string().nullable(),
+  tracking_url: z.string().nullable(),
+  /** Null for a manual shipment, whose parcels are not recorded. */
+  parcels_count: z.number().int().nullable(),
+  /** Null for a manual shipment. */
+  label_status: z.enum(LABEL_STATUS_VALUES).nullable(),
+  tracking_status: z.enum(TRACKING_STATUS_VALUES).nullable(),
+  /** The last tracking update, else when the shipment started. */
+  last_update_at: z.string(),
+  is_stuck: z.boolean(),
+  estimated_delivery_on: z.string().nullable(),
+  delivered_at: z.string().nullable(),
+  cost: z.object({ amount: z.string(), currency: z.string() }).nullable(),
+  has_label_file: z.boolean(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type Shipment = z.infer<typeof ShipmentSchema>;
+
+export const shipmentList = registry.define({
+  name: 'shipment.list',
+  surface: 'admin',
+  kind: 'list',
+  title: 'List shipments',
+  summary:
+    'Every parcel on its way, newest first: bought labels, and fulfillments that have a tracking number or tracking events but no label (`kind: manual`). Filter by kind, order_id, carrier, carrier_account_id, service_code, channel_id, label_status, tracking_status, is_return, is_stuck (not finished and no tracking update for 3 days), created_at and delivered_at; `search` matches the tracking number and the order number. Sort by created_at, last_update_at or estimated_delivery_on. Channel-restricted callers see only their channels.',
+  input: listInput(),
+  output: listOutput(ShipmentSchema),
+  permissions: ['orders:read'],
 });
 
 export const TrackingIngestEventInput = z.object({

@@ -41,6 +41,7 @@ import { Route as OrgSlugStoreSlugEnvSlugMessagesRouteImport } from './routes/$o
 import { Route as OrgSlugStoreSlugEnvSlugReviewsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.reviews'
 import { Route as OrgSlugStoreSlugEnvSlugSegmentsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.segments'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings'
+import { Route as OrgSlugStoreSlugEnvSlugShipmentsRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.shipments'
 import { Route as OOrgSlugBillingIndexRouteImport } from './routes/o.$orgSlug.billing.index'
 import { Route as OOrgSlugBillingInvoicesRouteImport } from './routes/o.$orgSlug.billing.invoices'
 import { Route as OOrgSlugBillingPaymentRouteImport } from './routes/o.$orgSlug.billing.payment'
@@ -349,6 +350,12 @@ const OrgSlugStoreSlugEnvSlugSettingsRoute =
   OrgSlugStoreSlugEnvSlugSettingsRouteImport.update({
     id: '/settings',
     path: '/settings',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
+const OrgSlugStoreSlugEnvSlugShipmentsRoute =
+  OrgSlugStoreSlugEnvSlugShipmentsRouteImport.update({
+    id: '/shipments',
+    path: '/shipments',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
 const OOrgSlugBillingIndexRoute = OOrgSlugBillingIndexRouteImport.update({
@@ -1235,6 +1242,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/reviews': typeof OrgSlugStoreSlugEnvSlugReviewsRoute
   '/$orgSlug/$storeSlug/$envSlug/segments': typeof OrgSlugStoreSlugEnvSlugSegmentsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings': typeof OrgSlugStoreSlugEnvSlugSettingsRouteWithChildren
+  '/$orgSlug/$storeSlug/$envSlug/shipments': typeof OrgSlugStoreSlugEnvSlugShipmentsRoute
   '/o/$orgSlug/billing/invoices': typeof OOrgSlugBillingInvoicesRoute
   '/o/$orgSlug/billing/payment': typeof OOrgSlugBillingPaymentRoute
   '/o/$orgSlug/billing/usage': typeof OOrgSlugBillingUsageRoute
@@ -1407,6 +1415,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/messages': typeof OrgSlugStoreSlugEnvSlugMessagesRoute
   '/$orgSlug/$storeSlug/$envSlug/reviews': typeof OrgSlugStoreSlugEnvSlugReviewsRoute
   '/$orgSlug/$storeSlug/$envSlug/segments': typeof OrgSlugStoreSlugEnvSlugSegmentsRoute
+  '/$orgSlug/$storeSlug/$envSlug/shipments': typeof OrgSlugStoreSlugEnvSlugShipmentsRoute
   '/o/$orgSlug/billing/invoices': typeof OOrgSlugBillingInvoicesRoute
   '/o/$orgSlug/billing/payment': typeof OOrgSlugBillingPaymentRoute
   '/o/$orgSlug/billing/usage': typeof OOrgSlugBillingUsageRoute
@@ -1584,6 +1593,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/reviews': typeof OrgSlugStoreSlugEnvSlugReviewsRoute
   '/$orgSlug/$storeSlug/$envSlug/segments': typeof OrgSlugStoreSlugEnvSlugSegmentsRoute
   '/$orgSlug/$storeSlug/$envSlug/settings': typeof OrgSlugStoreSlugEnvSlugSettingsRouteWithChildren
+  '/$orgSlug/$storeSlug/$envSlug/shipments': typeof OrgSlugStoreSlugEnvSlugShipmentsRoute
   '/o/$orgSlug/billing/invoices': typeof OOrgSlugBillingInvoicesRoute
   '/o/$orgSlug/billing/payment': typeof OOrgSlugBillingPaymentRoute
   '/o/$orgSlug/billing/usage': typeof OOrgSlugBillingUsageRoute
@@ -1762,6 +1772,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/reviews'
     | '/$orgSlug/$storeSlug/$envSlug/segments'
     | '/$orgSlug/$storeSlug/$envSlug/settings'
+    | '/$orgSlug/$storeSlug/$envSlug/shipments'
     | '/o/$orgSlug/billing/invoices'
     | '/o/$orgSlug/billing/payment'
     | '/o/$orgSlug/billing/usage'
@@ -1934,6 +1945,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/messages'
     | '/$orgSlug/$storeSlug/$envSlug/reviews'
     | '/$orgSlug/$storeSlug/$envSlug/segments'
+    | '/$orgSlug/$storeSlug/$envSlug/shipments'
     | '/o/$orgSlug/billing/invoices'
     | '/o/$orgSlug/billing/payment'
     | '/o/$orgSlug/billing/usage'
@@ -2110,6 +2122,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/reviews'
     | '/$orgSlug/$storeSlug/$envSlug/segments'
     | '/$orgSlug/$storeSlug/$envSlug/settings'
+    | '/$orgSlug/$storeSlug/$envSlug/shipments'
     | '/o/$orgSlug/billing/invoices'
     | '/o/$orgSlug/billing/payment'
     | '/o/$orgSlug/billing/usage'
@@ -2493,6 +2506,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/$orgSlug/$storeSlug/$envSlug/settings'
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
+    '/$orgSlug/$storeSlug/$envSlug/shipments': {
+      id: '/$orgSlug/$storeSlug/$envSlug/shipments'
+      path: '/shipments'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/shipments'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugShipmentsRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
     '/o/$orgSlug/billing/': {
@@ -3702,6 +3722,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugReviewsRoute: typeof OrgSlugStoreSlugEnvSlugReviewsRoute
   OrgSlugStoreSlugEnvSlugSegmentsRoute: typeof OrgSlugStoreSlugEnvSlugSegmentsRoute
   OrgSlugStoreSlugEnvSlugSettingsRoute: typeof OrgSlugStoreSlugEnvSlugSettingsRouteWithChildren
+  OrgSlugStoreSlugEnvSlugShipmentsRoute: typeof OrgSlugStoreSlugEnvSlugShipmentsRoute
   OrgSlugStoreSlugEnvSlugIndexRoute: typeof OrgSlugStoreSlugEnvSlugIndexRoute
   OrgSlugStoreSlugEnvSlugAccountNotificationsRoute: typeof OrgSlugStoreSlugEnvSlugAccountNotificationsRoute
   OrgSlugStoreSlugEnvSlugAnalyticsSearchRoute: typeof OrgSlugStoreSlugEnvSlugAnalyticsSearchRoute
@@ -3805,6 +3826,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
     OrgSlugStoreSlugEnvSlugSegmentsRoute: OrgSlugStoreSlugEnvSlugSegmentsRoute,
     OrgSlugStoreSlugEnvSlugSettingsRoute:
       OrgSlugStoreSlugEnvSlugSettingsRouteWithChildren,
+    OrgSlugStoreSlugEnvSlugShipmentsRoute:
+      OrgSlugStoreSlugEnvSlugShipmentsRoute,
     OrgSlugStoreSlugEnvSlugIndexRoute: OrgSlugStoreSlugEnvSlugIndexRoute,
     OrgSlugStoreSlugEnvSlugAccountNotificationsRoute:
       OrgSlugStoreSlugEnvSlugAccountNotificationsRoute,

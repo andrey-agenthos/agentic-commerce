@@ -20,6 +20,7 @@ export const navSectionMessages: Readonly<Record<string, MessageDescriptor>> = {
 export const navItemMessages: Readonly<Record<string, MessageDescriptor>> = {
   home: message('shell.nav.home', 'Home'),
   orders: message('shell.nav.orders', 'Orders'),
+  shipments: message('shell.nav.shipments', 'Shipments'),
   draft_orders: message('shell.nav.draft_orders', 'Draft orders'),
   returns: message('shell.nav.returns', 'Returns'),
   checkouts: message('shell.nav.checkouts', 'Checkouts'),
