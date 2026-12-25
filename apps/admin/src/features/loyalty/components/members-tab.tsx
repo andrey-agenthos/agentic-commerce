@@ -12,11 +12,11 @@ import {
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useRouter } from '@tanstack/react-router';
 import { useState, type SubmitEvent } from 'react';
+import { downloadCsv } from '../../../shared/csv';
 import { useFormat, useT } from '../../../shared/i18n';
 import {
   Button,
   Checkbox,
-  ConfirmDialog,
   DatePicker,
   Dialog,
   Input,
@@ -26,14 +26,19 @@ import {
   type StatusTone,
 } from '../../../shared/ui';
 import {
+  loadMembersForExport,
   loyaltyMembersQuery,
   loyaltyTiersQuery,
   MEMBER_SORTS,
   type LoyaltyMemberStatus,
 } from '../api/queries';
+import { membersCsv } from '../lib/members-csv';
 import { loyaltyMessages } from '../lib/messages';
 import type { LoyaltySearch } from '../lib/search';
 import { problemOf } from '../lib/problem';
+import { customerLabel } from '../lib/customer-label';
+import { OptOutDialog, SuspendDialog } from './member-dialogs';
+import { MembersBulk } from './members-bulk';
 import { AdjustPointsDialog, LedgerDialog } from './points-dialogs';
 
 const m = loyaltyMessages;
@@ -45,12 +50,6 @@ const TONE: Record<LoyaltyMemberStatus, StatusTone> = {
   opted_out: 'neutral',
   closed: 'neutral',
 };
-
-export function customerLabel(member: LoyaltyMember): string {
-  if (member.customer === null) return member.customer_id;
-  const name = [member.customer.first_name, member.customer.last_name].filter(Boolean).join(' ');
-  return name === '' ? member.customer.email : `${name} · ${member.customer.email}`;
-}
 
 export function TierChip({ tier }: { tier: LoyaltyTier | undefined }) {
   const t = useT();
@@ -85,6 +84,7 @@ export function MembersTab({
   onFilters,
   canWrite,
   canAdjust,
+  canExport,
   canSeePeople,
 }: {
   environmentId: string;
@@ -93,6 +93,7 @@ export function MembersTab({
   onFilters: (filters: MemberFilterState) => void;
   canWrite: boolean;
   canAdjust: boolean;
+  canExport: boolean;
   canSeePeople: boolean;
 }) {
   const t = useT();
@@ -113,6 +114,17 @@ export function MembersTab({
   const tiers = useQuery(loyaltyTiersQuery(api, environmentId));
   const tierOf = (id: string | null) => tiers.data?.find((tier) => tier.id === id);
   const rows = members.data?.pages.flatMap((page) => page.items) ?? [];
+  const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
+  const [exporting, setExporting] = useState(false);
+  // Only rows still shown count: another filter or a change may take a member off the list.
+  const selected = rows.filter((row) => selection.has(row.id));
+  const select = (id: string, on: boolean) => {
+    const next = new Set(selection);
+    if (on) next.add(id);
+    else next.delete(id);
+    setSelection(next);
+  };
+  const selectable = canWrite || canAdjust || canExport;
   const filtered = Object.values(current).some((value) => value !== undefined);
   const update = (patch: Partial<MemberFilterState>) => {
     const next = { ...current, ...patch };
@@ -143,6 +155,21 @@ export function MembersTab({
       await queryClient.invalidateQueries();
     } catch (error) {
       show({ message: problemOf(error).message ?? t(m.failed) });
+    }
+  };
+
+  const exportAll = async () => {
+    setExporting(true);
+    try {
+      const found = await loadMembersForExport(api, environmentId, current);
+      downloadCsv('loyalty-members.csv', membersCsv(found.members, tiers.data ?? [], t));
+      if (found.capped) {
+        show({ message: t(m.bulk.exportCapped, { count: format.number(found.members.length) }) });
+      }
+    } catch (error) {
+      show({ message: problemOf(error).message ?? t(m.failed) });
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -327,7 +354,29 @@ export function MembersTab({
             {t(m.members.enroll)}
           </Button>
         ) : null}
+        {canExport && rows.length > 0 ? (
+          <Button
+            disabled={exporting}
+            onClick={() => {
+              void exportAll();
+            }}
+          >
+            {t(m.bulk.exportAll)}
+          </Button>
+        ) : null}
       </form>
+      <MembersBulk
+        environmentId={environmentId}
+        selected={selected}
+        tiers={tiers.data ?? []}
+        pointsName={program.points_name}
+        canWrite={canWrite}
+        canAdjust={canAdjust}
+        canExport={canExport}
+        onClear={() => {
+          setSelection(new Set());
+        }}
+      />
       {canSeePeople ? null : <p className="text-muted-fg text-xs">{t(m.members.personalData)}</p>}
       {members.isPending ? null : rows.length === 0 ? (
         <p className="text-muted-fg text-sm">
@@ -341,6 +390,17 @@ export function MembersTab({
         <table className="w-full text-sm" data-testid="loyalty-members">
           <thead>
             <tr className="text-muted-fg text-left">
+              {selectable ? (
+                <th className="w-8 py-1">
+                  <Checkbox
+                    aria-label={t(m.bulk.selectAll)}
+                    checked={selected.length === rows.length}
+                    onCheckedChange={(on) => {
+                      setSelection(new Set(on ? rows.map((row) => row.id) : []));
+                    }}
+                  />
+                </th>
+              ) : null}
               <th className="py-1 font-normal">{t(m.members.column.customer)}</th>
               <th className="py-1 font-normal">{t(m.members.column.status)}</th>
               <th className="py-1 font-normal">{t(m.memberColumn.tier)}</th>
@@ -356,6 +416,17 @@ export function MembersTab({
           <tbody>
             {rows.map((row) => (
               <tr key={row.id} className="border-border border-t">
+                {selectable ? (
+                  <td className="py-1.5">
+                    <Checkbox
+                      aria-label={t(m.bulk.select, { name: customerLabel(row) })}
+                      checked={selection.has(row.id)}
+                      onCheckedChange={(on) => {
+                        select(row.id, on);
+                      }}
+                    />
+                  </td>
+                ) : null}
                 <td className="py-1.5">
                   <Link
                     to="/$orgSlug/$storeSlug/$envSlug/loyalty/members/$memberId"
@@ -472,27 +543,24 @@ export function MembersTab({
           }}
         />
       )}
-      <ConfirmDialog
-        open={optingOut !== null}
-        onOpenChange={(open) => {
-          if (!open) setOptingOut(null);
-        }}
-        title={t(m.members.optOutTitle)}
-        body={t(m.members.optOutBody)}
-        confirmLabel={t(m.members.optOut)}
-        destructive
-        onConfirm={() => {
-          const id = optingOut?.id;
-          setOptingOut(null);
-          if (id !== undefined) {
-            void change(() => callOperation(client, loyaltyMemberOptOut, { id }));
-          }
-        }}
-      />
+      {optingOut === null ? null : (
+        <OptOutDialog
+          onClose={() => {
+            setOptingOut(null);
+          }}
+          onSubmit={(expireBalance) => {
+            const id = optingOut.id;
+            setOptingOut(null);
+            void change(() =>
+              callOperation(client, loyaltyMemberOptOut, { id, expire_balance: expireBalance }),
+            );
+          }}
+        />
+      )}
       {adjusting === null ? null : (
         <AdjustPointsDialog
           environmentId={environmentId}
-          member={adjusting}
+          members={[adjusting]}
           pointsName={program.points_name}
           onClose={() => {
             setAdjusting(null);
@@ -525,48 +593,6 @@ export function MembersTab({
         />
       ) : null}
     </div>
-  );
-}
-
-export function SuspendDialog({
-  onClose,
-  onSubmit,
-}: {
-  onClose: () => void;
-  onSubmit: (reason: string) => void;
-}) {
-  const t = useT();
-  const [reason, setReason] = useState('');
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title={t(m.members.suspendTitle)}
-      footer={
-        <Button
-          variant="danger"
-          disabled={reason.trim() === ''}
-          onClick={() => {
-            onSubmit(reason.trim());
-          }}
-        >
-          {t(m.members.suspend)}
-        </Button>
-      }
-    >
-      <label className="flex flex-col gap-1 text-sm">
-        {t(m.members.reason)}
-        <Input
-          required
-          value={reason}
-          onChange={(event) => {
-            setReason(event.target.value);
-          }}
-        />
-      </label>
-    </Dialog>
   );
 }
 

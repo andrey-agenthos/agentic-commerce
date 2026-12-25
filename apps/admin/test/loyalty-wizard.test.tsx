@@ -27,6 +27,7 @@ function programApi() {
       if (program !== null) program = { ...program, channels: [row as never] };
       return json(200, row);
     }
+    if (url.startsWith('/env/api/loyalty/program/simulate')) return undefined;
     if (url.startsWith('/env/api/loyalty/program') && method === 'POST') {
       program = { ...PROGRAM, ...bodyOf(init), channels: [] };
       return json(201, program);
@@ -169,6 +170,9 @@ describe('loyalty setup wizard (F20 §12.1, F20.15)', () => {
     const summary = screen.getByTestId('loyalty-launch-summary');
     expect(summary.textContent).toContain('Olymp Club');
     expect(await within(summary).findByText('Base, Silver, and Gold')).toBeTruthy();
+    expect((await within(summary).findByText(/a month, if every customer/)).textContent).toMatch(
+      /10\.00.*12 orders/,
+    );
     expect(screen.getByRole('checkbox', { name: /500 stars/ })).toBeTruthy();
     await userEvent.click(screen.getByRole('checkbox', { name: /2,000 stars/ }));
     await userEvent.click(screen.getByRole('checkbox', { name: /Review: 50 stars/ }));

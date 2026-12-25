@@ -375,6 +375,7 @@ export const FLOW = {
   members_enrolled: 2,
   active_members: 2,
 };
+export const MONEY = (amount: string) => ({ amount, currency: 'PLN' });
 export const KPI = {
   from: '2026-11-25',
   to: '2026-12-24',
@@ -385,8 +386,15 @@ export const KPI = {
   points_redeemed: 300,
   redemption_rate: '25.00',
   breakage_rate: '25.00',
+  points_cost: MONEY('12.00'),
+  member_orders: 4,
+  member_revenue: MONEY('300.00'),
+  total_revenue: MONEY('400.00'),
+  member_revenue_share: '75.00',
+  repeat_rate_members: '50.00',
+  repeat_rate_others: '20.00',
+  currencies_without_rate: ['CHF'],
 };
-export const MONEY = (amount: string) => ({ amount, currency: 'PLN' });
 export const OVERVIEW = {
   period: '30d',
   current: KPI,
@@ -462,6 +470,45 @@ export const TIER_REPORT = {
   ],
 };
 
+export const RULE_REPORT = {
+  from: '2026-09-26',
+  to: '2026-12-24',
+  rules: [
+    {
+      rule_id: null,
+      name: null,
+      rule_type: 'purchase',
+      awards: 4,
+      members: 2,
+      points: 1200,
+      cost: MONEY('12.00'),
+      attribution: 'order',
+      orders: 4,
+      revenue: MONEY('300.00'),
+      revenue_per_cost: '25.00',
+    },
+  ],
+  currencies_without_rate: [],
+  is_test_data: false,
+};
+export const SIMULATION = {
+  from: '2026-09-25T10:00:00.000Z',
+  to: '2026-12-24T10:00:00.000Z',
+  days: 90,
+  source: 'order_history',
+  orders_evaluated: 12,
+  truncated: false,
+  points_issued_current: 3000,
+  points_issued_proposed: 3000,
+  est_cost_current: MONEY('30.00'),
+  est_cost_proposed: MONEY('30.00'),
+  est_monthly_cost_current: MONEY('10.00'),
+  est_monthly_cost_proposed: MONEY('10.00'),
+  tier_distribution_current: [],
+  tier_distribution_proposed: [],
+  assumptions: ['all_orders_earn'],
+};
+
 export type Call = { url: string; body: unknown };
 export type Handle = (url: string, init?: RequestInit) => Response | undefined;
 
@@ -496,6 +543,8 @@ export function renderLoyalty(
           by_group: url.includes('group_by=tier') ? [GROUP] : [],
         });
       }
+      if (url.startsWith('/env/api/loyalty/reports/rules')) return json(200, RULE_REPORT);
+      if (url.startsWith('/env/api/loyalty/program/simulate')) return json(200, SIMULATION);
       if (url.startsWith('/env/api/loyalty/program/activate')) {
         return json(200, { ...PROGRAM, status: 'active', enrolled_count: 2 });
       }

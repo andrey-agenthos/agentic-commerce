@@ -376,8 +376,8 @@ export const loyaltyMemberOptOut = registry.define({
   kind: 'action',
   title: 'Opt a member out of the loyalty program',
   summary:
-    'Takes an active member out of the program (BR-F20-04). Points are expired with the ledger (F20.2); until then the balance caches are set to zero.',
-  input: z.object({ id: Ref }),
+    'Takes an active member out of the program (BR-F20-04). The whole balance expires, unless `expire_balance` is false: then the points stay on the member, cannot be used while opted out, still expire by their date and are there again on re-enrollment.',
+  input: z.object({ id: Ref, expire_balance: z.boolean().default(true) }),
   output: LoyaltyMemberSchema,
   permissions: ['loyalty:write'],
   http: { method: 'POST', path: '/loyalty/members/{id}/opt-out', success: 200 },
@@ -611,6 +611,40 @@ export const loyaltyPointsAdjust = registry.define({
   permissions: ['loyalty:adjust_points'],
   destructive: true,
   http: { method: 'POST', path: '/loyalty/points/adjust', success: 200 },
+});
+
+export const LOYALTY_ADJUST_BULK_MAX = 100;
+
+export const loyaltyPointsAdjustBulk = registry.define({
+  name: 'loyalty_points.adjust_bulk',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Adjust loyalty points of several members',
+  summary:
+    'Up to 100 adjustments of the shape of `loyalty_points.adjust`, each on its own: a refused item answers its error in `results` and leaves the others in place.',
+  input: z.object({ items: z.array(AdjustInput).min(1).max(LOYALTY_ADJUST_BULK_MAX) }),
+  output: z.object({
+    succeeded: z.number().int(),
+    failed: z.number().int(),
+    results: z.array(
+      z.object({
+        index: z.number().int(),
+        ok: z.boolean(),
+        ledger_entry_id: z.string().nullable(),
+        balance_after: BalanceAfter.nullable(),
+        error: z
+          .object({
+            code: z.string(),
+            field: z.string().nullable(),
+            reason: z.string().nullable(),
+          })
+          .nullable(),
+      }),
+    ),
+  }),
+  permissions: ['loyalty:adjust_points'],
+  destructive: true,
+  http: { method: 'POST', path: '/loyalty/points/adjust-bulk', success: 200 },
 });
 
 export const loyaltyLedgerList = registry.define({

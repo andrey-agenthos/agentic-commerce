@@ -26,10 +26,11 @@ import { and, db, eq, inArray, schema, sql } from '@commerce/db';
 import type { z } from 'zod';
 import { environmentOf, invalid } from '../attributes/support.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
+import { orderTotalsByChannel } from '../orders/loyalty-links.js';
 
 // F20 §9.7 MCP composites (slice F20.14). Setup and the balance explanation run the loyalty
 // operations themselves (validation, audit and events stay theirs); the simulation reads F20's own
-// purchase earn history and program, tiers and members.
+// earn history, program, tiers and members, and F18's order sums for a program without earnings.
 
 type Handler = (input: unknown, context: OperationContext) => Promise<unknown>;
 const DAY = 86_400_000;
@@ -253,6 +254,7 @@ export function compositeHandlers(handlers: OperationHandlers) {
     campaign_mult?: string;
     tier?: { tier_id: string; multiplier: string } | null;
     applied_rule_ids?: string[];
+    lines?: { points: string; rate: string; line_mult: string; rule_ids?: string[] }[];
   };
 
   const simulate = (async (input, context) => {
@@ -274,13 +276,15 @@ export function compositeHandlers(handlers: OperationHandlers) {
       .from(schema.loyaltyProgramChannel)
       .where(eq(schema.loyaltyProgramChannel.program_id, program.id));
     const rateByCurrency = new Map<string, number>();
+    const rateByChannel = new Map<string, number>();
     for (const [index, change] of (changes.channels ?? []).entries()) {
       const raw = decodePublicId('chn', change.channel_id);
       const channel = programChannels.find((row) => row.channel_id === raw);
       if (!channel) throw invalid(`changes.channels.${String(index)}.channel_id`, 'not_in_program');
-      if (change.earn_points_per_unit !== undefined && !rateByCurrency.has(channel.currency)) {
-        rateByCurrency.set(channel.currency, Number(change.earn_points_per_unit));
-      }
+      if (change.earn_points_per_unit === undefined) continue;
+      const rate = Number(change.earn_points_per_unit);
+      rateByChannel.set(channel.channel_id, rate);
+      if (!rateByCurrency.has(channel.currency)) rateByCurrency.set(channel.currency, rate);
     }
     const tiers = await db
       .select()
@@ -300,6 +304,50 @@ export function compositeHandlers(handlers: OperationHandlers) {
       }
       tierChange.set(change.tier_id, change);
     }
+    const rules = await db
+      .select()
+      .from(schema.loyaltyEarnRule)
+      .where(eq(schema.loyaltyEarnRule.program_id, program.id));
+    type RuleChange = NonNullable<typeof changes.rules>[number];
+    const ruleChange = new Map<string, { rule: (typeof rules)[number]; change: RuleChange }>();
+    for (const [index, change] of (changes.rules ?? []).entries()) {
+      const raw = decodePublicId('ler', change.rule_id);
+      const rule = rules.find((row) => row.id === raw);
+      if (!rule) throw invalid(`changes.rules.${String(index)}.rule_id`, 'not_found');
+      ruleChange.set(change.rule_id, { rule, change });
+    }
+    /** New ÷ old multiplier of the changed rules among `ids` with that scope. */
+    const multiplierRatio = (ids: readonly string[] | undefined, scope: 'line' | 'order') =>
+      (ids ?? []).reduce((ratio, id) => {
+        const entry = ruleChange.get(id);
+        if (entry?.rule.scope !== scope || entry.rule.multiplier === null) return ratio;
+        const before = Number(entry.rule.multiplier);
+        const after =
+          entry.change.is_active === false ? 1 : Number(entry.change.multiplier ?? before);
+        return before > 0 ? (ratio * after) / before : ratio;
+      }, 1);
+    /** A line's points with the changed rules: its multiplier, and its own rate per unit. */
+    const lineRatio = (line: NonNullable<Breakdown['lines']>[number], channelRate: number) => {
+      let ratio = multiplierRatio(line.rule_ids, 'line');
+      for (const id of line.rule_ids ?? []) {
+        const entry = ruleChange.get(id);
+        const own = entry?.rule.points_per_unit_override ?? null;
+        if (!entry || own === null || Number(line.rate) === 0) continue;
+        const after =
+          entry.change.is_active === false
+            ? channelRate
+            : Number(entry.change.points_per_unit_override ?? line.rate);
+        ratio *= after / Number(line.rate);
+      }
+      return ratio;
+    };
+    /** Points of a separate ledger entry of a rule (fixed awards). */
+    const bonusPoints = (ruleId: string | null, points: number) => {
+      const entry = ruleId ? ruleChange.get(encodePublicId('ler', ruleId)) : undefined;
+      if (!entry) return points;
+      if (entry.change.is_active === false) return 0;
+      return entry.change.points_fixed ?? points;
+    };
 
     const roundingNew = changes.program?.rounding_mode ?? program.rounding_mode;
     const capNew =
@@ -311,14 +359,19 @@ export function compositeHandlers(handlers: OperationHandlers) {
 
     // The newest orders with purchase points in the period, then all their purchase earn entries.
     const rows = (
-      await db.execute<{ order_id: string; points: number; breakdown: Breakdown | null }>(sql`
+      await db.execute<{
+        order_id: string;
+        points: number;
+        earn_rule_id: string | null;
+        breakdown: Breakdown | null;
+      }>(sql`
         with recent as (
           select order_id, max(occurred_at) as at from loyalty_points_ledger
           where program_id = ${program.id} and entry_type = 'earn' and rule_type = 'purchase'
             and order_id is not null and occurred_at >= ${from.toISOString()}::timestamptz
           group by order_id order by at desc limit ${LOYALTY_SIMULATE_MAX_ORDERS + 1}
         )
-        select l.order_id, l.points, l.breakdown from loyalty_points_ledger l
+        select l.order_id, l.points, l.earn_rule_id::text as earn_rule_id, l.breakdown from loyalty_points_ledger l
         join recent r on r.order_id = l.order_id
         where l.program_id = ${program.id} and l.entry_type = 'earn' and l.rule_type = 'purchase'`)
     ).rows;
@@ -328,19 +381,24 @@ export function compositeHandlers(handlers: OperationHandlers) {
       order.actual += row.points;
       const breakdown = row.breakdown ?? {};
       if (breakdown.applied_rule_ids === undefined) {
-        order.bonus += row.points;
+        order.bonus += bonusPoints(row.earn_rule_id, row.points);
       } else {
         const rateOld = Number(breakdown.earn_points_per_unit ?? 0);
         const rateNew = rateByCurrency.get(breakdown.currency ?? '') ?? rateOld;
         const tierOld = breakdown.tier ? Number(breakdown.tier.multiplier) : 1;
         const changed = breakdown.tier ? tierChange.get(breakdown.tier.tier_id) : undefined;
         const tierNew = changed?.earn_multiplier ? Number(changed.earn_multiplier) : tierOld;
-        const raw = Number(breakdown.raw ?? 0);
-        const scaled = rateOld > 0 ? (raw * rateNew) / rateOld : 0;
-        order.base = roundPoints(
-          scaled * Number(breakdown.campaign_mult ?? 1) * tierNew,
-          roundingNew,
+        const applied = breakdown.applied_rule_ids;
+        const raw = (breakdown.lines ?? []).reduce(
+          (sum, line) => sum + Number(line.points) * (lineRatio(line, rateOld) - 1),
+          Number(breakdown.raw ?? 0),
         );
+        const campaign = Math.min(
+          Math.max(Number(breakdown.campaign_mult ?? 1) * multiplierRatio(applied, 'order'), 1),
+          10,
+        );
+        const scaled = rateOld > 0 ? (raw * rateNew) / rateOld : 0;
+        order.base = roundPoints(scaled * campaign * tierNew, roundingNew);
       }
       byOrder.set(row.order_id, order);
     }
@@ -355,6 +413,46 @@ export function compositeHandlers(handlers: OperationHandlers) {
       let total = (order.base ?? 0) + order.bonus;
       if (capNew !== null) total = Math.min(total, capNew);
       proposed += total;
+    }
+    // Changed rules of another type (sign-up, review, …): their own entries, on both sides.
+    const otherRules = [...ruleChange.values()].filter(({ rule }) => rule.rule_type !== 'purchase');
+    if (otherRules.length > 0) {
+      const entries = await db
+        .select({
+          rule_id: schema.loyaltyPointsLedger.earn_rule_id,
+          points: schema.loyaltyPointsLedger.points,
+        })
+        .from(schema.loyaltyPointsLedger)
+        .where(
+          and(
+            eq(schema.loyaltyPointsLedger.program_id, program.id),
+            eq(schema.loyaltyPointsLedger.entry_type, 'earn'),
+            sql`${schema.loyaltyPointsLedger.occurred_at} >= ${from}`,
+            inArray(
+              schema.loyaltyPointsLedger.earn_rule_id,
+              otherRules.map(({ rule }) => rule.id),
+            ),
+          ),
+        );
+      for (const entry of entries) {
+        current += entry.points;
+        proposed += bonusPoints(entry.rule_id, entry.points);
+      }
+    }
+    // Nothing earned on purchases yet: what the store's orders of the period would have given.
+    const fromOrders = byOrder.size === 0;
+    if (fromOrders) {
+      for (const sum of await orderTotalsByChannel(from)) {
+        const channel = programChannels.find((row) => row.channel_id === sum.channel_id);
+        if (!channel?.is_enabled) continue;
+        const rate = Number(channel.earn_points_per_unit);
+        evaluated += sum.orders;
+        current += roundPoints(Number(sum.amount) * rate, program.rounding_mode);
+        proposed += roundPoints(
+          Number(sum.amount) * (rateByChannel.get(channel.channel_id) ?? rate),
+          roundingNew,
+        );
+      }
     }
 
     // Tier distribution now, and as the proposed ladder would place the members.
@@ -417,7 +515,7 @@ export function compositeHandlers(handlers: OperationHandlers) {
       from: from.toISOString(),
       to: now.toISOString(),
       days,
-      source: 'earn_history' as const,
+      source: fromOrders ? ('order_history' as const) : ('earn_history' as const),
       orders_evaluated: evaluated,
       truncated,
       points_issued_current: current,
@@ -429,10 +527,14 @@ export function compositeHandlers(handlers: OperationHandlers) {
       tier_distribution_current: distribution(currentCounts),
       tier_distribution_proposed: distribution(proposedCounts),
       assumptions: [
-        'bonus_rules_unchanged',
-        'channel_by_currency',
-        'line_overrides_scaled',
-        'gross_of_reversals',
+        ...(fromOrders
+          ? ['all_orders_earn', 'order_total_as_basis', 'bonus_rules_not_counted']
+          : [
+              'bonus_rules_unchanged',
+              'channel_by_currency',
+              'line_overrides_scaled',
+              'gross_of_reversals',
+            ]),
         ...(program.tier_metric === 'points' ? ['tier_points_scaled'] : []),
       ],
     };

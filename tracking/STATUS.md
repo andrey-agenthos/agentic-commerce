@@ -266,6 +266,7 @@ On main. Small leftovers are in the "as built" notes of the feature spec.
 - F20.8 Rewards catalog & account redemption
 - F20.9 Checkout redemption (points and rewards)
 - F20.10 Storefront member API
+- F20.13 Reporting
 
 ### F21 Content, navigation, SEO
 
@@ -477,9 +478,8 @@ On main and usable, without the parts listed here.
 | F20.4 Earn rules engine | Custom event points and customer segments on rules (both need F19) |
 | F20.11 Referral core | The tracked click on a referral link (needs F19 tracking), the pages in the shops |
 | F20.12 Referral fraud & review | Scoring (e-mail, velocity, delivery address, gift cards), review queue, approve and reject are built; F19 identity signals (device, IP), payment fingerprints (F16) |
-| F20.13 Reporting | Member revenue and repeat rate, charts, CSV export |
-| F20.14 Import/export & MCP composites | Import and export (needs F23), bulk points adjustment |
-| F20.15 Setup wizard & member UI | Bulk actions and export in the members list |
+| F20.14 Import/export & MCP composites | Import and export jobs (need F23) |
+| F20.15 Setup wizard & member UI | Saved views of the members list, link to the person profile (F19) |
 
 ### F21 Content, navigation, SEO: partly built
 

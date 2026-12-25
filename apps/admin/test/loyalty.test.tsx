@@ -4,8 +4,10 @@ import { describe, expect, it } from 'vitest';
 import type { LoyaltyEarnRule } from '@commerce/contracts';
 import { draftFromRule, ruleBody } from '../src/features/loyalty';
 import {
+  BASE,
   CUSTOMER,
   json,
+  MEMBER,
   PAGE_INFO,
   PROGRAM,
   renderLoyalty as render,
@@ -15,6 +17,25 @@ import {
   type Call,
   type Handle,
 } from './loyalty-fixture';
+
+/** What the page hands to the browser as files while `action` runs. */
+async function downloads(action: () => Promise<void>): Promise<string[]> {
+  const blobs: Blob[] = [];
+  const create: unknown = Reflect.get(URL, 'createObjectURL');
+  const revoke: unknown = Reflect.get(URL, 'revokeObjectURL');
+  URL.createObjectURL = (blob: Blob) => {
+    blobs.push(blob);
+    return '#file';
+  };
+  URL.revokeObjectURL = () => undefined;
+  try {
+    await action();
+  } finally {
+    Reflect.set(URL, 'createObjectURL', create);
+    Reflect.set(URL, 'revokeObjectURL', revoke);
+  }
+  return Promise.all(blobs.map((blob) => blob.text()));
+}
 
 describe('loyalty dashboard (F20 §12)', () => {
   it('offers the setup templates when there is no program (F20.15)', async () => {
@@ -621,6 +642,14 @@ describe('loyalty dashboard (F20 §12)', () => {
     expect(within(kpis).getByText('Outstanding liability')).toBeTruthy();
     expect(kpis.textContent).toContain('50,000.00');
     expect(kpis.textContent).toContain('Expected after breakage');
+    expect(kpis.textContent).toContain('75% of all revenue');
+    expect(kpis.textContent).toContain('Other customers: 20%');
+    expect(screen.getByText(/Orders in CHF are not counted/)).toBeTruthy();
+    // The chart: a column per bucket with its numbers, also for the keyboard.
+    const chart = await screen.findByTestId('loyalty-overview-flow');
+    const column = within(chart).getByRole('button', { name: /Earned 1,200, Redeemed 300/ });
+    await userEvent.hover(column);
+    expect(within(within(chart).getByRole('status')).getByText('Expired')).toBeTruthy();
     const alerts = screen.getByTestId('loyalty-alerts');
     expect(within(alerts).getByText('1 referral waits for review')).toBeTruthy();
     expect(within(alerts).getByText('2 rewards wait to be delivered')).toBeTruthy();
@@ -649,6 +678,107 @@ describe('loyalty dashboard (F20 §12)', () => {
     expect(flow.textContent).toContain('1,200');
     const movements = await screen.findByTestId('loyalty-movements');
     expect(within(movements).getByText('Gold')).toBeTruthy();
+    expect(screen.getByTestId('loyalty-breakage')).toBeTruthy();
+    const rules = screen.getByTestId('loyalty-rule-return');
+    expect(await within(rules).findByText('25×')).toBeTruthy();
+    const files = await downloads(async () => {
+      await userEvent.click(within(rules).getByRole('button', { name: 'Download CSV' }));
+    });
+    expect(files[0]?.split('\r\n')[1]).toBe('Purchase,4,2,1200,12.00,4,300.00,25.00,PLN');
+  });
+
+  it('changes several members at once and lists who was refused (F20.15)', async () => {
+    const calls: Call[] = [];
+    const second = {
+      ...MEMBER,
+      id: 'lmb_2',
+      customer_id: 'cus_2',
+      customer: { ...MEMBER.customer, first_name: '=Bo', last_name: 'Ilić' },
+    };
+    render(
+      { ...PROGRAM, status: 'active' },
+      [
+        'loyalty:read',
+        'loyalty:write',
+        'loyalty:adjust_points',
+        'loyalty:export',
+        'customers:read',
+      ],
+      calls,
+      {
+        path: `${BASE}/loyalty?tab=members`,
+        handle: (url) => {
+          if (url.startsWith('/env/api/loyalty/members?')) {
+            return json(200, { items: [MEMBER, second], page_info: PAGE_INFO });
+          }
+          if (url.startsWith('/env/api/loyalty/points/adjust-bulk')) {
+            return json(200, {
+              succeeded: 1,
+              failed: 1,
+              results: [
+                {
+                  index: 0,
+                  ok: true,
+                  ledger_entry_id: 'lle_1',
+                  balance_after: { available: 10, pending: 0, held: 0 },
+                  error: null,
+                },
+                {
+                  index: 1,
+                  ok: false,
+                  ledger_entry_id: null,
+                  balance_after: null,
+                  error: { code: 'LOYALTY_INSUFFICIENT_POINTS', field: null, reason: null },
+                },
+              ],
+            });
+          }
+          return undefined;
+        },
+      },
+    );
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select all shown' }));
+    const bar = await screen.findByTestId('loyalty-bulk');
+    expect(within(bar).getByText('2 selected')).toBeTruthy();
+    const files = await downloads(async () => {
+      await userEvent.click(within(bar).getByRole('button', { name: 'Download selected (CSV)' }));
+    });
+    // A name that looks like a formula is kept as text.
+    expect(files[0]).toContain(",'=Bo,Ilić,");
+
+    await userEvent.click(within(bar).getByRole('button', { name: 'Adjust points' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Adjust points of 2 members')).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Remove' }));
+    await userEvent.type(within(dialog).getByLabelText('Points'), '50');
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Reason' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Correction' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Adjust' }));
+    const refused = await screen.findByTestId('loyalty-bulk-refused');
+    expect(refused.textContent).toContain('=Bo Ilić');
+    expect(refused.textContent).toContain('not enough points');
+    const body = calls.find((call) => call.url.endsWith('/adjust-bulk'))?.body as {
+      items: { customer_id: string; points: number; idempotency_key: string }[];
+    };
+    expect(body.items).toMatchObject([
+      { customer_id: 'cus_1', points: -50 },
+      { customer_id: 'cus_2', points: -50 },
+    ]);
+    expect(new Set(body.items.map((item) => item.idempotency_key)).size).toBe(2);
+    expect(screen.queryByTestId('loyalty-bulk')).toBeNull();
+
+    // Suspension goes member by member.
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select all shown' }));
+    await userEvent.click(
+      within(await screen.findByTestId('loyalty-bulk')).getByRole('button', { name: 'Suspend' }),
+    );
+    const suspend = await screen.findByRole('dialog');
+    expect(within(suspend).getByText('Suspend 2 members?')).toBeTruthy();
+    await userEvent.type(within(suspend).getByLabelText('Reason'), 'Abuse');
+    await userEvent.click(within(suspend).getByRole('button', { name: 'Suspend' }));
+    await waitFor(() => {
+      expect(calls.filter((call) => call.url.endsWith('/suspend'))).toHaveLength(2);
+    });
   });
 
   it('hides the liability report without analytics:read (F20.13)', async () => {

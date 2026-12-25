@@ -15,6 +15,7 @@ import {
   loyaltyLotList,
   loyaltyMemberRecalculate,
   loyaltyPointsAdjust,
+  loyaltyPointsAdjustBulk,
   loyaltyMemberEnroll,
   loyaltyMemberGet,
   loyaltyMemberList,
@@ -76,6 +77,7 @@ import {
   loyaltyReportBreakdown,
   loyaltyReportTierDistribution,
   loyaltyReportOverview,
+  loyaltyReportRules,
   loyaltyProgramSimulate,
   loyaltySetupFromTemplate,
   loyaltyMemberExplainBalance,
@@ -158,6 +160,7 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(loyaltyMemberReactivate, h.memberReactivate);
     this.handlers.implement(loyaltyMemberOptOut, h.memberOptOut);
     this.handlers.implement(loyaltyPointsAdjust, h.pointsAdjust);
+    this.handlers.implement(loyaltyPointsAdjustBulk, h.pointsAdjustBulk);
     this.handlers.implement(loyaltyLedgerList, h.ledgerList);
     const rules = earnRuleHandlers(this.deps, this.handlers);
     this.handlers.implement(loyaltyEarnRuleList, rules.ruleList);
@@ -216,11 +219,12 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(storefrontReferralValidateCode, referrals.storefrontValidateCode);
     this.handlers.implement(storefrontReferralTrackClick, referrals.storefrontTrackClick);
     this.handlers.implement(storefrontReferralApplyCode, referrals.storefrontApplyCode);
-    const reports = reportHandlers();
+    const reports = reportHandlers(this.deps);
     this.handlers.implement(loyaltyReportLiability, reports.liability);
     this.handlers.implement(loyaltyReportBreakdown, reports.breakdown);
     this.handlers.implement(loyaltyReportTierDistribution, reports.tierDistribution);
     this.handlers.implement(loyaltyReportOverview, reports.overview);
+    this.handlers.implement(loyaltyReportRules, reports.rules);
     // F20.14: MCP composites.
     const composites = compositeHandlers(this.handlers);
     this.handlers.implement(loyaltyProgramSimulate, composites.simulate);

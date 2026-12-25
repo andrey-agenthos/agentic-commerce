@@ -4,13 +4,13 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import {
   TILES,
-  toCsv,
   countriesPayload,
   localizeZoneError,
   zoneIssues,
   zoneToValues,
   type CountryRowValues,
 } from '../src/features/shipping';
+import { toCsv } from '../src/shared/csv';
 import { formatMessage } from '../src/shared/i18n';
 import { renderDashboard } from './dashboard-fixture';
 

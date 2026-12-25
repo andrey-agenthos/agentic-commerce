@@ -1,7 +1,9 @@
 import { callOperation } from '@commerce/api-client';
 import {
   LOYALTY_ADJUST_REASON_VALUES,
+  LOYALTY_ADJUST_BULK_MAX,
   loyaltyPointsAdjust,
+  loyaltyPointsAdjustBulk,
   type LoyaltyMember,
 } from '@commerce/contracts';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
@@ -26,17 +28,26 @@ import { problemOf } from '../lib/problem';
 const m = loyaltyMessages;
 type Reason = (typeof LOYALTY_ADJUST_REASON_VALUES)[number];
 
-/** F20 §12.4 adjust points modal: +/−, points, reason, note, options and the balance preview. */
+/** A member whose bulk change was refused, with the error code. */
+export type Refused = { member: LoyaltyMember; code: string };
+
+/**
+ * F20 §12.4 adjust points modal: +/−, points, reason, note, options and, for one member, the
+ * balance preview. Several members (§12.3) get the same adjustment in packs of 100; `onBulkDone`
+ * then answers who was refused.
+ */
 export function AdjustPointsDialog({
   environmentId,
-  member,
+  members,
   pointsName,
   onClose,
+  onBulkDone,
 }: {
   environmentId: string;
-  member: LoyaltyMember;
+  members: readonly [LoyaltyMember, ...LoyaltyMember[]];
   pointsName: string;
   onClose: () => void;
+  onBulkDone?: (refused: Refused[]) => void;
 }) {
   const t = useT();
   const format = useFormat();
@@ -44,6 +55,10 @@ export function AdjustPointsDialog({
   const router = useRouter();
   const queryClient = useQueryClient();
   const { api } = router.options.context;
+  const member = members[0];
+  const bulk = members.length > 1;
+  // The same key on a second try: members already adjusted are not adjusted twice.
+  const [batch] = useState(() => crypto.randomUUID());
   const [direction, setDirection] = useState<'add' | 'remove'>('add');
   const [points, setPoints] = useState('');
   const [reason, setReason] = useState<Reason | ''>('');
@@ -59,7 +74,7 @@ export function AdjustPointsDialog({
   const count = valid ? amount : 0;
   const signed = direction === 'add' ? count : -count;
   const spendable = Math.max(0, member.balance_available - member.balance_held);
-  const short = direction === 'remove' && !allowDebt && count > spendable;
+  const short = !bulk && direction === 'remove' && !allowDebt && count > spendable;
   const preview = member.balance_available + (direction === 'add' && !immediately ? 0 : signed);
   const insufficient = t(m.adjust.insufficient, {
     available: format.number(spendable),
@@ -92,8 +107,7 @@ export function AdjustPointsDialog({
       return;
     }
     try {
-      const result = await callOperation({ ...api, environmentId }, loyaltyPointsAdjust, {
-        customer_id: member.customer_id,
+      const change = {
         points: signed,
         reason_code: reason,
         ...(note.trim() === '' ? {} : { note: note.trim() }),
@@ -101,6 +115,30 @@ export function AdjustPointsDialog({
         available_immediately: direction === 'remove' || immediately,
         ...(hasExpiry ? { expires_in_days: days } : {}),
         allow_debt: direction === 'remove' && allowDebt,
+      };
+      if (bulk) {
+        const refused: Refused[] = [];
+        for (let start = 0; start < members.length; start += LOYALTY_ADJUST_BULK_MAX) {
+          const pack = members.slice(start, start + LOYALTY_ADJUST_BULK_MAX);
+          const answer = await callOperation({ ...api, environmentId }, loyaltyPointsAdjustBulk, {
+            items: pack.map((entry) => ({
+              ...change,
+              customer_id: entry.customer_id,
+              idempotency_key: `bulk:${batch}:${entry.id}`,
+            })),
+          });
+          for (const result of answer.results) {
+            const entry = pack[result.index];
+            if (entry && result.error) refused.push({ member: entry, code: result.error.code });
+          }
+        }
+        await queryClient.invalidateQueries();
+        onBulkDone?.(refused);
+        return;
+      }
+      const result = await callOperation({ ...api, environmentId }, loyaltyPointsAdjust, {
+        ...change,
+        customer_id: member.customer_id,
       });
       show({
         message: t(m.adjust.done, { balance: format.number(result.balance_after.available) }),
@@ -123,7 +161,7 @@ export function AdjustPointsDialog({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={t(m.adjust.title)}
+      title={bulk ? t(m.bulk.adjustTitle, { count: members.length }) : t(m.adjust.title)}
     >
       <form
         className="flex flex-col gap-3"
@@ -219,9 +257,11 @@ export function AdjustPointsDialog({
             {t(m.adjust.allowDebt)}
           </label>
         )}
-        <p className="text-muted-fg text-sm" data-testid="loyalty-adjust-preview">
-          {t(m.adjust.preview, { balance: format.number(preview) })}
-        </p>
+        {bulk ? null : (
+          <p className="text-muted-fg text-sm" data-testid="loyalty-adjust-preview">
+            {t(m.adjust.preview, { balance: format.number(preview) })}
+          </p>
+        )}
         {short ? <p className="text-bad-fg text-sm">{insufficient}</p> : null}
         {problem === null ? null : (
           <p role="alert" className="text-bad-fg text-sm">

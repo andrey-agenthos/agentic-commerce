@@ -3,6 +3,7 @@ export { Breadcrumbs, type Crumb } from './breadcrumbs';
 export { Checkbox } from './checkbox';
 export { contrastRatio, isHex } from './color';
 export { ColorPicker } from './color-picker';
+export { BarCell, ColumnChart, type ChartBucket, type ChartSeries } from './charts';
 export { Combobox, type ComboboxOption } from './combobox';
 export { cn } from './cn';
 export { ConfirmDialog } from './confirm-dialog';

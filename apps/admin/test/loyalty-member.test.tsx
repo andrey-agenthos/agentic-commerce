@@ -198,9 +198,14 @@ describe('loyalty member detail (F20 §12.4, F20.15)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Actions' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Opt out' }));
     const confirm = await screen.findByRole('dialog');
+    await userEvent.click(
+      within(confirm).getByRole('checkbox', { name: 'Their points expire now' }),
+    );
     await userEvent.click(within(confirm).getByRole('button', { name: 'Opt out' }));
     await waitFor(() => {
-      expect(calls.some((call) => call.url.endsWith('/members/lmb_1/opt-out'))).toBe(true);
+      expect(calls.find((call) => call.url.endsWith('/members/lmb_1/opt-out'))?.body).toMatchObject(
+        { expire_balance: false },
+      );
     });
   });
 

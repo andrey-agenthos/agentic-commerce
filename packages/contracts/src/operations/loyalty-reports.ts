@@ -193,6 +193,21 @@ const KpiSchema = z.object({
   points_redeemed: Points,
   redemption_rate: Rate,
   breakage_rate: Rate,
+  /** Points earned at the liability point value. */
+  points_cost: MoneySchema,
+  /** Orders customers placed as members (F18 counted orders). */
+  member_orders: z.number().int(),
+  /** Their gross total less refunds, in the liability currency. */
+  member_revenue: MoneySchema,
+  /** The same of all orders, guests included. */
+  total_revenue: MoneySchema,
+  /** `member_revenue / total_revenue` in percent. */
+  member_revenue_share: Rate,
+  /** Of the customers who ordered in the period: percent with at least 2 orders up to its end. */
+  repeat_rate_members: Rate,
+  repeat_rate_others: Rate,
+  /** Currencies left out of the amounts for want of an exchange rate. */
+  currencies_without_rate: z.array(z.string()),
 });
 
 export const LoyaltyOverviewSchema = z.object({
@@ -251,9 +266,54 @@ export const loyaltyReportOverview = registry.define({
   kind: 'read_action',
   title: 'Loyalty overview',
   summary:
-    'The §12.2 KPIs of the last 7, 30 or 90 days or 12 months up to today (UTC days) and of the period before: members (total, new, active), points earned and redeemed, redemption and breakage rates; outstanding liability (with `analytics:read`), the alerts (referrals on hold, custom rewards waiting, members with debt, rules out of budget), the top earn rules and rewards of the period and the referral funnel. Revenue from members and repeat purchase rate are not computed yet.',
+    'The §12.2 KPIs of the last 7, 30 or 90 days or 12 months up to today (UTC days) and of the period before: members (total, new, active), points earned and redeemed, redemption and breakage rates; outstanding liability (with `analytics:read`), the alerts (referrals on hold, custom rewards waiting, members with debt, rules out of budget), the top earn rules and rewards of the period and the referral funnel. Revenue counts F18 orders (gross less refunds) in the liability currency; `repeat_rate_members` and `repeat_rate_others` compare how many of the customers who ordered came back.',
   input: z.object({ period: z.enum(LOYALTY_OVERVIEW_PERIOD_VALUES).default('30d') }),
   output: LoyaltyOverviewSchema,
   permissions: ['loyalty:read'],
   http: { method: 'GET', path: '/loyalty/reports/overview' },
+});
+
+export const LOYALTY_RULE_REPORT_WINDOW_DAYS = 30;
+
+export const LoyaltyRuleReportSchema = z.object({
+  from: ReportDate,
+  to: ReportDate,
+  rules: z.array(
+    z.object({
+      /** Null for earnings without an earn rule. */
+      rule_id: z.string().nullable(),
+      name: z.string().nullable(),
+      rule_type: z.string(),
+      /** Times the rule gave points. */
+      awards: z.number().int(),
+      members: z.number().int(),
+      /** Points issued, before reversals. */
+      points: Points,
+      /** At the liability point value. */
+      cost: MoneySchema,
+      /** `order`: the orders the points were for; `after_award`: those placed in the 30 days after. */
+      attribution: z.enum(['order', 'after_award']),
+      orders: z.number().int(),
+      /** Gross less refunds of those orders, in the liability currency. */
+      revenue: MoneySchema,
+      /** `revenue / cost` with 2 places; null without a cost. */
+      revenue_per_cost: z.string().nullable(),
+    }),
+  ),
+  currencies_without_rate: z.array(z.string()),
+  is_test_data: z.boolean(),
+});
+export type LoyaltyRuleReport = z.infer<typeof LoyaltyRuleReportSchema>;
+
+export const loyaltyReportRules = registry.define({
+  name: 'loyalty_report.rules',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Loyalty earn rule return',
+  summary:
+    'Per earn rule with earnings between `from` and `to` (UTC days, inclusive, at most 400 days): awards, members, points issued, their cost at the liability point value, and the orders and revenue influenced (§12.10): the orders the points were given for, or for rules without an order (sign-up, review, …) the orders of the member in the 30 days after the award. The extra points of multiplier and per-unit rules are taken off the purchase rule, split evenly when several applied. One order can count for several rules.',
+  input: z.object({ from: ReportDate, to: ReportDate }),
+  output: LoyaltyRuleReportSchema,
+  permissions: ['loyalty:read'],
+  http: { method: 'GET', path: '/loyalty/reports/rules' },
 });

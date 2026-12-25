@@ -24,6 +24,7 @@ import {
   type loyaltyMemberGet,
   type loyaltyMemberRecalculate,
   type loyaltyPointsAdjust,
+  type loyaltyPointsAdjustBulk,
   type loyaltyMemberList,
   type loyaltyMemberOptOut,
   type loyaltyMemberReactivate,
@@ -425,7 +426,8 @@ export function loyaltyHandlers(deps: LoyaltyDependencies, registered: Operation
       if (existing.status !== 'opted_out') {
         throw loyaltyError('LOYALTY_MEMBER_SUSPENDED', 'customer_id', { status: existing.status });
       }
-      // BR-F20-04: re-enrollment brings the same row back, active, with a zero balance.
+      // BR-F20-04: re-enrollment brings the same row back, active; its points expired with the
+      // opt-out unless the merchant kept them.
       const [row] = await db
         .update(schema.loyaltyMember)
         .set({
@@ -433,8 +435,6 @@ export function loyaltyHandlers(deps: LoyaltyDependencies, registered: Operation
           enrolled_at: new Date(),
           enrollment_source: source,
           opted_out_at: null,
-          balance_available: 0,
-          balance_pending: 0,
           balance_held: 0,
           points_debt: 0,
           version: existing.version + 1,
@@ -597,6 +597,79 @@ export function loyaltyHandlers(deps: LoyaltyDependencies, registered: Operation
     });
     return row;
   }
+
+  const pointsAdjust = (async (input, context) => {
+    const environment = environmentOf(context);
+    const program = await findProgram(environment.id);
+    if (!program || program.status === 'archived') {
+      throw loyaltyError('LOYALTY_PROGRAM_INACTIVE');
+    }
+    // BR-F20-50: `other` needs a note of at least 10 characters.
+    if (input.reason_code === 'other' && (input.note ?? '').length < 10) {
+      throw invalid('note', 'required_for_other', { min_length: 10 });
+    }
+    const member = await findMember(environment.id, { customer_id: input.customer_id });
+    if (member.status === 'opted_out' || member.status === 'closed') {
+      throw loyaltyError('LOYALTY_MEMBER_SUSPENDED', 'customer_id', { status: member.status });
+    }
+    const key = input.idempotency_key ?? `adj:${newId()}`;
+    const common = {
+      program,
+      memberId: member.id,
+      entryType: input.source_type === 'import' ? ('import' as const) : ('adjust' as const),
+      sourceType: input.source_type,
+      reasonCode: input.reason_code,
+      note: input.note ?? null,
+      isNotePublic: input.is_note_public,
+      key,
+      actor: context.principal.actor,
+    };
+    const movement =
+      input.points > 0
+        ? await creditPoints({
+            ...common,
+            points: input.points,
+            status: input.available_immediately ? 'available' : 'pending',
+            availableAt: input.available_immediately
+              ? new Date()
+              : new Date(Date.now() + Math.max(program.pending_days, 1) * 86_400_000),
+            expiresInDays: input.expires_in_days ?? null,
+          })
+        : await debitPoints({ ...common, points: -input.points, allowDebt: input.allow_debt });
+    const balance = {
+      available: movement.member.balance_available,
+      pending: movement.member.balance_pending,
+      held: movement.member.balance_held,
+    };
+    if (movement.created) {
+      await writeAudit(deps.audit, context, {
+        operation: 'loyalty_points.adjust',
+        action: 'execute',
+        resource: { type: 'loyalty_member', id: member.id },
+        context: {
+          points: input.points,
+          reason_code: input.reason_code,
+          ledger_entry_id: movement.entry.id,
+        },
+      });
+      await emit(context, 'loyalty.points_adjusted', member.id, {
+        member_id: lmb(member.id),
+        customer_id: cus(member.customer_id),
+        ledger_entry_id: lle(movement.entry.id),
+        points: input.points,
+        reason_code: input.reason_code,
+        note_public: input.is_note_public ? (input.note ?? null) : null,
+        source_type: input.source_type,
+        source_id: null,
+        balance_after: balance,
+      });
+    }
+    // BR-F20-40: adjustments count toward tiers only with `tier_count_adjustments`.
+    if (movement.created && input.points > 0 && program.tier_count_adjustments) {
+      await evaluateUpgrade(context, program, member.id, new Date());
+    }
+    return { ledger_entry_id: lle(movement.entry.id), balance_after: balance };
+  }) satisfies OperationHandler<typeof loyaltyPointsAdjust>;
 
   const handlers = {
     programGet: (async (_input, context) => {
@@ -1104,14 +1177,16 @@ export function loyaltyHandlers(deps: LoyaltyDependencies, registered: Operation
       const member = await findMember(environment.id, { id: input.id }, true);
       if (member.status !== 'active') throw stateError(member.status, 'opted_out');
       const program = await requireProgram(environment.id);
-      // BR-F20-04: the whole balance expires with the opt-out.
-      const expired = await expireAll(
-        program,
-        member.id,
-        'opt_out',
-        `expire:opt_out:${member.id}:${String(member.version)}`,
-        context.principal.actor,
-      );
+      // BR-F20-04: the whole balance expires with the opt-out, unless the merchant keeps it.
+      const expired = input.expire_balance
+        ? await expireAll(
+            program,
+            member.id,
+            'opt_out',
+            `expire:opt_out:${member.id}:${String(member.version)}`,
+            context.principal.actor,
+          )
+        : null;
       if (expired) await emitExpired(context, expired, 'opt_out');
       return memberTransition(
         context,
@@ -1125,78 +1200,35 @@ export function loyaltyHandlers(deps: LoyaltyDependencies, registered: Operation
       );
     }) satisfies OperationHandler<typeof loyaltyMemberOptOut>,
 
-    pointsAdjust: (async (input, context) => {
-      const environment = environmentOf(context);
-      const program = await findProgram(environment.id);
-      if (!program || program.status === 'archived') {
-        throw loyaltyError('LOYALTY_PROGRAM_INACTIVE');
+    pointsAdjust,
+
+    pointsAdjustBulk: (async (input, context) => {
+      const results = [];
+      for (const [index, item] of input.items.entries()) {
+        // Each item in its own savepoint: a refused one leaves the others in place.
+        try {
+          const done = await db.transaction(() => pointsAdjust(item, context));
+          results.push({ index, ok: true, ...done, error: null });
+        } catch (error) {
+          if (!(error instanceof ApiError)) throw error;
+          const problem = error.items[0];
+          const reason = problem?.details?.['reason'];
+          results.push({
+            index,
+            ok: false,
+            ledger_entry_id: null,
+            balance_after: null,
+            error: {
+              code: problem?.code ?? 'INTERNAL',
+              field: problem?.field ?? null,
+              reason: typeof reason === 'string' ? reason : null,
+            },
+          });
+        }
       }
-      // BR-F20-50: `other` needs a note of at least 10 characters.
-      if (input.reason_code === 'other' && (input.note ?? '').length < 10) {
-        throw invalid('note', 'required_for_other', { min_length: 10 });
-      }
-      const member = await findMember(environment.id, { customer_id: input.customer_id });
-      if (member.status === 'opted_out' || member.status === 'closed') {
-        throw loyaltyError('LOYALTY_MEMBER_SUSPENDED', 'customer_id', { status: member.status });
-      }
-      const key = input.idempotency_key ?? `adj:${newId()}`;
-      const common = {
-        program,
-        memberId: member.id,
-        entryType: input.source_type === 'import' ? ('import' as const) : ('adjust' as const),
-        sourceType: input.source_type,
-        reasonCode: input.reason_code,
-        note: input.note ?? null,
-        isNotePublic: input.is_note_public,
-        key,
-        actor: context.principal.actor,
-      };
-      const movement =
-        input.points > 0
-          ? await creditPoints({
-              ...common,
-              points: input.points,
-              status: input.available_immediately ? 'available' : 'pending',
-              availableAt: input.available_immediately
-                ? new Date()
-                : new Date(Date.now() + Math.max(program.pending_days, 1) * 86_400_000),
-              expiresInDays: input.expires_in_days ?? null,
-            })
-          : await debitPoints({ ...common, points: -input.points, allowDebt: input.allow_debt });
-      const balance = {
-        available: movement.member.balance_available,
-        pending: movement.member.balance_pending,
-        held: movement.member.balance_held,
-      };
-      if (movement.created) {
-        await writeAudit(deps.audit, context, {
-          operation: 'loyalty_points.adjust',
-          action: 'execute',
-          resource: { type: 'loyalty_member', id: member.id },
-          context: {
-            points: input.points,
-            reason_code: input.reason_code,
-            ledger_entry_id: movement.entry.id,
-          },
-        });
-        await emit(context, 'loyalty.points_adjusted', member.id, {
-          member_id: lmb(member.id),
-          customer_id: cus(member.customer_id),
-          ledger_entry_id: lle(movement.entry.id),
-          points: input.points,
-          reason_code: input.reason_code,
-          note_public: input.is_note_public ? (input.note ?? null) : null,
-          source_type: input.source_type,
-          source_id: null,
-          balance_after: balance,
-        });
-      }
-      // BR-F20-40: adjustments count toward tiers only with `tier_count_adjustments`.
-      if (movement.created && input.points > 0 && program.tier_count_adjustments) {
-        await evaluateUpgrade(context, program, member.id, new Date());
-      }
-      return { ledger_entry_id: lle(movement.entry.id), balance_after: balance };
-    }) satisfies OperationHandler<typeof loyaltyPointsAdjust>,
+      const succeeded = results.filter((result) => result.ok).length;
+      return { succeeded, failed: results.length - succeeded, results };
+    }) satisfies OperationHandler<typeof loyaltyPointsAdjustBulk>,
 
     memberSetTier: (async (input, context) => {
       const row = await tiers.setTier(input, context);
@@ -1549,7 +1581,7 @@ export function loyaltyHandlers(deps: LoyaltyDependencies, registered: Operation
       const environment = environmentOf(context);
       const { member } = await myMember(environment.id, shopper(context));
       if (member?.status !== 'active') throw loyaltyError('LOYALTY_NOT_MEMBER');
-      await handlers.memberOptOut({ id: lmb(member.id) }, context);
+      await handlers.memberOptOut({ id: lmb(member.id), expire_balance: true }, context);
       return { ok: true as const };
     }) satisfies OperationHandler<typeof storefrontLoyaltyOptOut>,
 

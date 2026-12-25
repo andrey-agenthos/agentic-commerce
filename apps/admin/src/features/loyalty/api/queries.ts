@@ -10,7 +10,9 @@ import {
   loyaltyProgramGet,
   loyaltyReportBreakdown,
   loyaltyReportLiability,
+  loyaltyProgramSimulate,
   loyaltyReportOverview,
+  loyaltyReportRules,
   loyaltyReportTierDistribution,
   loyaltyRedemptionList,
   loyaltyRewardList,
@@ -22,6 +24,7 @@ import {
   type REFERRAL_STATUS_VALUES,
   type ReferralProgram,
   type LOYALTY_MEMBER_STATUS_VALUES,
+  type LoyaltyMember,
   type LoyaltyProgram,
   type LOYALTY_LIABILITY_GROUP_VALUES,
   type LOYALTY_OVERVIEW_PERIOD_VALUES,
@@ -469,6 +472,58 @@ export function loyaltyBreakdownQuery(
         { signal },
       ),
   });
+}
+
+/** §12.10 points issued and revenue influenced per earn rule. */
+export function loyaltyRuleReportQuery(
+  client: ApiClientOptions,
+  environmentId: string,
+  from: string,
+  to: string,
+) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [loyaltyReportRules.name, environmentId, from, to] as const,
+    queryFn: ({ signal }) =>
+      callOperation({ ...client, environmentId }, loyaltyReportRules, { from, to }, { signal }),
+  });
+}
+
+/** §12.1 step 5: what the saved program would cost over the last 90 days. */
+export function loyaltyCostEstimateQuery(client: ApiClientOptions, environmentId: string) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [loyaltyProgramSimulate.name, environmentId] as const,
+    queryFn: ({ signal }) =>
+      callOperation(
+        { ...client, environmentId },
+        loyaltyProgramSimulate,
+        { sample: { last_n_days: 90 } },
+        { signal },
+      ),
+  });
+}
+
+export const MEMBER_EXPORT_MAX = 5000;
+
+/** Every member of the filters for the CSV, page by page, at most `MEMBER_EXPORT_MAX`. */
+export async function loadMembersForExport(
+  client: ApiClientOptions,
+  environmentId: string,
+  filters: MemberFilters,
+): Promise<{ members: LoyaltyMember[]; capped: boolean }> {
+  const members: LoyaltyMember[] = [];
+  let after: string | undefined;
+  do {
+    const page = await callOperation({ ...client, environmentId }, loyaltyMemberList, {
+      ...memberListInput(filters),
+      first: 100,
+      ...(after === undefined ? {} : { after }),
+    });
+    members.push(...page.items);
+    after = page.page_info.has_next_page ? (page.page_info.end_cursor ?? undefined) : undefined;
+  } while (after !== undefined && members.length < MEMBER_EXPORT_MAX);
+  return { members: members.slice(0, MEMBER_EXPORT_MAX), capped: after !== undefined };
 }
 
 /** Members per tier today and the tier movements (§12.2, §12.10). */
