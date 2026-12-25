@@ -281,6 +281,15 @@ describe('pages (F21 §9.2)', () => {
     expect(html.status, JSON.stringify(html.body)).toBe(200);
     expect(html.body['content_html']).toContain('<p>Terms text</p>');
     expect(html.body['assets']).toEqual([]);
+    // A page without content has nothing to render.
+    const bare = await page({ title: uniqueName('Store') });
+    await app.call(publisher, 'POST', `/page/${bare.id}/publish`, {});
+    const empty = await store(
+      `/page?slug=${bare.slug}&channel=${pl.id}&content_format=html&expand_assets=true`,
+    );
+    expect(empty.status, JSON.stringify(empty.body)).toBe(200);
+    expect(empty.body['content_html'] ?? null).toBeNull();
+    expect(empty.body['assets']).toEqual([]);
 
     const later = await page({ title: uniqueName('Black Friday') });
     const scheduled = await app.call(publisher, 'POST', `/page/${later.id}/publish`, {

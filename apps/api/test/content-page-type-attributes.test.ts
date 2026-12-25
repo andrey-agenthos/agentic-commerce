@@ -263,7 +263,11 @@ describe('page_type.install_starter', () => {
       reference_type_ids: [author?.id],
     });
     const reading = await app.call(admin, 'GET', '/attribute/slug:reading-time');
-    expect(reading.body).toMatchObject({ unit_system: 'time', unit: 'min' });
+    expect(reading.body).toMatchObject({
+      unit_system: 'time',
+      unit: 'min',
+      input_config: { decimal_places: 0 },
+    });
     expect(blog?.role_attribute_map['author']).toBe(reference.body['id']);
   });
 

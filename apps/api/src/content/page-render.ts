@@ -33,6 +33,8 @@ export function pageRenderer(handlers: OperationHandlers, reads: LayoutStorefron
     options: { html: boolean; assets: boolean },
   ): Promise<PageExtras> {
     if (!options.html && !options.assets) return { content_html: null, assets: null };
+    // A page can be only its attributes (a store): there is nothing to render.
+    if (page.content === null) return { content_html: null, assets: options.assets ? [] : null };
     let refs: { assets: string[]; entities: { entity_type: string; id: string }[] } = {
       assets: [],
       entities: [],
