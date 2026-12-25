@@ -696,6 +696,43 @@ export type SendGuard = (
   | null
 >;
 
+type RouteRequest = Pick<MessageRow, 'channel' | 'message_class' | 'sender_identity_id'>;
+type MessageRoute = {
+  config: ConfigRow | undefined;
+  sender: schema.SenderIdentityRow | undefined;
+  reason?: schema.MessageDropReason;
+};
+
+/** The active provider and the usable sender of a message (BR-F19-156). */
+export async function messageRoute(row: RouteRequest): Promise<MessageRoute> {
+  if (!DELIVERABLE.has(row.channel)) return { config: undefined, sender: undefined };
+  const resolved = await resolveSender(
+    row.channel as schema.SenderChannel,
+    row.message_class,
+    row.sender_identity_id,
+  );
+  const configs = await db
+    .select()
+    .from(schema.messagingChannelConfig)
+    .where(
+      and(
+        eq(schema.messagingChannelConfig.channel, row.channel as schema.MessagingChannel),
+        eq(schema.messagingChannelConfig.status, 'active'),
+      ),
+    );
+  const identityConfig = resolved.ok ? resolved.identity.channel_config_id : null;
+  const byPurpose = (purpose: string) =>
+    configs.find((c) => c.purpose === purpose && c.is_default) ??
+    configs.find((c) => c.purpose === purpose);
+  const config =
+    (identityConfig ? configs.find((c) => c.id === identityConfig) : undefined) ??
+    byPurpose(row.message_class) ??
+    byPurpose('all');
+  if (!config) return { config: undefined, sender: undefined };
+  if (!resolved.ok) return { config, sender: undefined, reason: resolved.reason };
+  return { config, sender: resolved.identity };
+}
+
 export class MessageDispatcher {
   readonly #guards = new Map<schema.MessageSourceType, SendGuard>();
 
@@ -1035,37 +1072,8 @@ export class MessageDispatcher {
   }
 
   /** The provider and sender a message would leave through (§8.12.5). */
-  async route(row: Pick<MessageRow, 'channel' | 'message_class' | 'sender_identity_id'>): Promise<{
-    config: ConfigRow | undefined;
-    sender: schema.SenderIdentityRow | undefined;
-    reason?: schema.MessageDropReason;
-  }> {
-    if (!DELIVERABLE.has(row.channel)) return { config: undefined, sender: undefined };
-    const resolved = await resolveSender(
-      row.channel as schema.SenderChannel,
-      row.message_class,
-      row.sender_identity_id,
-    );
-    const configs = await db
-      .select()
-      .from(schema.messagingChannelConfig)
-      .where(
-        and(
-          eq(schema.messagingChannelConfig.channel, row.channel as schema.MessagingChannel),
-          eq(schema.messagingChannelConfig.status, 'active'),
-        ),
-      );
-    const identityConfig = resolved.ok ? resolved.identity.channel_config_id : null;
-    const byPurpose = (purpose: string) =>
-      configs.find((c) => c.purpose === purpose && c.is_default) ??
-      configs.find((c) => c.purpose === purpose);
-    const config =
-      (identityConfig ? configs.find((c) => c.id === identityConfig) : undefined) ??
-      byPurpose(row.message_class) ??
-      byPurpose('all');
-    if (!config) return { config: undefined, sender: undefined };
-    if (!resolved.ok) return { config, sender: undefined, reason: resolved.reason };
-    return { config, sender: resolved.identity };
+  route(row: RouteRequest): Promise<MessageRoute> {
+    return messageRoute(row);
   }
 
   /** BR-F19-80: 'drop', a time to defer to, or null when every active cap passes. */

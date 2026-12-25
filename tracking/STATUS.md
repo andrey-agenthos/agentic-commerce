@@ -139,6 +139,7 @@ On main. Small leftovers are in the "as built" notes of the feature spec.
 - F10.6 Reservations
 - F10.7 Allocation, deallocation, deduction, restock
 - F10.8 Preorders
+- F10.12 Notify-me
 - F10.13 Click & collect
 - F10.14 External sync
 - F10.15 Valuation & reports
@@ -381,7 +382,6 @@ On main and usable, without the parts listed here.
 | F10.9 Transfers | Dashboard screens |
 | F10.10 Stocktakes | Dashboard screens |
 | F10.11 Availability events | Dashboard home widgets |
-| F10.12 Notify-me | Erasure and export of a customer's requests (GDPR) |
 
 ### F11 Recommendations, bundles, upsell: partly built
 

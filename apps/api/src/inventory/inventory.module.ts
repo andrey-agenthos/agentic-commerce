@@ -1,4 +1,6 @@
 import {
+  ApiError,
+  assetPreviewUrls,
   channelInventorySettingsGet,
   channelInventorySettingsUpdate,
   channelWarehouseAssign,
@@ -71,7 +73,10 @@ import {
   stockTransferShip,
   stockTransferUpdate,
   variantAvailabilityByStore,
+  decodePublicId,
+  encodePublicId,
 } from '@commerce/contracts';
+import { currentScope } from '@commerce/db';
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import {
   Inject,
@@ -82,14 +87,18 @@ import {
   type OnApplicationShutdown,
   type OnModuleInit,
 } from '@nestjs/common';
+import { systemOperationContext } from '../automations/sending.js';
 import { OperationHandlers } from '../gateway/handlers.js';
+import { invoke } from '../gateway/invoke.js';
 import { availabilityHandlers } from './availability.handlers.js';
 import { AVAILABILITY_RECOMPUTE_JOB, availabilityRecomputer } from './availability-queue.js';
 import { channelInventoryHandlers } from './channel-inventory.js';
 import {
+  NoProductImages,
   resolveInventoryDependencies,
   type InventoryDependencies,
   type InventoryModuleOptions,
+  type ProductImages,
 } from './ports.js';
 import { pickupHandlers } from './pickup.handlers.js';
 import { reasonHandlers } from './reasons.js';
@@ -99,7 +108,11 @@ import { stocktakeHandlers } from './stocktakes.handlers.js';
 import { transferHandlers } from './transfers.handlers.js';
 import { allocationHandlers } from './allocation.handlers.js';
 import { reservationHandlers } from './reservation.handlers.js';
-import { notificationService, STOCK_NOTIFICATION_JOB } from './notifications.js';
+import {
+  notificationService,
+  STOCK_NOTIFICATION_JOB,
+  type NotificationService,
+} from './notifications.js';
 import { PREORDER_CONVERT_JOB, preorderConverter } from './preorders.js';
 import { RECONCILE_JOB, reconcileTick } from './reconciliation.js';
 import { reconciliationHandlers } from './reconciliation.handlers.js';
@@ -109,23 +122,65 @@ import { stockHandlers } from './stock.handlers.js';
 const INVENTORY_DEPENDENCIES = Symbol('INVENTORY_DEPENDENCIES');
 const INVENTORY_OPTIONS = Symbol('INVENTORY_OPTIONS');
 
+/** F09 owns the delivery URLs: read through its operation, in batches of its limit of 100. */
+class OperationImages implements ProductImages {
+  constructor(private readonly handlers: OperationHandlers) {}
+
+  async urls(assetIds: readonly string[], preset: string): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const scope = currentScope();
+    // An app without F09 (some tests) has no image URLs.
+    if (scope?.kind !== 'environment' || !this.handlers.get(assetPreviewUrls.name)) return out;
+    const context = systemOperationContext({
+      id: scope.environmentId,
+      organizationId: scope.organizationId,
+      kind: 'production',
+    });
+    const ids = [...new Set(assetIds)].map((id) => encodePublicId('ast', id));
+    for (let start = 0; start < ids.length; start += 100) {
+      const input = { ids: ids.slice(start, start + 100), preset };
+      // A picture never holds a message back: without media settings or the preset there is none.
+      const answer = await invoke(this.handlers, assetPreviewUrls, input, context).catch(
+        (error: unknown) => {
+          if (error instanceof ApiError) return { items: [] };
+          throw error;
+        },
+      );
+      for (const item of answer.items) {
+        const id = decodePublicId('ast', item.id);
+        if (id && item.url) out.set(id, item.url);
+      }
+    }
+    return out;
+  }
+}
+
 /** Binds the operations of F10.2–F10.7, F10.11 and F10.13: channel assignment, settings, stock, ledger, reasons, availability, reservations, allocations and click & collect. */
 @Module({})
 export class InventoryModule
   implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown
 {
   readonly #log = new Logger(InventoryModule.name);
+  /** F10.12: the notify-me operations and the dispatch job. */
+  readonly notifications: NotificationService;
   #recompute: RunningJobs | undefined;
   #sweep: RunningJobs | undefined;
   #reconcile: RunningJobs | undefined;
   #preorders: RunningJobs | undefined;
   #notifications: RunningJobs | undefined;
+  private readonly deps: InventoryDependencies;
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
-    @Inject(INVENTORY_DEPENDENCIES) private readonly deps: InventoryDependencies,
+    @Inject(INVENTORY_DEPENDENCIES) deps: InventoryDependencies,
     @Inject(INVENTORY_OPTIONS) private readonly options: InventoryModuleOptions,
-  ) {}
+  ) {
+    this.deps =
+      deps.images instanceof NoProductImages
+        ? { ...deps, images: new OperationImages(handlers) }
+        : deps;
+    this.notifications = notificationService(this.deps);
+  }
 
   /** F10.5 §8.12: the worker's tick drains the recompute queue of every environment. */
   onApplicationBootstrap(): void {
@@ -155,13 +210,16 @@ export class InventoryModule
       },
     });
     // F10.12 §8.14: back-in-stock dispatch waves and the expiry of old requests.
-    const notifications = notificationService(this.deps);
-    this.#notifications = startJobProcessor(STOCK_NOTIFICATION_JOB, () => notifications.tick(), {
-      connection,
-      onError: (error) => {
-        this.#log.error(error instanceof Error ? error.stack : String(error));
+    this.#notifications = startJobProcessor(
+      STOCK_NOTIFICATION_JOB,
+      () => this.notifications.tick(),
+      {
+        connection,
+        onError: (error) => {
+          this.#log.error(error instanceof Error ? error.stack : String(error));
+        },
       },
-    });
+    );
     this.#reconcile = startJobProcessor(RECONCILE_JOB, () => reconcileTick(), {
       connection,
       onError: (error) => {
@@ -204,7 +262,7 @@ export class InventoryModule
     this.handlers.implement(inventoryAdjustmentReasonDelete, reasons.delete);
 
     this.handlers.implement(inventorySyncLevels, syncHandlers(this.deps).syncLevels);
-    const notify = notificationService(this.deps).handlers;
+    const notify = this.notifications.handlers;
     this.handlers.implement(stockNotificationSubscribe, notify.subscribe);
     this.handlers.implement(stockNotificationUnsubscribe, notify.unsubscribe);
     this.handlers.implement(stockNotificationListMine, notify.listMine);
