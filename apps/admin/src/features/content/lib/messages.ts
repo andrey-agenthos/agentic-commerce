@@ -549,6 +549,30 @@ export const contentMessages = {
       disable: m('redirects.bulk.disable', 'Disable'),
       delete: m('redirects.bulk.delete', 'Delete'),
     },
+    cleanUp: {
+      open: m('redirects.clean_up', 'Clean up'),
+      title: m('redirects.clean_up.title', 'Delete unused redirects'),
+      days: m('redirects.clean_up.days', 'Not used for'),
+      dayCount: m('redirects.clean_up.day_count', '{count, plural, one {# day} other {# days}}'),
+      hint: m(
+        'redirects.clean_up.hint',
+        'Redirects that are newer or were changed in that time stay. Visits answered by an exported file on a server are not counted.',
+      ),
+      found: m(
+        'redirects.clean_up.found',
+        '{count, plural, =0 {No unused redirects.} one {# unused redirect.} other {# unused redirects.}}',
+      ),
+      run: m(
+        'redirects.clean_up.run',
+        'Delete {count, plural, one {# redirect} other {# redirects}}',
+      ),
+      done: m(
+        'redirects.clean_up.done',
+        '{count, plural, one {# redirect} other {# redirects}} deleted',
+      ),
+      failed: m('redirects.clean_up.failed', 'The unused redirects could not be read or deleted.'),
+      cancel: m('redirects.clean_up.cancel', 'Cancel'),
+    },
     exportCsv: m('redirects.export', 'Export'),
     exportFailed: m('redirects.export.failed', 'The redirects could not be exported.'),
     exporting: {

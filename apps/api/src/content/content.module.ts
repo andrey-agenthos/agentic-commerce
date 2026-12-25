@@ -52,6 +52,7 @@ import {
   urlRedirectGet,
   urlRedirectList,
   urlRedirectExportEdge,
+  urlRedirectPurgeUnused,
   urlRedirectTest,
   urlRedirectUpdate,
   storefrontPageList,
@@ -260,6 +261,7 @@ export class ContentModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(urlRedirectBulkCreate, redirects.bulkCreate);
     this.handlers.implement(redirectsFromCsvText, redirects.fromCsv);
     this.handlers.implement(urlRedirectBulkDelete, redirects.bulkDelete);
+    this.handlers.implement(urlRedirectPurgeUnused, redirects.purgeUnused);
     this.handlers.implement(urlRedirectBulkEnable, redirects.bulkEnable);
     this.handlers.implement(urlRedirectBulkDisable, redirects.bulkDisable);
     const storefrontRedirects = this.#redirects();

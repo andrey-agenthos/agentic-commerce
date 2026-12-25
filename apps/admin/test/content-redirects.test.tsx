@@ -87,6 +87,10 @@ function render(path: string, permissions: string[]) {
             ),
           });
         }
+        if (url.includes('/purge-unused')) {
+          const dry = (body as { dry_run?: boolean }).dry_run === true;
+          return json(200, { count: 1, deleted: dry ? 0 : 1, sample: [REDIRECT] });
+        }
         if (url.includes('/test')) {
           return json(200, {
             result: { status: 301, location: '/c/shoes', redirect_id: 'rdr_1' },
@@ -265,6 +269,19 @@ describe('redirect CSV (F21.14)', () => {
       on_conflict: 'update',
       origin: 'import',
     });
+  });
+
+  it('shows how many redirects are unused before it deletes them', async () => {
+    const user = userEvent.setup();
+    const { sent } = render(`${BASE}/marketing/seo`, ['seo:read', 'seo:write']);
+    await user.click(await screen.findByRole('button', { name: 'Clean up' }));
+    expect(await screen.findByText('1 unused redirect.')).toBeTruthy();
+    expect(sent.map(({ body }) => body)).toEqual([{ no_hits_days: 180, dry_run: true }]);
+    await user.click(screen.getByRole('button', { name: 'Delete 1 redirect' }));
+    await waitFor(() => {
+      expect(sent[1]?.body).toEqual({ no_hits_days: 180 });
+    });
+    expect(await screen.findByText('1 redirect deleted')).toBeTruthy();
   });
 
   it('downloads the redirects for a platform and names what it cannot hold', async () => {

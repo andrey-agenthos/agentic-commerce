@@ -33,6 +33,7 @@ import {
   Textarea,
   useToast,
 } from '../../../shared/ui';
+import { RedirectCleanUpDialog } from '../components/redirect-clean-up';
 import { RedirectExportDialog } from '../components/redirect-export';
 import { RedirectImportDialog } from '../components/redirect-import';
 import { contentMessages as m } from '../lib/messages';
@@ -60,6 +61,7 @@ export function RedirectsPage() {
   const [testing, setTesting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
   const queryClient = useQueryClient();
   const client = { ...api, environmentId };
   const canWrite = can(context.permissions, 'seo:write');
@@ -69,6 +71,16 @@ export function RedirectsPage() {
   return (
     <>
       <div className="flex justify-end gap-2">
+        {canWrite ? (
+          <Button
+            type="button"
+            onClick={() => {
+              setCleaning(true);
+            }}
+          >
+            {t(m.redirects.cleanUp.open)}
+          </Button>
+        ) : null}
         {canWrite ? (
           <Button
             type="button"
@@ -129,6 +141,15 @@ export function RedirectsPage() {
           onDone={() => queryClient.invalidateQueries()}
           onClose={() => {
             setImporting(false);
+          }}
+        />
+      ) : null}
+      {cleaning ? (
+        <RedirectCleanUpDialog
+          client={client}
+          onDone={() => queryClient.invalidateQueries()}
+          onClose={() => {
+            setCleaning(false);
           }}
         />
       ) : null}

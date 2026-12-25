@@ -12,6 +12,7 @@ import {
   type ListSpec,
   type Operation,
   MAX_REDIRECT_CSV_ROWS,
+  MAX_REDIRECT_PURGE,
   parseRedirectCsv,
   type RedirectCsvProblem,
   type redirectsFromCsvText,
@@ -23,6 +24,7 @@ import {
   type urlRedirectDelete,
   type urlRedirectGet,
   type urlRedirectList,
+  type urlRedirectPurgeUnused,
   type urlRedirectTest,
   type urlRedirectUpdate,
 } from '@commerce/contracts';
@@ -734,6 +736,31 @@ export function redirectHandlers(deps: ContentDependencies, handlers: OperationH
       eachId(input.ids, (id) =>
         deleteOne(id, context, 'url_redirect.bulk_delete'),
       )) satisfies OperationHandler<typeof urlRedirectBulkDelete>,
+
+    purgeUnused: (async (input, context) => {
+      const environment = environmentOf(context);
+      const before = new Date(Date.now() - input.no_hits_days * 86_400_000);
+      const unused = sql`environment_id = ${environment.id}
+        and created_at < ${before} and updated_at < ${before}
+        and (last_hit_at is null or last_hit_at < ${before})
+        ${input.origin === undefined ? sql`` : sql`and origin = ${input.origin}`}`;
+      const total = await db.execute<{ n: string }>(
+        sql`select count(*)::text as n from url_redirect where ${unused}`,
+      );
+      const rows = (
+        await db.execute<schema.UrlRedirectRow>(sql`select * from url_redirect where ${unused}
+          order by created_at, id limit ${input.dry_run === true ? 20 : MAX_REDIRECT_PURGE}`)
+      ).rows;
+      const sample = rows.slice(0, 20).map(presentRedirect);
+      if (input.dry_run !== true) {
+        for (const row of rows) await deleteOne(rdr(row.id), context, 'url_redirect.purge_unused');
+      }
+      return {
+        count: Number(total.rows[0]?.n ?? 0),
+        deleted: input.dry_run === true ? 0 : rows.length,
+        sample,
+      };
+    }) satisfies OperationHandler<typeof urlRedirectPurgeUnused>,
 
     bulkEnable: (async (input, context) =>
       eachId(input.ids, (id) =>
