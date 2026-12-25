@@ -1,6 +1,7 @@
 import { decodePublicId, encodePublicId } from '@commerce/contracts';
 import { db, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DiscountRefundCredits } from '../src/discounts/refund-credits.js';
 import { errorOf, startCatalogApp, type CatalogApp, type Json } from './support/catalog-app.js';
 import {
   MemoryPayments,
@@ -23,6 +24,8 @@ const deps = {
   numbering: { numbering: () => Promise.resolve(numbering) },
   now: () => new Date(),
   payments,
+  // F13 store credit for real: the `store_credit` resolution credits the customer's account.
+  credits: new DiscountRefundCredits(),
   refunds: new ObservedRefunds(),
   discounts: new ObservedReleases(),
 };
@@ -49,14 +52,17 @@ type ReturnBody = {
 };
 
 /** A paid order of 3 units (30.00 each), fulfilled and delivered from a fresh warehouse. */
-async function deliveredOrder(settings: Json = {}) {
+async function deliveredOrder(settings: Json = {}, extra: { customerId?: string } = {}) {
   const wh = await world.warehouse();
   const channel = await world.channel([wh], settings);
   const variant = await world.variant();
   await world.setStock(variant, wh.id, 10);
-  const order = await world.order(channel, [
-    { variantId: decodePublicId('var', variant) as string, quantity: 3, unitGross: '30.0000' },
-  ]);
+  const order = await world.order(
+    channel,
+    [{ variantId: decodePublicId('var', variant) as string, quantity: 3, unitGross: '30.0000' }],
+    true,
+    extra,
+  );
   const made = ok<{ id: string }>(
     await post('/payment-transaction/create-manual', {
       order_id: encodePublicId('ord', order.uuid),
@@ -88,6 +94,9 @@ beforeAll(async () => {
     'payments:write',
     'payments:mark_as_paid',
     'payments:refund',
+    'store_credit:read',
+    'store_credit:write',
+    'customers:write',
   ]);
   world = orderWorld(app, () => admin, deps);
   ok(
@@ -197,6 +206,113 @@ describe('returns (F18.11)', () => {
     expect(refunds).toEqual([
       { amount: '30.0000', reason_code: 'return', return_id: decodePublicId('ret', completed.id) },
     ]);
+  });
+
+  it('AC-F18-22, BR-F18-66: store credit as the resolution, with the bonus, next to a refund', async () => {
+    ok(await post('/customer', { email: 'credit-return@example.com' }), 201);
+    const customerId = await app.inEnvironment(
+      async () =>
+        (
+          await db.execute<{ id: string }>(
+            sql`select id from customer where email = 'credit-return@example.com'`,
+          )
+        ).rows[0]?.id as string,
+    );
+    const { order } = await deliveredOrder({ store_credit_bonus_percent: '10' }, { customerId });
+    const requested = ok<ReturnBody>(
+      await post('/return', {
+        order_id: order.id,
+        lines: [
+          { order_line_id: order.lines[0], quantity: 2, resolution: 'store_credit' },
+          { order_line_id: order.lines[0], quantity: 1, resolution: 'refund' },
+        ],
+        approve_now: true,
+      }),
+      201,
+    );
+    expect(requested.status).toBe('approved');
+    ok(
+      await post(`/return/${requested.id}/receive`, {
+        items: requested.lines.map((line) => ({
+          return_line_id: line.id,
+          quantity_received: line.quantity_approved,
+          condition: 'like_new',
+        })),
+      }),
+    );
+    // Without the F13 permission the store credit part is refused and nothing is completed.
+    const limited = await app.seedKey([
+      'orders:read',
+      'orders:refund',
+      'returns:read',
+      'returns:write',
+    ]);
+    expect(
+      errorOf(await app.call(limited, 'POST', `/return/${requested.id}/complete`, {})),
+    ).toMatchObject({ code: 'PERMISSION_DENIED', details: { required: ['store_credit:write'] } });
+
+    const completed = ok<ReturnBody>(await post(`/return/${requested.id}/complete`, {}));
+    expect(completed.status).toBe('completed');
+    expect(completed.refund_ids).toHaveLength(2);
+    const refunds = await app.inEnvironment(
+      async () =>
+        (
+          await db.execute<{
+            method: string;
+            amount: string;
+            store_credit_bonus_amount: string;
+            return_id: string;
+          }>(sql`
+            select method, amount::text, store_credit_bonus_amount::text, return_id
+            from order_refund where order_id = ${order.uuid}::uuid order by method`)
+        ).rows,
+    );
+    const returnId = decodePublicId('ret', completed.id);
+    expect(refunds).toEqual([
+      {
+        method: 'original_payment',
+        amount: '30.0000',
+        store_credit_bonus_amount: '0.0000',
+        return_id: returnId,
+      },
+      {
+        method: 'store_credit',
+        amount: '60.0000',
+        store_credit_bonus_amount: '6.0000',
+        return_id: returnId,
+      },
+    ]);
+    // F13: 60.00 + 10 % bonus on the customer's account, from the return.
+    const account = ok<{ balance: string }>(
+      await app.call(
+        admin,
+        'GET',
+        `/store-credit-account/${encodePublicId('cus', customerId)}:BAM`,
+      ),
+    );
+    expect(account.balance).toBe('66.0000');
+    const ledger = ok<{ items: { source: string; amount: string }[] }>(
+      await app.call(
+        admin,
+        'GET',
+        `/store-credit-transaction?filter=${encodeURIComponent(
+          JSON.stringify({ customer_id: { eq: encodePublicId('cus', customerId) } }),
+        )}`,
+      ),
+    );
+    expect(ledger.items).toEqual([expect.objectContaining({ source: 'return_resolution' })]);
+  });
+
+  it('E24: a guest order cannot take store credit as the resolution', async () => {
+    const { order } = await deliveredOrder();
+    expect(
+      errorOf(
+        await post('/return', {
+          order_id: order.id,
+          lines: [{ order_line_id: order.lines[0], quantity: 1, resolution: 'store_credit' }],
+        }),
+      ),
+    ).toMatchObject({ code: 'STORE_CREDIT_REQUIRES_CUSTOMER', field: 'lines.0.resolution' });
   });
 
   it('AC-F18-19, AC-F18-20, BR-F18-52: window, auto-approve and reason details', async () => {

@@ -37,7 +37,14 @@ import {
 } from './exchanges.js';
 import { allocateNumber } from './numbering.js';
 import type { OrderDependencies } from './ports.js';
-import { computeRefund, grant, refundHandlers, ratioOf, type RefundFields } from './refunds.js';
+import {
+  computeRefund,
+  grant,
+  refundHandlers,
+  ratioOf,
+  requireMethodPermission,
+  type RefundFields,
+} from './refunds.js';
 import { loadOrderSettings } from './settings.js';
 import { recomputeStatus } from './status.js';
 import {
@@ -71,7 +78,7 @@ const rrsId = (id: string) => encodePublicId('rrs', id);
 const units = (value: string | null | undefined) => parseAmount(value ?? '0');
 const DAY_MS = 86_400_000;
 /** Resolutions executed so far; store credit (F13) comes later. */
-const EXECUTABLE = new Set(['refund', 'exchange', 'none']);
+const EXECUTABLE = new Set(['refund', 'store_credit', 'exchange', 'none']);
 
 /** §5.9 seeds, created on first use in an environment. */
 const SEEDS: readonly (Partial<typeof schema.returnReason.$inferInsert> & {
@@ -941,6 +948,10 @@ export function returnHandlers(deps: OrderDependencies) {
           reason: 'not_available',
         });
       }
+      // BR-F18-66 (E24): store credit lives on a customer account; a guest order cannot take it.
+      if (entry.resolution === 'store_credit' && order.customer_id === null) {
+        throw orderError('STORE_CREDIT_REQUIRES_CUSTOMER', `${field}.resolution`);
+      }
       // F18.12 (BR-F18-51): the variant the customer gets instead, checked below for all lines.
       let exchange: { variantId: string; quantity: number } | null = null;
       if (entry.resolution === 'exchange') {
@@ -1306,7 +1317,11 @@ export function returnHandlers(deps: OrderDependencies) {
     );
   }) satisfies OperationHandler<typeof returnReceive>;
 
-  /** BR-F18-56: refund lines become one refund to the original payment, minus the fees. */
+  /**
+   * BR-F18-56: refund lines become one refund to the original payment, store credit lines one
+   * F13 credit with the channel's bonus, exchange lines the exchange order. The fees go on the
+   * refund first, then on the store credit, then on the exchange credit (BR-F18-57).
+   */
   const complete = (async (input, context) => {
     const { order, row } = await lockReturn(context, input.id);
     const keepItem = row.return_method === 'keep_item';
@@ -1323,25 +1338,38 @@ export function returnHandlers(deps: OrderDependencies) {
         quantity: unitsOf(line),
       }))
       .filter((line) => line.quantity > 0);
+    const creditLines = lines
+      .filter((line) => line.resolution === 'store_credit' && unitsOf(line) > 0)
+      .map((line) => ({ order_line_id: orlId(line.order_line_id), quantity: unitsOf(line) }));
+    if (creditLines.length > 0) {
+      if (order.customer_id === null) throw orderError('STORE_CREDIT_REQUIRES_CUSTOMER', 'id');
+      requireMethodPermission(context, 'store_credit');
+    }
     const allFees = row.fees_waived
       ? 0n
       : units(row.restocking_fee_amount) + units(row.return_shipping_fee_amount);
-    // F18.12: with exchange lines the fees go on the refund first and what is left on the
-    // exchange credit (BR-F18-57); a refund the fees use up entirely is not made.
+    // F18.12: with store credit or exchange lines the fees go on the refund first and what is
+    // left on the next resolution (BR-F18-57); a resolution the fees use up entirely is not made.
     const exchangeLines = exchangeLinesOf(lines, unitsOf);
     const orderLineOf = async (id: string) =>
       (await db.select().from(schema.orderLine).where(eq(schema.orderLine.id, id)))[0] as LineRow;
+    const valueByResolution = async (resolution: string) => {
+      let total = 0n;
+      for (const line of lines) {
+        if (line.resolution !== resolution || unitsOf(line) === 0) continue;
+        const orderLine = await orderLineOf(line.order_line_id);
+        total += await valueOf(orderLine, unitsOf(line), row.currency);
+      }
+      return total;
+    };
+    const shared = exchangeLines.length > 0 || creditLines.length > 0;
     let fees = allFees;
     let refundValue = 0n;
-    if (exchangeLines.length > 0) {
-      for (const line of lines) {
-        if (line.resolution !== 'refund' || unitsOf(line) === 0) continue;
-        const orderLine = await orderLineOf(line.order_line_id);
-        refundValue += await valueOf(orderLine, unitsOf(line), row.currency);
-      }
+    if (shared) {
+      refundValue = await valueByResolution('refund');
       fees = allFees < refundValue ? allFees : refundValue;
     }
-    const refundUsedUp = exchangeLines.length > 0 && refundValue - fees <= 0n;
+    const refundUsedUp = shared && refundValue - fees <= 0n;
     if (refundLines.length > 0 && !refundUsedUp) {
       const refund = await refunds.create(
         {
@@ -1368,6 +1396,41 @@ export function returnHandlers(deps: OrderDependencies) {
           .where(eq(schema.orderRefund.id, refundId));
       }
     }
+    let feesLeft = allFees - fees;
+    if (creditLines.length > 0) {
+      const creditValue = await valueByResolution('store_credit');
+      const creditFees = feesLeft < creditValue ? feesLeft : creditValue;
+      feesLeft -= creditFees;
+      if (creditValue - creditFees > 0n) {
+        // AC-F18-22: the refund of method store_credit carries the bonus (refunds.ts) and its
+        // F13 credit is amount + bonus with source `return_resolution`.
+        const computed = await computeRefund(deps, order, {
+          lines: creditLines,
+          include_shipping: false,
+          ...(creditFees > 0n ? { fees: toNumeric(creditFees) } : {}),
+          method: 'store_credit',
+          split_mode: 'latest_first',
+        });
+        await grant(
+          deps,
+          context,
+          order,
+          computed,
+          {
+            method: 'store_credit',
+            reason: row.number,
+            reasonCode: 'return',
+            reasonCustomerVisible: false,
+            notifyCustomer: true,
+            manualReference: null,
+            idempotencyKey: `return:${row.id}:store_credit`,
+            settlement: false,
+            returnId: row.id,
+          },
+          true,
+        );
+      }
+    }
     let exchangeOrderId: string | null = null;
     if (exchangeLines.length > 0) {
       const returned = lines.flatMap((line) =>
@@ -1379,8 +1442,7 @@ export function returnHandlers(deps: OrderDependencies) {
       for (const entry of returned) {
         value += await valueOf(await orderLineOf(entry.orderLineId), entry.quantity, row.currency);
       }
-      const left = allFees - fees;
-      const credit = value - (left < value ? left : value);
+      const credit = value - (feesLeft < value ? feesLeft : value);
       exchangeOrderId = await settleExchange(context, order, row, exchangeLines, returned, credit);
     }
     if (keepItem) {

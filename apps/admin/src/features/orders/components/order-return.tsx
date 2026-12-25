@@ -19,7 +19,7 @@ import { allReturnReasonsQuery } from '../api/queries';
 import { returnMessages as m } from '../lib/return-messages';
 
 type Method = (typeof RETURN_METHOD_VALUES)[number];
-type Resolution = 'refund' | 'none';
+type Resolution = 'refund' | 'store_credit' | 'none';
 
 type Props = {
   client: ApiClientOptions & { environmentId: string };
@@ -38,7 +38,8 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 /**
  * §12.5 "Create return (staff)" from the order's Return action (slice F18.11): eligible lines with
  * their returnable quantity (others greyed with the reason), reason, comment and resolution per
- * line, the return method and "approve now". Exchanges and photos are not offered here yet.
+ * line, the return method and "approve now". Store credit is offered when the order has a customer
+ * (BR-F18-66). Exchanges and photos are not offered here yet.
  */
 export function CreateReturnAction({ client, order }: Props) {
   const t = useT();
@@ -55,6 +56,8 @@ export function CreateReturnAction({ client, order }: Props) {
   const [approveNow, setApproveNow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const resolutionChoices: readonly Resolution[] =
+    order.customer === null ? ['refund', 'none'] : ['refund', 'store_credit', 'none'];
   const eligibility = useQuery({
     ...operationQueryOptions(client, returnEligibility, { order_id: order.id }),
     enabled: open,
@@ -198,7 +201,7 @@ export function CreateReturnAction({ client, order }: Props) {
                           onValueChange={(value) => {
                             setResolutions({ ...resolutions, [line.id]: value as Resolution });
                           }}
-                          options={(['refund', 'none'] as const).map((value) => ({
+                          options={resolutionChoices.map((value) => ({
                             value,
                             label: t(m.resolution[value]),
                           }))}
