@@ -11,7 +11,7 @@
 
 ## Files
 
-- `STATUS.md`: build status per slice, edited by hand in the pull request that changes it.
+- `STATUS.md`: what is built, partly built and not started per slice, what each missing item brings and waits for, and what hosting still needs. Edited by hand in the pull request that changes it.
 - `tracks.yaml`: which milestone and track each slice belongs to, in build order. Edit this file to change the plan.
 - `MAPPING.md`: generated from `tracks.yaml` for review. It lists every track and the dependencies that land later than the slice that needs them.
 - `spec_slices.py`: reads the §16 tables out of the feature specs.
