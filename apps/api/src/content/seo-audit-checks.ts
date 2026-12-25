@@ -316,7 +316,7 @@ export function contentOf(
     paths: document.blocks.flatMap((block) =>
       hrefsOf(block.data).flatMap((href) => {
         const path = internalPath(href, hosts);
-        return path === null ? [] : [{ subject, path, blockId: block.id ?? null }];
+        return path === null ? [] : [{ subject, path, blockId: block.id }];
       }),
     ),
     images: files('image').flatMap((ref) => {

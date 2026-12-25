@@ -306,6 +306,8 @@ describe('SEO audit of products, menus, files and languages (F21 §8.9.2)', () =
         blocks: [
           text('/info/audit-delivery?x=1#top'),
           text('/info'),
+          text('/bs/info'),
+          text('/bmw'),
           text('/c/supplements'),
           text('/catalog.pdf'),
           text('https://elsewhere.example.org/info/gone'),
@@ -320,7 +322,11 @@ describe('SEO audit of products, menus, files and languages (F21 §8.9.2)', () =
     });
     const found = await audit();
     expect(open.id).toBeTruthy();
-    expect(of(found, linking.id, 'BROKEN_INTERNAL_LINK')).toMatchObject([
+    const broken = of(found, linking.id, 'BROKEN_INTERNAL_LINK').sort((a, b) =>
+      String(a.details['link']).localeCompare(String(b.details['link'])),
+    );
+    expect(broken).toMatchObject([
+      { severity: 'warning', channel_id: null, details: { link: '/bmw' } },
       { severity: 'warning', channel_id: null, details: { link: '/info/missing' } },
     ]);
     expect(of(found, linking.id, 'CANONICAL_INVALID')).toMatchObject([

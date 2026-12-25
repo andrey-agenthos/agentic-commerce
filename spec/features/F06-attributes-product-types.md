@@ -994,6 +994,8 @@ AttributeAssignmentService.set(owner: {kind: product|variant|page, id}, entries:
   return OK(changes)
 ```
 
+`references(kind: product | page, ownerIds)` is a read of the same service: which products, categories, collections, brands and pages the reference attributes of the owners name. The SEO audit uses it (F21 §8.9.2).
+
 #### 8.1.1 Inline creation of choices
 
 ```

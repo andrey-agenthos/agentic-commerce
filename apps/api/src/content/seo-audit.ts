@@ -132,7 +132,7 @@ function presentRun(row: RunRow): SeoAuditRun {
   const summary = row.summary as NonNullable<SeoAuditRun['summary']> | Record<string, never>;
   return {
     id: encodePublicId('sar', row.id),
-    scope: Object.keys(row.scope).length === 0 ? null : (row.scope as SeoAuditScope),
+    scope: Object.keys(row.scope).length === 0 ? null : row.scope,
     trigger: row.trigger,
     status: row.status,
     summary: 'score' in summary ? (summary as NonNullable<SeoAuditRun['summary']>) : null,
@@ -521,6 +521,7 @@ export function seoAuditHandlers(
   async function pathChecker(
     environmentId: string,
     settings: Settings,
+    stores: readonly AuditChannel[],
     context: OperationContext,
   ): Promise<CheckPath> {
     const types = await db
@@ -530,6 +531,11 @@ export function seoAuditHandlers(
       })
       .from(schema.pageType)
       .where(eq(schema.pageType.environment_id, environmentId));
+    const locales = new Set(
+      stores.flatMap((channel) =>
+        [channel.defaultLocale, ...channel.locales].map((locale) => locale.toLowerCase()),
+      ),
+    );
     const { default: shared, channels } = settings.sitemap_config;
     const open = new Set([
       '/',
@@ -547,7 +553,8 @@ export function seoAuditHandlers(
     const seen = new Set<string>();
     return async (path, shown) => {
       // `/sr/blog` is the list in another language.
-      const plainPath = path.replace(/^\/[a-z]{2,3}(-[a-z0-9]+)*(?=\/|$)/i, '') || '/';
+      const [, head = '', ...rest] = path.split('/');
+      const plainPath = locales.has(head.toLowerCase()) ? `/${rest.join('/')}` : path;
       if (open.has(path) || open.has(plainPath)) return [];
       if (!seen.has(path) && seen.size >= MAX_PATHS) return [];
       seen.add(path);
@@ -1004,7 +1011,7 @@ export function seoAuditHandlers(
       targets,
     );
     const assets = await loadAssets(subjects);
-    const check = await pathChecker(environmentId, settings, context);
+    const check = await pathChecker(environmentId, settings, channels, context);
     const found: Found[] = [
       ...subjects.flatMap((subject) => [
         ...entityChecks(subject, settings, storeName, limits),

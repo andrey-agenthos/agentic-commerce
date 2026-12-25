@@ -1708,7 +1708,17 @@ With a `preview_token` (F21.3 part 2) the page it was made for answers at its ow
 - *Export:* `seo_audit.export` (GET `/seo-audit/export`, `seo:read` + `exports:run`) takes the filter and search of the list and answers the CSV in the response, at most 10 000 rows, until F23 has export jobs.
 - `seo.fix_issues` (F21.15) covers products too and takes its lengths from the settings.
 - *Dashboard:* the audit list shows the channel or language of an issue and links to products and menus; *Export* downloads the CSV, *Settings* (dialog, `seo:write`) sets the nightly run, its time and the checks. Thresholds are set through the API.
-- Not built: `REFERENCE_TO_UNPUBLISHED`, internal links written as paths, `group_by`, the `scope` of a run.
+- The rest is in part 3.
+
+### F21.10 as built, part 3 (addresses, references, groups, part of the store)
+
+- *Addresses:* links in content, menu items of type `url`, canonical URLs and the path targets of exact redirects are asked of the route resolution (§8.4.3) in each channel the item is shown in, without counting a redirect hit; an address on a channel's own host counts as a path. One issue when it opens nothing in all of them, else one per channel. `details.reason` is `not_found` or `gone`; codes `BROKEN_INTERNAL_LINK`, `CANONICAL_INVALID` and `REDIRECT_TARGET_NOT_FOUND`.
+  - `not_found` is a **warning** (§8.9.2 says error): the backend does not know the pages a storefront serves itself, such as the cart or the account. `gone` (410) is an error.
+  - Taken as open: the home page, the list of a page type (`/blog`), the extra URLs of the sitemap settings, the reserved roots (BR-F21-46) and files (`/catalog.pdf`). At most 2 000 different addresses per run.
+- *`REFERENCE_TO_UNPUBLISHED`:* reference attributes of published products and pages (F06 `references` of the assignment service) whose product, category, collection, brand or page is not visible where the owner is; `details {attribute, target}`. References to variants are not checked.
+- *`scope` of a run:* `entity_types`, `checks`, `channels`, `locales`; what is left out means all, and an issue without a channel or language belongs to every channel and language. Issues outside the scope are neither written nor resolved. The run answers its `scope` (null for the whole store), and its score covers only the scope.
+- *`seo_audit.issues`:* `group_by: code` answers `groups [{code, severity, count}]` with the filter and search of the list, and no items. Filters also take `channel_id` and `locale`.
+- *Dashboard:* the open issues by type, with their counts, above the list (a click filters it); *Check a part* runs the audit for the chosen kinds of items and a channel. The score shown is that of the last run of the whole store.
 
 ### F21.15 as built, part 1 (MCP composites)
 
