@@ -51,6 +51,8 @@ async function present(
   locale: string,
   defaultLocale: string,
   channelId: string,
+  /** Pages above a previewed one may be drafts as well. */
+  preview = false,
 ): Promise<StorefrontPage[]> {
   if (rows.length === 0) return [];
   const types = await db
@@ -67,7 +69,7 @@ async function present(
             where p.id in (${sql.join(
               ancestors.map((id) => sql`${id}::uuid`),
               sql`, `,
-            )}) and ${VISIBLE(channelId)}`)
+            )}) and ${preview ? sql`p.deleted_at is null` : VISIBLE(channelId)}`)
         ).rows;
   const parentById = new Map<string, PageRow>(parents.map((row) => [row.id, row]));
   const translations = await publishedTranslations([
@@ -213,7 +215,24 @@ export type PageExtrasRenderer = (
   options: { html: boolean; assets: boolean },
 ) => Promise<{ content_html: string | null; assets: PublicAsset[] | null }>;
 
-export function storefrontPageHandlers(extras?: PageExtrasRenderer) {
+/** The page a preview token opens (page-preview.ts), injected like the extras. */
+export type PreviewedPage = (
+  environmentId: string,
+  channelId: string,
+  token: string,
+) => Promise<PageRow>;
+
+/** The public shape of a page that is not public yet. */
+export async function previewPage(
+  row: PageRow,
+  channel: { id: string; locale: string; defaultLocale: string },
+): Promise<StorefrontPage> {
+  const [page] = await present([row], channel.locale, channel.defaultLocale, channel.id, true);
+  if (!page) throw notFound();
+  return page;
+}
+
+export function storefrontPageHandlers(previewed: PreviewedPage, extras?: PageExtrasRenderer) {
   async function typeFilter(environmentId: string, slug: string | undefined) {
     if (slug === undefined) return sql`true`;
     const [type] = await db
@@ -230,7 +249,18 @@ export function storefrontPageHandlers(extras?: PageExtrasRenderer) {
     const channel = await resolveStorefrontChannel(context, input);
     const byType = await typeFilter(environment.id, input.page_type);
     let row: PageRow | undefined;
-    if (input.id !== undefined) {
+    let page: StorefrontPage | undefined;
+    if (input.preview_token !== undefined) {
+      const found = await previewPage(
+        await previewed(environment.id, channel.id, input.preview_token),
+        channel,
+      );
+      // Any other page is read as without the token.
+      if (input.id === undefined ? found.slug === input.slug : found.id === input.id) page = found;
+    }
+    if (page) {
+      // Found by its preview token.
+    } else if (input.id !== undefined) {
       const id = decodePublicId('pag', input.id);
       if (id === undefined) throw notFound();
       const found = await db.execute<PageRow>(sql`select p.* from page p
@@ -250,9 +280,11 @@ export function storefrontPageHandlers(extras?: PageExtrasRenderer) {
         order by (p.slug = ${slug}) asc limit 1`);
       row = found.rows[0];
     }
-    if (!row) throw notFound();
-    const [page] = await present([dated(row)], channel.locale, channel.defaultLocale, channel.id);
-    if (!page) throw notFound();
+    if (!page) {
+      if (!row) throw notFound();
+      [page] = await present([dated(row)], channel.locale, channel.defaultLocale, channel.id);
+      if (!page) throw notFound();
+    }
     const html = input.content_format === 'html';
     const assets = input.expand_assets === true;
     if (!extras || (!html && !assets)) return page;

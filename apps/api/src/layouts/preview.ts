@@ -1,8 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { layoutError } from './errors.js';
 
-// F27 §9.1 preview tokens (slice F27.4), the construction F21 uses for page previews:
-// base64url(layout_id | exp | channel | locale | HMAC_SHA256(env_preview_key ‖ preview_secret, payload)).
+// F27 §9.1 preview tokens (slice F27.4), also of F21 page previews:
+// base64url(entity_id | exp | channel | locale | HMAC_SHA256(env_preview_key ‖ preview_secret, payload)).
 // `env_preview_key` is derived per environment from the platform's preview signing key, so one
 // environment's tokens never verify in another. Rotating the layout's `preview_secret` revokes
 // every token of that layout (BR-F27-33).
@@ -26,8 +26,8 @@ export class DerivedPreviewKeys implements PreviewKeys {
 }
 
 export type PreviewClaims = {
-  /** `lay_…` */
-  layoutId: string;
+  /** `lay_…` (F27) or `pag_…` (F21) */
+  entityId: string;
   /** Unix seconds. */
   expiresAt: number;
   /** `chn_…` */
@@ -36,7 +36,7 @@ export type PreviewClaims = {
 };
 
 const payloadOf = (claims: PreviewClaims) =>
-  [claims.layoutId, String(claims.expiresAt), claims.channelId, claims.locale ?? ''].join('|');
+  [claims.entityId, String(claims.expiresAt), claims.channelId, claims.locale ?? ''].join('|');
 
 function signature(envKey: Buffer, previewSecret: string, payload: string): string {
   const key = Buffer.concat([envKey, Buffer.from(previewSecret, 'utf8')]);
@@ -58,7 +58,7 @@ const invalid = (reason: string) =>
   layoutError('INVALID_PREVIEW_TOKEN', 'preview_token', { reason });
 
 /**
- * Reads the claims of a token without trusting them: the caller loads the named layout and then
+ * Reads the claims of a token without trusting them: the caller loads the named layout or page and then
  * calls `verifyPreviewToken` with its secret.
  */
 export function readPreviewToken(token: string): PreviewClaims {
@@ -70,13 +70,13 @@ export function readPreviewToken(token: string): PreviewClaims {
   }
   const parts = text.split('|');
   if (parts.length !== 5) throw invalid('malformed');
-  const [layoutId = '', exp = '', channelId = '', locale = ''] = parts;
+  const [entityId = '', exp = '', channelId = '', locale = ''] = parts;
   const expiresAt = Number(exp);
-  if (!layoutId || !channelId || !Number.isInteger(expiresAt)) throw invalid('malformed');
-  return { layoutId, expiresAt, channelId, locale: locale === '' ? null : locale };
+  if (!entityId || !channelId || !Number.isInteger(expiresAt)) throw invalid('malformed');
+  return { entityId, expiresAt, channelId, locale: locale === '' ? null : locale };
 }
 
-/** Checks the signature and expiry of a token for a layout; returns its claims. */
+/** Checks the signature and expiry of a token for its entity; returns its claims. */
 export function verifyPreviewToken(
   token: string,
   envKey: Buffer,
