@@ -6,7 +6,7 @@ import {
   relationRuleUpdate,
   type RelationRule,
 } from '@commerce/contracts';
-import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useRouter } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
@@ -28,7 +28,7 @@ import {
   Textarea,
   useToast,
 } from '../../../shared/ui';
-import { collectionSearch, productSearch } from '../api/queries';
+import { categoryOptionQuery, collectionSearch, productSearch } from '../api/queries';
 import { ruleQuery } from '../api/rule-queries';
 import { CategoryMap } from '../components/category-map';
 import { ConditionsEditor } from '../components/condition-editor';
@@ -65,9 +65,17 @@ const editRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug/merchandising/rules
 
 /** §12.4 builder for a new rule, started from its template; saving creates a draft and opens it. */
 export function RuleCreatePage() {
-  const { template = 'custom' } = newRoute.useSearch();
+  const { template = 'custom', source_category, target_category } = newRoute.useSearch();
+  const router = useRouter();
+  const { environmentId } = storeRoute.useRouteContext();
+  const { api } = router.options.context;
+  const source = useQuery(categoryOptionQuery(api, environmentId, source_category));
+  const target = useQuery(categoryOptionQuery(api, environmentId, target_category));
+  if (template === 'category_map' && (source.isLoading || target.isLoading)) return null;
   return template === 'category_map' ? (
-    <CategoryMap />
+    <CategoryMap
+      {...(source.data && target.data ? { pair: [source.data, target.data] as const } : {})}
+    />
   ) : (
     <RuleEditor key={template} rule={null} template={template} />
   );

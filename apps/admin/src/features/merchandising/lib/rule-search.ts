@@ -26,7 +26,15 @@ export type RulesSearch = z.infer<typeof rulesSearchSchema>;
 export type RuleFilters = Pick<RulesSearch, 'status' | 'type' | 'template'>;
 export type JobFilters = { status?: RulesSearch['job_status']; rule?: string | undefined };
 
+/** `/merchandising/relations`: the product to open, when a link names one. */
+export const relationsSearchSchema = z.object({
+  product: z.string().max(100).optional().catch(undefined),
+});
+
 /** `/merchandising/rules/new`: the template the builder starts from. */
 export const ruleNewSearchSchema = z.object({
   template: z.enum(RELATION_RULE_TEMPLATE_VALUES).optional().catch(undefined),
+  /** The pair a category map starts with (an opportunity of the overview). */
+  source_category: z.string().max(100).optional().catch(undefined),
+  target_category: z.string().max(100).optional().catch(undefined),
 });

@@ -42,9 +42,9 @@ const without = (list: readonly PickerOption[], id: string) =>
 /**
  * §12.4 step 2: which category goes with which. Rows are source categories, columns target
  * categories, a cell holds the relation type and the most products per target category. Saving
- * creates the rules of the map as drafts.
+ * creates the rules of the map as drafts. `pair` starts it with one source and target linked.
  */
-export function CategoryMap() {
+export function CategoryMap({ pair }: { pair?: readonly [PickerOption, PickerOption] }) {
   const t = useT();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -52,9 +52,13 @@ export function CategoryMap() {
   const params = storeRoute.useParams();
   const { environmentId } = storeRoute.useRouteContext();
   const { api } = router.options.context;
-  const [sources, setSources] = useState<PickerOption[]>([]);
-  const [targets, setTargets] = useState<PickerOption[]>([]);
-  const [cells, setCells] = useState<MapCells>({});
+  const [sources, setSources] = useState<PickerOption[]>(pair ? [pair[0]] : []);
+  const [targets, setTargets] = useState<PickerOption[]>(pair ? [pair[1]] : []);
+  const [cells, setCells] = useState<MapCells>(
+    pair
+      ? { [cellKey(pair[0].id, pair[1].id)]: { type: 'complementary', max: DEFAULT_CELL_MAX } }
+      : {},
+  );
   const [output, setOutput] = useState<'active' | 'suggested'>('active');
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

@@ -414,7 +414,7 @@ On main and usable, without the parts listed here.
 | F11.14 Bundle checkout/order integration | Translated choice group names, choice options by selector, price update when an item price changes, read-only managed price in the pricing table |
 | F11.15 Bundle offers UX | Schedule and budget fields in the wizard |
 | F11.16 Cart nudges & upsell flavors | "Comparable" attribute flag (F06) and rating difference in the upgrade comparison |
-| F11.18 Email helper & overview page | Email helper, full health checklist |
+| F11.18 Email helper & overview page | Email helper (needs F19), AI budget (needs F11.11) |
 
 ### F12 Taxes and price lists: partly built
 

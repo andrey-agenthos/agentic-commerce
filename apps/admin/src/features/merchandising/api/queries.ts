@@ -1,5 +1,6 @@
 import { callOperation, operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
 import {
+  categoryGet,
   categoryList,
   collectionList,
   productGet,
@@ -50,6 +51,50 @@ export function categorySearch(client: ApiClientOptions, environmentId: string) 
       secondary: category.slug_path,
     }));
   };
+}
+
+/** One category by id as a picker option, for a filter or link that has only the id. */
+export function categoryOptionQuery(
+  client: ApiClientOptions,
+  environmentId: string,
+  id: string | undefined,
+) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [categoryGet.name, environmentId, 'option', id] as const,
+    queryFn: async ({ signal }): Promise<PickerOption> => {
+      const category = await callOperation(
+        { ...client, environmentId },
+        categoryGet,
+        { id: id ?? '' },
+        { signal },
+      );
+      return { id: category.id, label: category.name };
+    },
+    enabled: id !== undefined,
+  });
+}
+
+/** One product by id as a picker option, for a link that names it. */
+export function productOptionQuery(
+  client: ApiClientOptions,
+  environmentId: string,
+  id: string | undefined,
+) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [productGet.name, environmentId, 'option', id] as const,
+    queryFn: async ({ signal }): Promise<PickerOption> => {
+      const product = await callOperation(
+        { ...client, environmentId },
+        productGet,
+        { id: id ?? '' },
+        { signal },
+      );
+      return { id: product.id, label: product.name };
+    },
+    enabled: id !== undefined,
+  });
 }
 
 /** The collections whose name matches, for the `same_collection` condition. */

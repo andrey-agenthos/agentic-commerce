@@ -103,6 +103,10 @@ function render(path: string, options: { failAt?: number } = {}) {
         return json(201, rule('rlr_new', String(body.name), body));
       }
       if (url.startsWith('/env/api/relation-rule')) return json(200, page([]));
+      const byId = CATEGORIES.find((category) =>
+        url.startsWith(`/env/api/category/${category.id}`),
+      );
+      if (byId) return json(200, byId);
       if (url.startsWith('/env/api/category')) {
         const search = new URL(url, 'http://x').searchParams.get('search')?.toLowerCase() ?? '';
         return json(
@@ -261,5 +265,21 @@ describe('category map (F11 §12.4)', () => {
     expect(screen.getByRole('combobox', { name: 'Belts with Ties' })).toHaveTextContent(
       'Accessories',
     );
+  });
+
+  it('starts the category map with the pair a link names (F11 §12.9 opportunities)', async () => {
+    const { created } = render(
+      '/merchandising/rules/new?template=category_map&source_category=cat_suits&target_category=cat_ties',
+    );
+    const cell = await screen.findByRole('combobox', { name: /Suits.*Ties/ });
+    expect(cell).toHaveTextContent('Complementary');
+    await userEvent.click(screen.getByRole('button', { name: 'Create rules' }));
+    await waitFor(() => {
+      expect(created).toHaveLength(1);
+    });
+    expect(created[0]).toMatchObject({
+      template_key: 'category_map',
+      relation_type: 'complementary',
+    });
   });
 });

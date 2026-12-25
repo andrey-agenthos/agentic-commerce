@@ -92,7 +92,7 @@ export const MAX_MANUAL_RELATIONS_PER_TYPE = 100;
 
 const Ref = z.string().min(1).max(100);
 const ActorRef = z.object({ type: z.string(), id: z.string() }).nullable();
-const ProductSummary = z.object({
+export const RelationProductSummarySchema = z.object({
   id: z.string(),
   name: z.string(),
   slug: z.string(),
@@ -101,9 +101,9 @@ const ProductSummary = z.object({
 
 export const ProductRelationSchema = z.object({
   id: z.string(),
-  source_product: ProductSummary,
+  source_product: RelationProductSummarySchema,
   source_variant_id: z.string().nullable(),
-  target_product: ProductSummary,
+  target_product: RelationProductSummarySchema,
   target_variant_id: z.string().nullable(),
   relation_type: z.enum(RELATION_TYPE_VALUES),
   origin: z.enum(RELATION_ORIGIN_VALUES),

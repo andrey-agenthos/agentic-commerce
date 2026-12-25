@@ -4,7 +4,7 @@ export { RulesPage } from './pages/rules-page';
 export { RuleCreatePage, RuleEditPage } from './pages/rule-editor-page';
 export { merchandisingMessages } from './lib/messages';
 export { ruleMessages } from './lib/rule-messages';
-export { ruleNewSearchSchema, rulesSearchSchema } from './lib/rule-search';
+export { relationsSearchSchema, ruleNewSearchSchema, rulesSearchSchema } from './lib/rule-search';
 export { ruleQuery } from './api/rule-queries';
 export { PlacementsPage } from './pages/placements-page';
 export { PlacementCreatePage, PlacementEditPage } from './pages/placement-editor-page';

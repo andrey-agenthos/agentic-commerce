@@ -1,10 +1,10 @@
-import { callOperation, type ApiClientOptions } from '@commerce/api-client';
-import { categoryGet, RELATION_TYPE_VALUES } from '@commerce/contracts';
+import type { ApiClientOptions } from '@commerce/api-client';
+import { RELATION_TYPE_VALUES } from '@commerce/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useFormat, useT } from '../../../shared/i18n';
 import { EntityPicker } from '../../../shared/inputs';
 import { Select, Switch } from '../../../shared/ui';
-import { categorySearch } from '../api/queries';
+import { categoryOptionQuery, categorySearch } from '../api/queries';
 import { merchandisingMessages } from '../lib/messages';
 import { suggestionMessages as m } from '../lib/suggestion-messages';
 import { SUGGESTION_AGES, type SuggestionsSearch } from '../lib/suggestion-search';
@@ -113,19 +113,14 @@ function CategoryFilter({
   value: string | undefined;
   onChange: (id: string | undefined) => void;
 }) {
-  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
-  const category = useQuery({
-    queryKey: [categoryGet.name, client.environmentId, value] as const,
-    queryFn: ({ signal }) => callOperation(client, categoryGet, { id: value ?? '' }, { signal }),
-    enabled: value !== undefined,
-  });
+  const category = useQuery(categoryOptionQuery(client, client.environmentId, value));
   return (
     <div className="flex w-56 flex-col gap-1 text-xs">
       <span aria-hidden>{label}</span>
       <EntityPicker
         label={label}
         multiple
-        value={value === undefined ? [] : [{ id: value, label: category.data?.name ?? value }]}
+        value={value === undefined ? [] : [{ id: value, label: category.data?.label ?? value }]}
         queryKey={['merch-suggestion-category', client.environmentId]}
         search={categorySearch(client, client.environmentId)}
         onChange={(next) => {
