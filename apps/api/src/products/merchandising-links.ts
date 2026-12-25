@@ -1,4 +1,5 @@
 import { db, inArray, schema, sql } from '@commerce/db';
+import { allowedAttributes } from '../attributes/assignment-store.js';
 import { DatabaseCategoryTree } from '../categories/category-tree.js';
 import type { MerchandisingProducts, RelationProduct } from '../merchandising/ports.js';
 import type { CategoryTree } from './ports.js';
@@ -137,6 +138,19 @@ export class DatabaseMerchandisingProducts implements MerchandisingProducts {
       )
       .groupBy(schema.productVariant.product_id);
     return new Map(rows.map((row) => [row.id, row.margin]));
+  }
+
+  async storefrontAttributes(productTypeIds: readonly string[]): Promise<Map<string, boolean>> {
+    const out = new Map<string, boolean>();
+    for (const typeId of new Set(productTypeIds)) {
+      for (const level of ['product', 'variant'] as const) {
+        for (const [id, entry] of await allowedAttributes(level, typeId)) {
+          if (!entry.attribute.visible_in_storefront) continue;
+          out.set(id, entry.keySpec || out.get(id) === true);
+        }
+      }
+    }
+    return out;
   }
 
   async inCategories(

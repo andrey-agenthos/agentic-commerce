@@ -54,6 +54,11 @@ export interface MerchandisingProducts {
   /** Products whose primary category is `categoryId` or one below it, deleted ones left out. */
   inCategoryTree(environmentId: string, categoryId: string): Promise<string[]>;
   /**
+   * F11.16 §8.9.2: the attributes these product types show on the storefront, by raw id; true for
+   * a key specification of a type (F06 §5.8).
+   */
+  storefrontAttributes(productTypeIds: readonly string[]): Promise<Map<string, boolean>>;
+  /**
    * F11.6 §8.5.2 `same_kind`: the leaf (primary) category and product type of the non-deleted
    * products among `ids`; a product that is missing is deleted.
    */

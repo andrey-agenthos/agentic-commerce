@@ -1297,7 +1297,7 @@ choose_display_variant(c, anchors):
 
 #### 8.9.2 Upgrade presentation data
 
-`recommendations.get` for upsell placements returns `comparison: { price_delta, attributes: [{ attribute, anchor_value, target_value }] (≤ 6, from attributes flagged comparable in F06 or used in rule conditions), rating_delta }`.
+`recommendations.get` for upsell placements returns `comparison: { price_delta, attributes: [{ attribute, anchor_value, target_value }] (≤ 6, from the key specifications of the product types (F06 `is_key_spec`) or used in the conditions of the edge's relation rule), rating_delta }`. When the two products have none of those, every attribute they show on the storefront counts. An attribute with `visible_in_storefront` off never appears.
 
 #### 8.9.3 Reason labels
 
@@ -2227,13 +2227,10 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
     - `metadata.created_from = { module: "F11", anchor, relation_ids (≤ 200), placements }`.
     - The promotion stays a draft unless `activate`; the spec's composite returns a draft and activates through `promotion_activate`.
     - Placements are recorded only in the metadata: `pdp_bundle_offer`, `pdp_fbt` and `cart_fbt` show every live offer anyway.
-- **Admin:** *Create bundle offer* on *Catalog › Bundles & relations* (`apps/admin/src/features/merchandising/components/bundle-offer-wizard.tsx`, messages `merch.bundle_offer.*`). It is a five-step dialog (anchor this product / its category, partners per group with whole category or only these products, reward with the preview table, storefront label / placements / channels / combinability, review with start, end, most times in one order and budget per channel → *Save as draft* / *Activate*). Without `discounts:write` the last step explains the missing permission.
+- **Admin:** *Create bundle offer* on the related products of a product, on the Merchandising overview and on *New promotion* (template choice and the bundle type), where it opens the created promotion (`BundleOfferButton`, `apps/admin/src/features/merchandising/components/bundle-offer-wizard.tsx`, messages `merch.bundle_offer.*`). It is a five-step dialog over the page (anchor this product / its category / a collection; without a starting product any product, category or collection, partners per group with whole category or only these products, reward with the preview table, storefront label / placements / channels / combinability, review with start, end, most times in one order and budget per channel → *Save as draft* / *Activate*). Without `discounts:write` the last step explains the missing permission.
 - **Tests:** `apps/api/test/merchandising-bundle-offers.test.ts` (AC-F11-15 card and `item.bundle_offer`, partners, preview, AC-F11-16, permissions, MCP name) and `apps/admin/test/merch-bundle-offer.test.tsx`.
 - **Not built:**
   - The PDP widget mock.
-  - A collection anchor in the UI.
-  - Up to 4 groups: 3 partner groups plus the anchor, which is 4 in total.
-  - The entry points from the F13 promotion builder and the merchandising overview.
   - A recommendation cache purge on promotion changes: the cached answer lives out its TTL.
 
 **F11.16 cart nudges as built.** Pure helpers in `apps/api/src/merchandising/nudges.ts`; the pipeline in `recommend.ts`.
@@ -2247,8 +2244,8 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
   - Settings: `merchandising_settings.cart_nudges` (`enabled`, `filler_price_slack` 1.5, `max_fillers` 6) caps the placement.
   - When relations give fewer fillers than the placement shows, bestsellers of the complementary categories priced in the window follow, at half their bestseller score.
 - **Upgrade comparison** (§8.9.2): every `upsell` item gets `comparison { target_product_id, price_delta, attributes ≤ 6, rating_delta }`, and the response's `comparison` is the first one.
-  - Attributes are those the anchor and target display variants have, differing ones first, named by slug, read from the F13 catalogue facts.
-  - There is no F06 "comparable" flag yet, so every attribute counts. `rating_delta` is null until reviews exist.
+  - Attributes are those the anchor and target display variants have, differing ones first, named by slug, read from the F13 catalogue facts. The `MerchandisingProducts.storefrontAttributes` port says which of them the product types show on the storefront and which are key specifications (F06).
+  - `rating_delta` is target minus anchor, from the F14 averages on the products; null while one of the two has no rating.
 - **Add-on attachment** (§8.9.1): every `add_on` item gets `attachment { anchor_product_id, anchor_variant_id, anchor_line_id, quantity_per_anchor_unit, line_metadata }`.
   - Cart lines take an optional `line_id`; with one, `line_metadata` is `{ _attached_to_line_id }` for the cart line the storefront adds. The cache key includes the line ids.
 - **`buy_again`** source and the customer context:

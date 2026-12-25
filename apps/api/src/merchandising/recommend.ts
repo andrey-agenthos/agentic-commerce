@@ -34,7 +34,7 @@ import {
   type recommendationsGet,
   type recommendationsGetBatch,
 } from '@commerce/contracts';
-import { db, newId, schema, sql } from '@commerce/db';
+import { db, inArray, newId, schema, sql } from '@commerce/db';
 import type { MessageDescriptor } from '@commerce/messages';
 import { formatMoney } from '@commerce/messages/runtime';
 import type { z } from 'zod';
@@ -50,6 +50,7 @@ import {
   cartNudgesOf,
   cents,
   compareAttributes,
+  conditionAttributes,
   decimal,
   fillerScore,
   fillerWindow,
@@ -1439,6 +1440,24 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
         ]);
       }
     }
+    const comparable = await deps.products.storefrontAttributes(
+      [...comparisonFacts.values()].flat().map((variant) => variant.product_type_id),
+    );
+    const upsellRuleIds = [
+      ...new Set(upsells.flatMap((entry) => entry.candidate.best?.rule_id ?? [])),
+    ];
+    const ruleKeys = new Map(
+      (upsellRuleIds.length === 0
+        ? []
+        : await db
+            .select({
+              id: schema.relationRule.id,
+              conditions: schema.relationRule.match_conditions,
+            })
+            .from(schema.relationRule)
+            .where(inArray(schema.relationRule.id, upsellRuleIds))
+      ).map((rule) => [rule.id, new Set(conditionAttributes(rule.conditions))]),
+    );
     const comparisonOf = (
       entry: (typeof shown)[number],
       row: RelationRow,
@@ -1462,6 +1481,10 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
           (comparisonFacts.get(entry.candidate.productId) ?? []).find(
             (fact) => fact.variant_id === entry.choice.variantId,
           ),
+          {
+            attributes: comparable,
+            ruleKeys: (row.rule_id === null ? undefined : ruleKeys.get(row.rule_id)) ?? new Set(),
+          },
         ),
         rating_delta:
           anchorAverage === null || targetAverage === null

@@ -5,6 +5,7 @@ import { can, dashboardContextQuery } from '../../dashboard';
 import { useFormat, useT, type MessageDescriptor } from '../../../shared/i18n';
 import { Button, ErrorPanel, PageHeader, StatusBadge } from '../../../shared/ui';
 import { overviewQuery } from '../api/overview-queries';
+import { BundleOfferButton } from '../components/bundle-offer-button';
 import { JOB_TONE } from '../components/jobs-tab';
 import { MerchandisingHealth } from '../components/merchandising-health';
 import { NewRuleButton } from '../components/new-rule-button';
@@ -37,6 +38,7 @@ export function MerchandisingOverviewPage() {
         actions={
           canWrite ? (
             <>
+              <BundleOfferButton />
               <NewRuleButton variant="secondary" params={params}>
                 {t(m.createRule)}
               </NewRuleButton>

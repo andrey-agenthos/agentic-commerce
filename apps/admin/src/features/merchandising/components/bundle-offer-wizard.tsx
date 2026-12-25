@@ -14,7 +14,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useId, useState } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
-import { DateTimeInput, type PickerOption } from '../../../shared/inputs';
+import { DateTimeInput, EntityPicker, type PickerOption } from '../../../shared/inputs';
 import {
   Button,
   Checkbox,
@@ -26,10 +26,13 @@ import {
   Switch,
   useToast,
 } from '../../../shared/ui';
+import { categorySearch, collectionSearch, productSearch } from '../api/queries';
 import { bundleOfferMessages as m } from '../lib/bundle-offer-messages';
 
 const STEPS = ['anchor', 'partners', 'reward', 'storefront', 'review'] as const;
 type Step = (typeof STEPS)[number];
+type AnchorKind = BundleOfferAnchor['kind'];
+const ANCHOR_KINDS: readonly AnchorKind[] = ['product', 'category', 'collection'];
 type RewardKind = BundleOfferReward['kind'];
 type Placement = (typeof BUNDLE_OFFER_PLACEMENTS)[number];
 type Channel = { id: string; name: string; currency: string };
@@ -51,15 +54,18 @@ export function BundleOfferWizard({
   channels,
   timeZone,
   canCreate,
+  onCreated,
   onClose,
 }: {
   environmentId: string;
-  product: PickerOption;
+  /** The product the offer starts from; null lets the person choose the anchor. */
+  product: PickerOption | null;
   channels: readonly Channel[];
   /** The store's time zone, for the schedule. */
   timeZone: string;
   /** discounts:write besides merchandising:write: the operation creates an F13 promotion. */
   canCreate: boolean;
+  onCreated?: ((promotionId: string) => void) | undefined;
   onClose: () => void;
 }) {
   const t = useT();
@@ -71,7 +77,8 @@ export function BundleOfferWizard({
   const client = { ...api, environmentId };
   const ids = useId();
   const [step, setStep] = useState<Step>('anchor');
-  const [anchorKind, setAnchorKind] = useState<'product' | 'category'>('product');
+  const [anchorKind, setAnchorKind] = useState<AnchorKind>('product');
+  const [picked, setPicked] = useState<PickerOption | null>(null);
   const [anchorLabel, setAnchorLabel] = useState('');
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [rewardKind, setRewardKind] = useState<RewardKind>('percent_all');
@@ -82,7 +89,7 @@ export function BundleOfferWizard({
   const [placements, setPlacements] = useState<Placement[]>(['pdp_bundle_offer', 'cart_fbt']);
   const [channelIds, setChannelIds] = useState<string[]>([]);
   const [combines, setCombines] = useState(false);
-  const [name, setName] = useState(product.label);
+  const [typedName, setName] = useState<string | null>(null);
   const [startsAt, setStartsAt] = useState('');
   const [endsAt, setEndsAt] = useState('');
   const [perOrder, setPerOrder] = useState('');
@@ -91,19 +98,38 @@ export function BundleOfferWizard({
 
   // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
   const detail = useQuery({
-    queryKey: [productGet.name, environmentId, product.id],
-    queryFn: ({ signal }) => callOperation(client, productGet, { id: product.id }, { signal }),
+    queryKey: [productGet.name, environmentId, product?.id],
+    enabled: product !== null,
+    queryFn: ({ signal }) =>
+      callOperation(client, productGet, { id: product?.id ?? '' }, { signal }),
   });
   const categoryId = detail.data?.primary_category ?? null;
-  const anchor: BundleOfferAnchor =
-    anchorKind === 'category' && categoryId !== null
-      ? { kind: 'category', category_id: categoryId }
-      : { kind: 'product', product_id: product.id };
+  // The starting product answers for itself and for its category; everything else is picked.
+  const picks = product === null || anchorKind === 'collection';
+  const anchorId = picks
+    ? (picked?.id ?? null)
+    : anchorKind === 'category'
+      ? categoryId
+      : product.id;
+  const anchor = ((): BundleOfferAnchor | null => {
+    if (anchorId === null) return null;
+    if (anchorKind === 'category') return { kind: 'category', category_id: anchorId };
+    if (anchorKind === 'collection') return { kind: 'collection', collection_id: anchorId };
+    return { kind: 'product', product_id: anchorId };
+  })();
+  const name = typedName ?? (picks ? picked?.label : product.label) ?? '';
   // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: as above
   const partners = useQuery({
     queryKey: [merchandisingBundleOfferPartners.name, environmentId, anchor],
+    enabled: anchor !== null,
     queryFn: ({ signal }) =>
-      callOperation(client, merchandisingBundleOfferPartners, { anchor }, { signal }),
+      callOperation(
+        client,
+        merchandisingBundleOfferPartners,
+        // `enabled` guarantees an anchor.
+        { anchor: anchor as BundleOfferAnchor },
+        { signal },
+      ),
   });
   const groupsData = partners.data?.groups ?? [];
   const keyOf = (categoryId: string | null, index: number) => categoryId ?? `none-${String(index)}`;
@@ -140,13 +166,23 @@ export function BundleOfferWizard({
       reward,
       channelId,
     ],
-    enabled: step === 'reward' && reward !== null && groups.length > 0 && channelId !== '',
+    enabled:
+      step === 'reward' &&
+      anchor !== null &&
+      reward !== null &&
+      groups.length > 0 &&
+      channelId !== '',
     queryFn: ({ signal }) =>
       callOperation(
         client,
         merchandisingBundleOfferPreview,
-        // `enabled` guarantees a reward.
-        { anchor, groups, reward: reward as BundleOfferReward, channel_id: channelId },
+        // `enabled` guarantees an anchor and a reward.
+        {
+          anchor: anchor as BundleOfferAnchor,
+          groups,
+          reward: reward as BundleOfferReward,
+          channel_id: channelId,
+        },
         { signal },
       ),
   });
@@ -156,7 +192,7 @@ export function BundleOfferWizard({
     const choice = choices[keyOf(group.category_id, index)];
     return choice?.whole === true && choice.label.trim() === '';
   });
-  const anchorNeedsLabel = anchor.kind !== 'product' && anchorLabel.trim() === '';
+  const anchorNeedsLabel = anchorKind !== 'product' && anchorLabel.trim() === '';
   // A fixed price names its one channel; a percentage goes to the checked channels, or to all.
   const offerChannels = channels.filter((channel) =>
     rewardKind === 'fixed_price'
@@ -172,7 +208,7 @@ export function BundleOfferWizard({
     !/^([1-9]\d*)?$/.test(perOrder.trim()) ||
     budgetAmounts.some(([, amount]) => amount === undefined || !(Number(amount) > 0));
   const blocked: Record<Step, boolean> = {
-    anchor: anchorNeedsLabel,
+    anchor: anchor === null || anchorNeedsLabel,
     partners: groups.length === 0 || chosen > MAX_BUNDLE_OFFER_PARTNER_GROUPS || unlabeled,
     reward: reward === null,
     storefront: false,
@@ -181,13 +217,13 @@ export function BundleOfferWizard({
   const at = STEPS.indexOf(step);
 
   const create = async (activate: boolean) => {
-    if (reward === null) return;
+    if (anchor === null || reward === null) return;
     setProblem(null);
     try {
       const result = await callOperation(client, merchandisingCreateBundleOfferFromRelations, {
         name: name.trim(),
         anchor,
-        ...(anchorLabel.trim() === '' ? {} : { anchor_label: anchorLabel.trim() }),
+        ...(anchorKind === 'product' ? {} : { anchor_label: anchorLabel.trim() }),
         groups,
         reward,
         channel_ids: channelIds,
@@ -211,11 +247,28 @@ export function BundleOfferWizard({
       await queryClient.invalidateQueries();
       show({ message: t(m.created, { name: result.promotion.name }) });
       onClose();
+      onCreated?.(result.promotion.id);
     } catch (error) {
       setProblem(messageOf(error) ?? t(m.failed));
     }
   };
 
+  // The partners belong to the anchor, so another anchor starts them over.
+  const changeAnchor = (kind: AnchorKind, option: PickerOption | null) => {
+    setAnchorKind(kind);
+    setPicked(option);
+    setAnchorLabel(option?.label ?? '');
+    setChoices({});
+  };
+  const anchorPicker = {
+    product: { label: m.anchorPick.product, search: productSearch(api, environmentId) },
+    category: { label: m.anchorPick.category, search: categorySearch(api, environmentId) },
+    collection: { label: m.anchorPick.collection, search: collectionSearch(api, environmentId) },
+  }[anchorKind];
+  const anchorOption = (kind: AnchorKind): string => {
+    if (product === null || kind === 'collection') return t(m.anchorAny[kind]);
+    return kind === 'product' ? t(m.anchorProduct, { name: product.label }) : t(m.anchorCategory);
+  };
   const toggleGroup = (key: string, on: boolean, fallbackLabel: string) => {
     setChoices(
       on
@@ -291,22 +344,37 @@ export function BundleOfferWizard({
             <RadioGroup
               value={anchorKind}
               onValueChange={(value) => {
-                setAnchorKind(value as 'product' | 'category');
+                changeAnchor(value as AnchorKind, null);
               }}
             >
-              <label className="flex items-center gap-2">
-                <RadioGroupItem value="product" />
-                {t(m.anchorProduct, { name: product.label })}
-              </label>
-              <label className="flex items-center gap-2">
-                <RadioGroupItem value="category" disabled={categoryId === null} />
-                {t(m.anchorCategory)}
-              </label>
+              {ANCHOR_KINDS.map((kind) => (
+                <label key={kind} className="flex items-center gap-2">
+                  <RadioGroupItem
+                    value={kind}
+                    disabled={kind === 'category' && product !== null && categoryId === null}
+                  />
+                  {anchorOption(kind)}
+                </label>
+              ))}
             </RadioGroup>
             {detail.isSuccess && categoryId === null ? (
               <p className="text-muted-fg text-xs">{t(m.anchorNoCategory)}</p>
             ) : null}
-            {anchor.kind === 'product' ? null : (
+            {picks ? (
+              <div className="max-w-sm">
+                <EntityPicker
+                  key={anchorKind}
+                  label={t(anchorPicker.label)}
+                  value={picked === null ? [] : [picked]}
+                  queryKey={['merch-bundle-offer-anchor', environmentId, anchorKind]}
+                  search={anchorPicker.search}
+                  onChange={(next) => {
+                    changeAnchor(anchorKind, next.at(-1) ?? null);
+                  }}
+                />
+              </div>
+            ) : null}
+            {anchorKind === 'product' ? null : (
               <label className="flex max-w-sm flex-col gap-1">
                 {t(m.anchorLabel)}
                 <Input
@@ -582,7 +650,7 @@ export function BundleOfferWizard({
             </label>
             <p>
               {t(m.summary, {
-                anchor: anchor.kind === 'product' ? product.label : anchorLabel,
+                anchor: anchorKind === 'product' ? ((product ?? picked)?.label ?? '') : anchorLabel,
                 groups: groups.length,
               })}
             </p>

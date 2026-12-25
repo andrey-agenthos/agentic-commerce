@@ -4,6 +4,7 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { dashboardContextQuery } from '../../dashboard';
+import { BundleOfferButton } from '../../merchandising';
 import { useT } from '../../../shared/i18n';
 import { Button, PageHeader } from '../../../shared/ui';
 import { PromotionBuilder } from '../components/promotion-builder';
@@ -41,14 +42,16 @@ export function PromotionCreatePage() {
       ? emptyDraft(search.type, channelIds)
       : null;
 
+  const openPromotion = (promotionId: string) =>
+    router.navigate({
+      to: '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId',
+      params: { ...params, promotionId },
+    });
   const create = async (draft: PromotionDraft) => {
     setProblem(null);
     try {
       const created = await callOperation(client, promotionCreate, draftToPayload(draft));
-      await router.navigate({
-        to: '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId',
-        params: { ...params, promotionId: created.id },
-      });
+      await openPromotion(created.id);
     } catch (error) {
       const first = error instanceof ApiRequestError ? error.body?.errors[0] : undefined;
       setProblem(first?.field ? `${first.field}: ${first.message}` : t(m.form.failed));
@@ -60,15 +63,25 @@ export function PromotionCreatePage() {
       <PageHeader
         title={t(m.createTitle)}
         actions={
-          initial ? (
-            <Button
-              onClick={() => {
-                void navigate({ search: {} });
-              }}
-            >
-              {t(b.actions.changeTemplate)}
-            </Button>
-          ) : null
+          <>
+            {/* A bundle can also start from the related products (F11 §12.5). */}
+            {initial === null || initial.type === 'bundle' ? (
+              <BundleOfferButton
+                onCreated={(promotionId) => {
+                  void openPromotion(promotionId);
+                }}
+              />
+            ) : null}
+            {initial ? (
+              <Button
+                onClick={() => {
+                  void navigate({ search: {} });
+                }}
+              >
+                {t(b.actions.changeTemplate)}
+              </Button>
+            ) : null}
+          </>
         }
       />
       <div className="p-6">

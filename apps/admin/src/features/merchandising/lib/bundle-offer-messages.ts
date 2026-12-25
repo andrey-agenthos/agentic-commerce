@@ -19,6 +19,16 @@ export const bundleOfferMessages = {
   next: m('next', 'Next'),
   anchorProduct: m('anchor.product', 'This product ({name})'),
   anchorCategory: m('anchor.category', 'Every product in its category'),
+  anchorAny: {
+    product: m('anchor.any_product', 'One product'),
+    category: m('anchor.any_category', 'Every product in a category'),
+    collection: m('anchor.any_collection', 'Every product in a collection'),
+  },
+  anchorPick: {
+    product: m('anchor.pick_product', 'Product'),
+    category: m('anchor.pick_category', 'Category'),
+    collection: m('anchor.pick_collection', 'Collection'),
+  },
   anchorNoCategory: m('anchor.no_category', 'The product has no primary category.'),
   anchorLabel: m('anchor.label', 'Name of the anchor group'),
   matchCount: m(

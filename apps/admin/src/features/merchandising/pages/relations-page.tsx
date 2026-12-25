@@ -32,8 +32,7 @@ import {
   useToast,
 } from '../../../shared/ui';
 import { productOptionQuery, productRelationsQuery, productSearch } from '../api/queries';
-import { BundleOfferWizard } from '../components/bundle-offer-wizard';
-import { bundleOfferMessages } from '../lib/bundle-offer-messages';
+import { BundleOfferButton } from '../components/bundle-offer-button';
 import { merchandisingMessages } from '../lib/messages';
 
 const m = merchandisingMessages.relations;
@@ -77,7 +76,6 @@ export function RelationsPage() {
   const [picked, setProduct] = useState<PickerOption | null | undefined>(undefined);
   const product = picked === undefined ? (linked.data ?? null) : picked;
   const [adding, setAdding] = useState(false);
-  const [offering, setOffering] = useState(false);
   const search = productSearch(api, environmentId);
 
   return (
@@ -87,13 +85,7 @@ export function RelationsPage() {
         actions={
           canWrite && product !== null ? (
             <>
-              <Button
-                onClick={() => {
-                  setOffering(true);
-                }}
-              >
-                {t(bundleOfferMessages.open)}
-              </Button>
+              <BundleOfferButton key={product.id} product={product} />
               <Button
                 variant="primary"
                 onClick={() => {
@@ -141,18 +133,6 @@ export function RelationsPage() {
           search={search}
           onClose={() => {
             setAdding(false);
-          }}
-        />
-      ) : null}
-      {offering && product !== null ? (
-        <BundleOfferWizard
-          environmentId={environmentId}
-          product={product}
-          channels={dashboard.channels}
-          timeZone={dashboard.store_settings.timezone}
-          canCreate={can(dashboard.permissions, 'discounts:write')}
-          onClose={() => {
-            setOffering(false);
           }}
         />
       ) : null}
