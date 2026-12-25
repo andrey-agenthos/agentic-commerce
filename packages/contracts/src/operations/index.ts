@@ -98,6 +98,8 @@ import './merchandising-rule.js';
 export * from './merchandising-rule.js';
 import './merchandising-placement.js';
 export * from './merchandising-placement.js';
+import './merchandising-settings.js';
+export * from './merchandising-settings.js';
 import './merchandising-mining.js';
 export * from './merchandising-mining.js';
 import './recommendations.js';

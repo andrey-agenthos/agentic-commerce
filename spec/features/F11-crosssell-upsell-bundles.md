@@ -2238,8 +2238,34 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
 Not built yet:
 - §12.3 suggestions inbox (F11.12, after the AI slices F11.10/F11.11); suggested relations are reviewed per product on the related-products page.
 - §12.7 merchandising analytics (F11.9, needs F19 event tracking).
-- §12.8 merchandising settings (F11.18; no settings operations exist yet).
+- The §12.8 sections the engine does not read yet (see the F11.18 note below).
 - The full §12.9 health checklist: share of products with ≥ 3 complements, products without relations, opportunities and the AI budget (F11.18, and F11.11 for the budget).
+
+**F11.18 part 1 as built: merchandising settings.** No migration: `merchandising_settings` (0096) holds every §5.14 column. Contracts are in `packages/contracts/src/operations/merchandising-settings.ts`, handlers in `apps/api/src/merchandising/settings.handlers.ts`, and the page in `apps/admin/src/features/merchandising/pages/settings-page.tsx`.
+
+- **Operations.** `merchandising_settings.get` (`GET /merchandising-settings`) and `merchandising_settings.update` (`PATCH`).
+  - `get` answers the effective settings: the defaults (`DEFAULT_MERCHANDISING_SETTINGS`, the §5.14 values) filled in key by key under the stored row. It also returns `version`, which is 0 while the environment has no row.
+  - `update` replaces each section it is given whole and leaves the rest. It takes the optional `expected_version`, creates the row on the first save, and validates the ranges of the contract.
+  - `copurchase.recent_window_days` may not exceed `window_days` (`INVALID`).
+  - A save that changes nothing writes no version, event or audit entry.
+  - The engine's own defaults (`COPURCHASE_DEFAULTS`, `COVIEW_DEFAULTS`, `ORIGIN_WEIGHT_DEFAULTS` in `copurchase.ts`) are now the contract's, so the page and the engine show the same values.
+- **Sections in this part.** Only the sections the built engine reads:
+  - `reason_labels` (recommend.ts);
+  - `origin_weights` and `default_cache_ttl_seconds` (recommend.ts);
+  - `copurchase` and `coview` (mining.ts), including co-view's `auto_status` (default `suggested`, §8.5.2), which the engine already had;
+  - `cart_nudges` (F11.16).
+- **Sections not in this part.** `relation_types`, `ai`, `feedback`, `attribution`, `post_purchase` and `request_log_sample_rate` join the operation with the slices that read them: inverse types with BR-F11-04, F11.10/11 for AI (also the `merchandising:ai` permission, which does not exist yet), F11.12, F11.9 and F11.17.
+- **Event and audit.** `merchandising.settings.updated` (subject: the environment) carries `{ changed_sections, version }`, with `changes` as [old, new] per section. The audit entry has the before and after rows.
+- **Page.** `/merchandising/settings` is a tab of the Merchandising page (navigation child `merchandising_settings`) on the shared settings layout. It has sections for:
+  - blend weights;
+  - co-purchase, with *Run now* (`copurchase.run`);
+  - co-view;
+  - cart nudges;
+  - the recommendation cache;
+  - reason labels as a reason × content locale table. An empty field uses the built-in F26 text, and a locale the store no longer shows keeps its label.
+
+  Saving sends only the changed sections with the version read. The page is read-only without `merchandising:write`.
+- **Not built (part 2).** The F19 email helper (BR-F11-29/AC-F11-29) waits for F19. The full §12.9 health checklist (complement coverage, products without relations, opportunities) needs a coverage read across the catalog, and comes with the remaining overview work.
 
 ---
 
