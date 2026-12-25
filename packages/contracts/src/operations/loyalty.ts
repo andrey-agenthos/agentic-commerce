@@ -875,6 +875,7 @@ export const StorefrontLoyaltyTierSchema = z.object({
   threshold_value: z.string(),
   earn_multiplier: z.string(),
   color_hex: z.string().nullable(),
+  icon_asset_id: z.string().nullable(),
   is_invite_only: z.boolean(),
   benefits: z.object({
     free_shipping: z.boolean(),
@@ -1383,6 +1384,7 @@ export const LoyaltyTierSchema = z.object({
   earn_multiplier: z.string(),
   benefits: LoyaltyTierBenefitsSchema,
   color_hex: z.string().nullable(),
+  icon_asset_id: z.string().nullable(),
   /** BR-F20-46: the F13 shipping promotion that gives this tier free shipping (`prm_…`). */
   free_shipping_promotion_id: z.string().nullable(),
   status: z.enum(['active', 'archived']),
@@ -1406,6 +1408,8 @@ const TierFields = {
     .regex(/^#[0-9A-Fa-f]{6}$/)
     .nullable()
     .optional(),
+  /** An image of the media library (`ast_…`) shown with the tier. */
+  icon_asset_id: Ref.nullable().optional(),
 };
 
 export const loyaltyTierList = registry.define({
@@ -1696,6 +1700,7 @@ export const LoyaltyRewardSchema = z.object({
   ends_at: Timestamp.nullable(),
   sort: z.number().int(),
   fulfillment_instructions: z.string().nullable(),
+  image_asset_id: z.string().nullable(),
   version: z.number().int(),
   created_at: Timestamp,
   updated_at: Timestamp,
@@ -1725,6 +1730,8 @@ const RewardFields = {
   ends_at: Timestamp.nullable().optional(),
   sort: z.number().int().min(0).max(100_000).optional(),
   fulfillment_instructions: z.string().trim().max(2000).nullable().optional(),
+  /** An image of the media library (`ast_…`) shown with the reward. */
+  image_asset_id: Ref.nullable().optional(),
 };
 
 export const loyaltyRewardList = registry.define({
@@ -1948,6 +1955,7 @@ export const StorefrontLoyaltyRewardSchema = z.object({
   min_tier_rank: z.number().int().nullable(),
   tier_ids: z.array(z.string()).nullable(),
   redeem_in: z.enum(['account', 'checkout', 'both']),
+  image_asset_id: z.string().nullable(),
   ends_at: Timestamp.nullable(),
 });
 

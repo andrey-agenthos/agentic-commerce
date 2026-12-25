@@ -11,6 +11,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   smallint,
   text,
   uniqueIndex,
@@ -27,10 +28,11 @@ import { channel } from './channels.js';
 import { customer } from './customers.js';
 import { giftCard, promotion, storeCreditAccount, voucher, voucherCode } from './discounts.js';
 import { citext } from './identity.js';
+import { asset } from './media.js';
 import { environment } from './tenancy.js';
 
 // F20 §5.1, §5.2, §5.5 (slice F20.1): the loyalty program, its channels and its members. The
-// program translations (§5.1), tiers (F20.6), earn rules (F20.4), ledger and lots (F20.2),
+// translations are at the end of the file; tiers (F20.6), earn rules (F20.4), ledger and lots (F20.2),
 // rewards and redemptions (F20.8) and referrals (F20.11) arrive with their slices.
 
 export const LOYALTY_PROGRAM_STATUSES = ['draft', 'active', 'paused', 'archived'] as const;
@@ -679,7 +681,8 @@ export const loyaltyTier = pgTable(
     free_shipping_promotion_id: uuid('free_shipping_promotion_id').references(() => promotion.id, {
       onDelete: 'set null',
     }),
-    // `icon_asset_id` and `segment_id` (F19) come with their integrations.
+    icon_asset_id: uuid('icon_asset_id').references(() => asset.id, { onDelete: 'set null' }),
+    // `segment_id` comes with F19 tier segments.
     status: text('status')
       .$type<(typeof LOYALTY_TIER_STATUSES)[number]>()
       .notNull()
@@ -805,6 +808,7 @@ export const loyaltyReward = pgTable(
     starts_at: timestamptz('starts_at'),
     ends_at: timestamptz('ends_at'),
     sort: integer('sort').notNull().default(0),
+    image_asset_id: uuid('image_asset_id').references(() => asset.id, { onDelete: 'set null' }),
     fulfillment_instructions: text('fulfillment_instructions'),
   },
   (t) => [
@@ -1172,3 +1176,87 @@ export const referral = pgTable(
 export type ReferralProgramRow = typeof referralProgram.$inferSelect;
 export type ReferralCodeRow = typeof referralCode.$inferSelect;
 export type ReferralRow = typeof referral.$inferSelect;
+
+// Translations (01 §12, F05 §8.6): the shopper-facing texts of the module, one row per locale, edited
+// through the generic `translation.*` operations (registered in the API's translation registry).
+
+const translationColumns = () => ({
+  environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+  locale: text('locale').notNull(),
+  translated_by: text('translated_by', { enum: ['human', 'machine'] })
+    .notNull()
+    .default('human'),
+  status: text('status', { enum: ['draft', 'published'] })
+    .notNull()
+    .default('published'),
+  source_hash: text('source_hash').notNull(),
+  updated_at: timestamptz('updated_at').notNull().defaultNow(),
+});
+
+export const loyaltyProgramTranslation = pgTable(
+  'loyalty_program_translation',
+  {
+    ...translationColumns(),
+    program_id: uuid('program_id')
+      .notNull()
+      .references(() => loyaltyProgram.id, { onDelete: 'cascade' }),
+    name: text('name'),
+    points_name: text('points_name'),
+    points_name_singular: text('points_name_singular'),
+  },
+  (t) => [tenantIsolation('environment'), primaryKey({ columns: [t.program_id, t.locale] })],
+);
+
+export const loyaltyTierTranslation = pgTable(
+  'loyalty_tier_translation',
+  {
+    ...translationColumns(),
+    tier_id: uuid('tier_id')
+      .notNull()
+      .references(() => loyaltyTier.id, { onDelete: 'cascade' }),
+    name: text('name'),
+    description: text('description'),
+  },
+  (t) => [tenantIsolation('environment'), primaryKey({ columns: [t.tier_id, t.locale] })],
+);
+
+export const loyaltyEarnRuleTranslation = pgTable(
+  'loyalty_earn_rule_translation',
+  {
+    ...translationColumns(),
+    earn_rule_id: uuid('earn_rule_id')
+      .notNull()
+      .references(() => loyaltyEarnRule.id, { onDelete: 'cascade' }),
+    name: text('name'),
+    description: text('description'),
+  },
+  (t) => [tenantIsolation('environment'), primaryKey({ columns: [t.earn_rule_id, t.locale] })],
+);
+
+export const loyaltyRewardTranslation = pgTable(
+  'loyalty_reward_translation',
+  {
+    ...translationColumns(),
+    reward_id: uuid('reward_id')
+      .notNull()
+      .references(() => loyaltyReward.id, { onDelete: 'cascade' }),
+    name: text('name'),
+    description: text('description'),
+  },
+  (t) => [tenantIsolation('environment'), primaryKey({ columns: [t.reward_id, t.locale] })],
+);
+
+export const referralProgramTranslation = pgTable(
+  'referral_program_translation',
+  {
+    ...translationColumns(),
+    referral_program_id: uuid('referral_program_id')
+      .notNull()
+      .references(() => referralProgram.id, { onDelete: 'cascade' }),
+    share_message: text('share_message'),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    primaryKey({ columns: [t.referral_program_id, t.locale] }),
+  ],
+);

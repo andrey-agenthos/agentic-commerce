@@ -19,9 +19,12 @@ import {
 import { and, asc, db, desc, eq, inArray, newId, schema, sql } from '@commerce/db';
 import { diffFields, emit, environmentOf, notFound, writeAudit } from '../attributes/support.js';
 import { jobContext } from '../checkout/auto-complete.js';
+import { imageAsset } from '../categories/rules.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
+import { syncAssetUsages } from '../media/usages.js';
 import { creditPoints, lle } from './points.js';
 import type { LoyaltyDependencies } from './ports.js';
+import { localized } from './texts.js';
 import { syncTierFreeShipping } from './tier-shipping.js';
 
 // F20 §5.3, §5.4, §8.7 tiers (slice F20.6, part 1): the tier ladder, the qualifying value of a
@@ -88,6 +91,7 @@ export function presentTier(row: TierRow, memberCount: number): LoyaltyTier {
     earn_multiplier: row.earn_multiplier,
     benefits: row.benefits,
     color_hex: row.color_hex,
+    icon_asset_id: row.icon_asset_id ? encodePublicId('ast', row.icon_asset_id) : null,
     free_shipping_promotion_id: row.free_shipping_promotion_id
       ? encodePublicId('prm', row.free_shipping_promotion_id)
       : null,
@@ -110,6 +114,7 @@ export function storefrontTier(row: TierRow): StorefrontLoyaltyTier {
     threshold_value: decimal(Number(row.threshold_value)),
     earn_multiplier: row.earn_multiplier,
     color_hex: row.color_hex,
+    icon_asset_id: row.icon_asset_id ? encodePublicId('ast', row.icon_asset_id) : null,
     is_invite_only: row.is_invite_only,
     benefits: {
       free_shipping: benefits.free_shipping?.enabled === true,
@@ -557,6 +562,7 @@ type TierFields = Partial<
     | 'earn_multiplier'
     | 'benefits'
     | 'color_hex'
+    | 'icon_asset_id'
   >
 >;
 
@@ -670,6 +676,16 @@ export function tierHandlers(deps: LoyaltyDependencies, handlers: OperationHandl
     return updated ?? row;
   }
 
+  /** F09 §8.9: the usage of the tier's icon in the media library. */
+  async function syncIcon(row: TierRow): Promise<void> {
+    await syncAssetUsages({
+      entityType: 'loyalty_tier',
+      entityId: row.id,
+      field: 'icon',
+      refs: row.icon_asset_id ? [{ assetId: row.icon_asset_id }] : [],
+    });
+  }
+
   const by = (context: OperationContext) => ({
     type: context.principal.actor.type as TierRow['updated_by_type'],
     id: context.principal.actor.id,
@@ -720,6 +736,7 @@ export function tierHandlers(deps: LoyaltyDependencies, handlers: OperationHandl
         earn_multiplier: input.earn_multiplier ?? '1.000',
         benefits: (input.benefits ?? {}) as Record<string, unknown>,
         color_hex: input.color_hex ?? null,
+        icon_asset_id: (await imageAsset(input.icon_asset_id, 'icon_asset_id')) ?? null,
       };
       if (Number(values.earn_multiplier) < 1 || Number(values.earn_multiplier) > 10) {
         throw loyaltyError('LOYALTY_TIER_INVALID', 'earn_multiplier', { reason: 'out_of_range' });
@@ -741,6 +758,7 @@ export function tierHandlers(deps: LoyaltyDependencies, handlers: OperationHandl
       });
       await rerank(program.id);
       const row = await syncShipping(context, await findTier(ltr(id)));
+      await syncIcon(row);
       await writeAudit(deps.audit, context, {
         operation: 'loyalty_tier.create',
         action: 'create',
@@ -764,6 +782,9 @@ export function tierHandlers(deps: LoyaltyDependencies, handlers: OperationHandl
       for (const [key, value] of Object.entries(input)) {
         if (value === undefined || key === 'id' || key === 'expected_version') continue;
         (changes as Record<string, unknown>)[key] = value;
+      }
+      if (input.icon_asset_id !== undefined) {
+        changes.icon_asset_id = (await imageAsset(input.icon_asset_id, 'icon_asset_id')) ?? null;
       }
       if (Object.keys(changes).length === 0) return present(before);
       const merged = { ...before, ...changes };
@@ -795,6 +816,7 @@ export function tierHandlers(deps: LoyaltyDependencies, handlers: OperationHandl
       if (ladderChanged) await rerank(program.id);
       let row = await findTier(input.id);
       if ('benefits' in changes || 'name' in changes) row = await syncShipping(context, row);
+      if ('icon_asset_id' in changes) await syncIcon(row);
       await writeAudit(deps.audit, context, {
         operation: 'loyalty_tier.update',
         action: 'update',
@@ -994,8 +1016,12 @@ export function tierHandlers(deps: LoyaltyDependencies, handlers: OperationHandl
 }
 
 /** The member's tier and the next one for the storefront summary (§9.6). */
-export async function tierSummary(program: ProgramRow, member: MemberRow) {
-  const tiers = await activeTiers(program.id);
+export async function tierSummary(
+  program: ProgramRow,
+  member: MemberRow,
+  locale: string | undefined,
+) {
+  const tiers = await localized('tier', await activeTiers(program.id), locale);
   const current = tiers.find((tier) => tier.id === member.tier_id);
   const value = Number(member.tier_qualifying_value);
   const next = tiers.find(

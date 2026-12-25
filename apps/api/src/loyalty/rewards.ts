@@ -39,11 +39,14 @@ import {
   writeAudit,
 } from '../attributes/support.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
+import { imageAsset } from '../categories/rules.js';
 import { jobContext } from '../checkout/auto-complete.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
+import { syncAssetUsages } from '../media/usages.js';
 import { creditPoints, debitPoints, lle } from './points.js';
 import type { LoyaltyDependencies } from './ports.js';
 import { serviceCall } from './service-call.js';
+import { localeOf, localized, localizedOne } from './texts.js';
 import { ltr } from './tiers.js';
 
 // F20.8 (part 1): the rewards catalog (§5.7) and account redemption (§5.10, §8.8). A redemption
@@ -129,6 +132,7 @@ export function presentReward(row: RewardRow): LoyaltyReward {
     ends_at: iso(row.ends_at),
     sort: row.sort,
     fulfillment_instructions: row.fulfillment_instructions,
+    image_asset_id: row.image_asset_id ? encodePublicId('ast', row.image_asset_id) : null,
     version: row.version,
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
@@ -310,6 +314,7 @@ export function storefrontReward(reward: RewardRow, currency: string) {
     min_tier_rank: reward.min_tier_rank,
     tier_ids: reward.tier_ids ? reward.tier_ids.map(ltr) : null,
     redeem_in: reward.redeem_in,
+    image_asset_id: reward.image_asset_id ? encodePublicId('ast', reward.image_asset_id) : null,
     ends_at: iso(reward.ends_at),
   };
 }
@@ -496,6 +501,16 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
     return row;
   }
 
+  /** F09 §8.9: the usage of the reward's image in the media library. */
+  async function syncImage(row: RewardRow): Promise<void> {
+    await syncAssetUsages({
+      entityType: 'loyalty_reward',
+      entityId: row.id,
+      field: 'image',
+      refs: row.image_asset_id ? [{ assetId: row.image_asset_id }] : [],
+    });
+  }
+
   type RewardOutput = z.output<typeof loyaltyRewardCreate.input>;
   type RewardInput = { [K in keyof RewardOutput]?: RewardOutput[K] | undefined };
 
@@ -528,6 +543,9 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
     set('status', input.status);
     set('sort', input.sort);
     set('fulfillment_instructions', input.fulfillment_instructions);
+    if (input.image_asset_id !== undefined) {
+      values.image_asset_id = (await imageAsset(input.image_asset_id, 'image_asset_id')) ?? null;
+    }
     if (input.starts_at !== undefined)
       values.starts_at = input.starts_at === null ? null : new Date(input.starts_at);
     if (input.ends_at !== undefined)
@@ -1075,6 +1093,7 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
         } as typeof schema.loyaltyReward.$inferInsert)
         .returning();
       if (!row) throw notFound('id');
+      if (row.image_asset_id) await syncImage(row);
       await writeAudit(deps.audit, context, {
         operation: 'loyalty_reward.create',
         action: 'create',
@@ -1116,6 +1135,7 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
         .where(eq(schema.loyaltyReward.id, before.id))
         .returning();
       if (!row) throw notFound('id');
+      if (row.image_asset_id !== before.image_asset_id) await syncImage(row);
       await writeAudit(deps.audit, context, {
         operation: 'loyalty_reward.update',
         action: 'update',
@@ -1368,7 +1388,8 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
       const now = new Date();
       const spendable = member.points_debt > 0 ? 0 : member.balance_available - member.balance_held;
       const items = [];
-      for (const reward of await liveRewards(program.id, channelId, now)) {
+      const rewards = await liveRewards(program.id, channelId, now);
+      for (const reward of await localized('reward', rewards, localeOf(context))) {
         const { reason, remaining } = await eligibilityOf(reward, member, program, now);
         items.push({
           ...storefrontReward(reward, programChannel.currency),
@@ -1406,7 +1427,7 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
         selectedVariantId: variant,
       });
       return {
-        redemption: mine(result.row, reward),
+        redemption: mine(result.row, await localizedOne('reward', reward, localeOf(context))),
         voucher_code: result.voucherCode,
         gift_card_code: result.giftCardCode,
         balance_after: {
@@ -1445,7 +1466,8 @@ export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHan
               .select()
               .from(schema.loyaltyReward)
               .where(inArray(schema.loyaltyReward.id, rewardIds));
-      const rewardById = new Map(rewards.map((reward) => [reward.id, reward]));
+      const texts = await localized('reward', rewards, localeOf(context));
+      const rewardById = new Map(texts.map((reward) => [reward.id, reward]));
       return {
         items: page.items.flatMap((item) => {
           const row = byId.get(item.id);

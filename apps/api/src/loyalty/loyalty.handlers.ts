@@ -53,6 +53,7 @@ import { createSystemRule, ler } from './earn-rules.js';
 import { claimedRules, claimSocial, earnPreview } from './engagement.js';
 import { liveRewards, rewardsAvailable, storefrontReward } from './rewards.js';
 import type { LoyaltyCustomer, LoyaltyDependencies } from './ports.js';
+import { localeOf, localized, localizedOne } from './texts.js';
 import {
   activeTiers,
   evaluateUpgrade,
@@ -1351,6 +1352,7 @@ export function loyaltyHandlers(deps: LoyaltyDependencies, registered: Operation
     program: ProgramRow,
     member: MemberRow,
     programChannel: schema.LoyaltyProgramChannelRow | undefined,
+    locale: string | undefined,
   ): Promise<LoyaltySummary> {
     const pending = await db
       .select({
@@ -1385,7 +1387,7 @@ export function loyaltyHandlers(deps: LoyaltyDependencies, registered: Operation
         amount: (Number(value.amount) * spendable).toFixed(2),
         currency: value.currency.trim(),
       },
-      ...(await tierSummary(program, member)),
+      ...(await tierSummary(program, member, locale)),
       points_expiring_next:
         member.next_expiry_on !== null && member.next_expiry_points !== null
           ? { points: member.next_expiry_points, expires_on: member.next_expiry_on }
@@ -1433,10 +1435,13 @@ export function loyaltyHandlers(deps: LoyaltyDependencies, registered: Operation
       }
       const programChannel = await programChannelOf(environment.id, input.channel);
       if (!programChannel) throw loyaltyError('LOYALTY_CHANNEL_DISABLED', 'channel');
+      const locale = localeOf(context);
+      const texts = await localizedOne('program', program, locale);
+      const rewards = await liveRewards(program.id, programChannel.channel_id, new Date());
       return {
-        name: program.name,
-        points_name: program.points_name,
-        points_name_singular: program.points_name_singular,
+        name: texts.name,
+        points_name: texts.points_name,
+        points_name_singular: texts.points_name_singular,
         enrollment_mode: program.enrollment_mode,
         earn_rate: {
           points_per_unit: programChannel.earn_points_per_unit,
@@ -1458,13 +1463,13 @@ export function loyaltyHandlers(deps: LoyaltyDependencies, registered: Operation
             ends_at: null,
             action: null,
           },
-          ...(await storefrontRules(program.id, new Date())),
+          ...(await storefrontRules(program.id, new Date(), locale)),
         ],
         tier_metric: program.tier_metric,
         tier_period: program.tier_period,
-        tiers: (await activeTiers(program.id)).map(storefrontTier),
-        rewards: (await liveRewards(program.id, programChannel.channel_id, new Date())).map(
-          (reward) => storefrontReward(reward, programChannel.currency),
+        tiers: (await localized('tier', await activeTiers(program.id), locale)).map(storefrontTier),
+        rewards: (await localized('reward', rewards, locale)).map((reward) =>
+          storefrontReward(reward, programChannel.currency),
         ),
         terms_url: program.terms_url,
         description: program.description,
@@ -1477,7 +1482,12 @@ export function loyaltyHandlers(deps: LoyaltyDependencies, registered: Operation
       if (!member || member.status === 'closed' || member.status === 'opted_out') {
         throw loyaltyError('LOYALTY_NOT_MEMBER');
       }
-      return summaryOf(program, member, await programChannelOf(environment.id, input.channel));
+      return summaryOf(
+        program,
+        member,
+        await programChannelOf(environment.id, input.channel),
+        localeOf(context),
+      );
     }) satisfies OperationHandler<typeof storefrontLoyaltyMe>,
 
     storefrontEnroll: (async (input, context) => {
@@ -1499,7 +1509,12 @@ export function loyaltyHandlers(deps: LoyaltyDependencies, registered: Operation
         });
         await emit(context, 'loyalty.member.enrolled', row.id, memberEventData(row));
       }
-      return summaryOf(program, row, await programChannelOf(environment.id, input.channel));
+      return summaryOf(
+        program,
+        row,
+        await programChannelOf(environment.id, input.channel),
+        localeOf(context),
+      );
     }) satisfies OperationHandler<typeof storefrontLoyaltyEnroll>,
 
     storefrontClaimSocial: (async (input, context) => {
@@ -1590,7 +1605,7 @@ function storefrontAction(action: Record<string, unknown> | null) {
 }
 
 /** §9.6 `ways_to_earn`: the live rules shown in the storefront, by priority (F20.4). */
-async function storefrontRules(programId: string, now: Date) {
+async function storefrontRules(programId: string, now: Date, locale: string | undefined) {
   const rules = await db
     .select()
     .from(schema.loyaltyEarnRule)
@@ -1605,7 +1620,7 @@ async function storefrontRules(programId: string, now: Date) {
       ),
     )
     .orderBy(asc(schema.loyaltyEarnRule.priority), asc(schema.loyaltyEarnRule.created_at));
-  return rules.map((rule) => ({
+  return (await localized('earn_rule', rules, locale)).map((rule) => ({
     rule_id: ler(rule.id),
     rule_type: rule.rule_type,
     name: rule.name,
