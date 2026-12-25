@@ -601,6 +601,7 @@ export const LOYALTY_EVENT_WORK_KINDS = [
   'review_published',
   'review_removed',
   'newsletter_opt_in',
+  'guest_claim',
 ] as const;
 export type LoyaltyEventWorkKind = (typeof LOYALTY_EVENT_WORK_KINDS)[number];
 

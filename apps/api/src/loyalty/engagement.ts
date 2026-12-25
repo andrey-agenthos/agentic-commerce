@@ -438,7 +438,13 @@ export async function drainEventWork(
   const rows = await db
     .select()
     .from(schema.loyaltyEventWork)
-    .where(isNull(schema.loyaltyEventWork.processed_at))
+    .where(
+      and(
+        isNull(schema.loyaltyEventWork.processed_at),
+        // Guest claims need F18 order reads: `drainGuestClaims` of the order earning.
+        sql`${schema.loyaltyEventWork.kind} <> 'guest_claim'`,
+      ),
+    )
     .orderBy(asc(schema.loyaltyEventWork.created_at))
     .limit(BATCH);
   let done = 0;

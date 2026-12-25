@@ -6,7 +6,7 @@ import type { OperationHandlers } from '../gateway/handlers.js';
 import { awardBirthdays } from './birthdays.js';
 import { awardSignups, drainEventWork } from './engagement.js';
 import { resolveLoyaltyDependencies, type LoyaltyDependencies } from './ports.js';
-import { drainOrderWork } from './order-earn.js';
+import { drainGuestClaims, drainOrderWork, guestOrdersOf } from './order-earn.js';
 import { referralTick } from './referrals.js';
 import { releaseExpiredHolds } from './checkout-points.js';
 import { expireRedemptions } from './rewards.js';
@@ -80,6 +80,12 @@ async function tickEnvironment(
   const [program] = await db.select().from(schema.loyaltyProgram).limit(1);
   if (!program) return { released: 0, expired: 0, warned: 0 };
   // F20.3: queued order events first, so their lots take part in this run.
+  // F20.3 BR-F20-16: claimed guest orders join the order work first.
+  if (handlers) {
+    const context = jobContext(environment);
+    context.principal.permissions = new Set(['orders:read']);
+    await drainGuestClaims(guestOrdersOf(handlers, context), program, now);
+  }
   if (handlers) await drainOrderWork(handlers, environment, program, now, deps);
   // F20.4: signup bonuses of members who joined while the rule was live.
   await awardSignups(environment, program, now);

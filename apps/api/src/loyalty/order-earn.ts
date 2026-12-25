@@ -742,3 +742,96 @@ export async function earnFacts(
   }
   return facts;
 }
+
+/**
+ * F20.3 guest claim (BR-F20-16, AC-F20-32): for each queued `guest_claim` of a member, the
+ * customer's orders placed since `enrolled_at − guest_claim_lookback_days` that are paid and not
+ * cancelled are queued as order work (`ref` `guest_claim`), so the normal earn path credits them
+ * once (ledger keys per order); a fulfilled order is anchored from its fulfilment, so points
+ * whose return window has passed become available on the same run.
+ */
+/** A claimed customer's orders: paid and fulfilment times of those placed since `since`. */
+export type GuestOrders = (
+  customerId: string,
+  since: Date,
+) => Promise<{ id: string; status: string; paid_at: string | null; fulfilled_at: string | null }[]>;
+
+/** The F18 reader of `GuestOrders`: `order.list` by customer and placement, then `order.get`. */
+export function guestOrdersOf(
+  handlers: OperationHandlers,
+  context: ReturnType<typeof jobContext>,
+): GuestOrders {
+  return async (customerId, since) => {
+    const listed = await invoke(
+      handlers,
+      orderList,
+      {
+        first: 100,
+        filter: JSON.stringify({
+          and: [
+            { customer_id: { eq: cus(customerId) } },
+            { placed_at: { gte: since.toISOString() } },
+          ],
+        }),
+      },
+      context,
+    );
+    const found = [];
+    for (const item of listed.items) {
+      if (item.status === 'cancelled') continue;
+      const full = await invoke(handlers, orderGet, { id: item.id }, context);
+      found.push({
+        id: full.id,
+        status: full.status,
+        paid_at: full.paid_at,
+        fulfilled_at: full.fulfilled_at,
+      });
+    }
+    return found;
+  };
+}
+
+export async function drainGuestClaims(
+  ordersOf: GuestOrders,
+  program: Program,
+  now: Date,
+): Promise<number> {
+  const rows = await db
+    .select()
+    .from(schema.loyaltyEventWork)
+    .where(
+      and(
+        isNull(schema.loyaltyEventWork.processed_at),
+        eq(schema.loyaltyEventWork.kind, 'guest_claim'),
+      ),
+    )
+    .orderBy(asc(schema.loyaltyEventWork.created_at))
+    .limit(50);
+  let queued = 0;
+  for (const row of rows) {
+    const member = await memberOfCustomer(row.subject_id);
+    if (member?.status === 'active' && program.allow_guest_earning_claim) {
+      const since = new Date(
+        member.enrolled_at.getTime() - program.guest_claim_lookback_days * DAY_MS,
+      );
+      for (const item of await ordersOf(row.subject_id, since)) {
+        const orderId = decodePublicId('ord', item.id);
+        if (!orderId || item.status === 'cancelled' || !item.paid_at) continue;
+        const steps: [string, string][] = [['paid', item.paid_at]];
+        if (item.fulfilled_at) steps.push(['fulfilled', item.fulfilled_at]);
+        for (const [kind, at] of steps) {
+          const inserted = await db.execute(sql`
+            insert into loyalty_order_work (id, order_id, kind, ref, occurred_at)
+            values (gen_random_uuid(), ${orderId}::uuid, ${kind}, 'guest_claim', ${at}::timestamptz)
+            on conflict (environment_id, order_id, kind, ref) do nothing`);
+          queued += inserted.rowCount ?? 0;
+        }
+      }
+    }
+    await db
+      .update(schema.loyaltyEventWork)
+      .set({ processed_at: now, attempts: row.attempts + 1 })
+      .where(eq(schema.loyaltyEventWork.id, row.id));
+  }
+  return queued;
+}

@@ -9,6 +9,7 @@ import { emitEvent, type ConsumerDefinition } from '@commerce/events';
  *   customer who opted out is not enrolled again.
  * - `customer.updated` with a new `birth_date` stamps `birth_date_changed_at` (F20.4 E11: birthday
  *   points wait until the date has been stable for the rule's `birth_date_stable_days`).
+ * - `customer.account_claimed` enrolls the customer and queues the guest claim (F20.3, BR-F20-16).
  * - `customer.deleted` closes the member. Expiring the remaining points is the ledger's (F20.2).
  * - F18 order events are queued for the API points job (F20.3, `queueOrderWork`).
  */
@@ -53,6 +54,11 @@ export async function enrollFromCustomerEvent(envelope: EventEnvelope): Promise<
        where customer_id = ${customerId}::uuid`);
   }
   if (!customerId || data.is_guest_profile !== false || data.status !== 'active') return false;
+  return enrollCustomer(envelope, customerId);
+}
+
+/** Enrolls a registered customer in an active, automatic program (once). */
+async function enrollCustomer(envelope: EventEnvelope, customerId: string): Promise<boolean> {
   const inserted = await db.execute<{
     id: string;
     customer_id: string;
@@ -69,6 +75,26 @@ export async function enrollFromCustomerEvent(envelope: EventEnvelope): Promise<
   if (!row) return false;
   await memberEvent('loyalty.member.enrolled', envelope, row, null);
   return true;
+}
+
+/**
+ * F20.3 guest claim (BR-F20-16, AC-F20-32): `customer.account_claimed` (a guest profile proved
+ * its email and became an account, its guest orders stay on it) enrolls the customer and queues a
+ * `guest_claim` for the points job, which earns those orders, when the program allows it.
+ */
+export async function claimGuestOrders(envelope: EventEnvelope): Promise<boolean> {
+  const data = (envelope.data ?? {}) as { customer_id?: string };
+  const customerId = data.customer_id ? decodePublicId('cus', data.customer_id) : undefined;
+  if (!customerId) return false;
+  await enrollCustomer(envelope, customerId);
+  const inserted = await db.execute(sql`
+    insert into loyalty_event_work (id, kind, subject_id, payload, occurred_at)
+    select gen_random_uuid(), 'guest_claim', ${customerId}::uuid, '{}'::jsonb,
+           ${envelope.occurred_at}::timestamptz
+     where exists (select 1 from loyalty_program p
+                    where p.status = 'active' and p.allow_guest_earning_claim)
+    on conflict (environment_id, kind, subject_id) do nothing`);
+  return (inserted.rowCount ?? 0) > 0;
 }
 
 export async function closeFromCustomerDeleted(envelope: EventEnvelope): Promise<boolean> {
@@ -249,6 +275,7 @@ export const loyaltyEnrollmentConsumer: ConsumerDefinition = {
     'customer.created',
     'customer.updated',
     'customer.deleted',
+    'customer.account_claimed',
     ...Object.keys(ORDER_WORK),
     ...Object.keys(REVIEW_WORK),
     'messaging.consent.changed',
@@ -267,7 +294,9 @@ export const loyaltyEnrollmentConsumer: ConsumerDefinition = {
               ? queueNewsletterWork(envelope)
               : envelope.type === 'customer.deleted'
                 ? closeFromCustomerDeleted(envelope)
-                : enrollFromCustomerEvent(envelope),
+                : envelope.type === 'customer.account_claimed'
+                  ? claimGuestOrders(envelope)
+                  : enrollFromCustomerEvent(envelope),
     );
   },
 };

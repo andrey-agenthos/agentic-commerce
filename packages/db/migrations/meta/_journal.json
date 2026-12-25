@@ -862,6 +862,13 @@
       "when": 1798184384423,
       "tag": "0122_tier_free_shipping",
       "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1798190790435,
+      "tag": "0123_loyalty_guest_claim",
+      "breakpoints": true
     }
   ]
 }
