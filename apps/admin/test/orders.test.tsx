@@ -686,6 +686,9 @@ describe('shipping labels on a fulfillment (F17.10, §12.7)', () => {
             customer_paid: { amount: '10.00', currency: 'BAM' },
           });
         if (url.startsWith('/env/api/shipment-label/purchase')) return json(200, LABEL);
+        if (url.startsWith('/env/api/shipment-tracking/events')) return json(200, { events: [] });
+        if (url.startsWith('/env/api/fulfillment/ful_2/set-tracking'))
+          return json(200, { ...FULFILLED, tracking_number: 'BH1' });
         if (url.startsWith('/env/api/shipment-label/lbl_1/void'))
           return json(200, { ...LABEL, status: 'voided' });
         if (url.startsWith('/env/api/shipment-label'))
@@ -723,6 +726,33 @@ describe('shipping labels on a fulfillment (F17.10, §12.7)', () => {
     );
     await userEvent.click(buttons[0] as HTMLElement);
     expect(calls.some((entry) => entry.url === '/env/api/shipment-label/lbl_1/void')).toBe(true);
+  });
+
+  it('tracks a label over the order page (F17.11)', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderLabels([LABEL], calls);
+    await userEvent.click(await screen.findByRole('button', { name: 'Track' }));
+    expect(await screen.findByText('No tracking updates yet.')).toBeTruthy();
+    expect(calls.some((entry) => entry.url.includes('label_id=lbl_1'))).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Add tracking number' })).toBeNull();
+  });
+
+  it('adds a tracking number to a fulfillment without a label (F17.11)', async () => {
+    const calls: { url: string; body?: string }[] = [];
+    renderLabels([], calls);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add tracking number' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Tracking number' }), 'BH1');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Carrier' }), 'BH Pošta');
+    await userEvent.type(screen.getByLabelText('Tracking page (optional)'), 'bhposta');
+    expect(screen.getByText('Enter a full web address, starting with https://.')).toBeTruthy();
+    await userEvent.clear(screen.getByLabelText('Tracking page (optional)'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const call = calls.find((entry) => entry.url.endsWith('/set-tracking'));
+    expect(JSON.parse(call?.body ?? '{}')).toEqual({
+      tracking_number: 'BH1',
+      carrier: 'BH Pošta',
+      notify_customer: true,
+    });
   });
 });
 

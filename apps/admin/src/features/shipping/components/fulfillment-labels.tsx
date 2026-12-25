@@ -1,9 +1,4 @@
-import {
-  ApiRequestError,
-  callOperation,
-  operationQueryOptions,
-  type ApiClientOptions,
-} from '@commerce/api-client';
+import { callOperation, operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
 import {
   shipmentLabelDownload,
   shipmentLabelList,
@@ -24,27 +19,15 @@ import {
   RadioGroup,
   RadioGroupItem,
   StatusBadge,
-  type StatusTone,
 } from '../../../shared/ui';
-import { labelMessages as m } from '../lib/label-messages';
+import { apiMessage } from '../lib/api-message';
+import { LABEL_TONES, labelMessages as m } from '../lib/label-messages';
+import { shipmentMessages } from '../lib/shipment-messages';
+import { TrackingSheet } from './tracking-timeline';
 
 type Client = ApiClientOptions & { environmentId: string };
 
-const TONES: Record<ShipmentLabel['status'], StatusTone> = {
-  pending: 'info',
-  purchased: 'ok',
-  void_requested: 'info',
-  failed: 'bad',
-  voided: 'neutral',
-  void_failed: 'warn',
-};
-
 const quoteKey = (quote: LabelQuote) => `${quote.carrier_account.id}:${quote.service_code}`;
-
-function messageOf(error: unknown, fallback: string) {
-  const first = error instanceof ApiRequestError ? error.body?.errors[0] : undefined;
-  return first?.message ?? fallback;
-}
 
 /** The buy-label dialog: quotes of the label accounts, then the purchase (§8.14, §12.7). */
 function BuyLabelDialog({
@@ -95,7 +78,7 @@ function BuyLabelDialog({
       onOpenChange(false);
       await queryClient.invalidateQueries();
     } catch (error) {
-      setProblem(messageOf(error, t(m.failed)));
+      setProblem(apiMessage(error, t(m.failed)));
     } finally {
       setBusy(false);
     }
@@ -125,7 +108,7 @@ function BuyLabelDialog({
         {quoted.isPending ? <p className="text-muted-fg">{t(m.quoting)}</p> : null}
         {quoted.isError ? (
           <p role="alert" className="text-bad-fg">
-            {messageOf(quoted.error, t(m.failed))}
+            {apiMessage(quoted.error, t(m.failed))}
           </p>
         ) : null}
         {data ? (
@@ -189,14 +172,17 @@ function BuyLabelDialog({
 }
 
 /** One label row: status, tracking, cost, print and void. */
-function LabelRow({
+export function LabelRow({
   client,
   label,
   canManage,
+  onTrack,
 }: {
   client: Client;
   label: ShipmentLabel;
   canManage: boolean;
+  /** Opens the label's tracking timeline; without it there is no Track button. */
+  onTrack?: () => void;
 }) {
   const t = useT();
   const format = useFormat();
@@ -210,7 +196,7 @@ function LabelRow({
     try {
       await action();
     } catch (error) {
-      setProblem(messageOf(error, t(m.failed)));
+      setProblem(apiMessage(error, t(m.failed)));
     } finally {
       setBusy(false);
     }
@@ -219,6 +205,8 @@ function LabelRow({
     canManage &&
     (label.status === 'purchased' || label.status === 'void_failed') &&
     (label.tracking_status === null || label.tracking_status === 'label_created');
+
+  const trackable = onTrack !== undefined && label.status === 'purchased';
 
   return (
     <li className="border-border flex flex-col gap-1 border-t pt-2">
@@ -229,7 +217,7 @@ function LabelRow({
             service: label.service_name,
           })}
         </span>
-        <StatusBadge tone={TONES[label.status]}>{t(m.statuses[label.status])}</StatusBadge>
+        <StatusBadge tone={LABEL_TONES[label.status]}>{t(m.statuses[label.status])}</StatusBadge>
       </div>
       {label.tracking_number ? (
         <p className="num">{t(m.tracking, { number: label.tracking_number })}</p>
@@ -242,8 +230,11 @@ function LabelRow({
       {label.status === 'failed' && label.error?.message ? (
         <p className="text-bad-fg">{t(m.error, { message: label.error.message })}</p>
       ) : null}
-      {label.has_label_file || voidable ? (
+      {label.has_label_file || voidable || trackable ? (
         <div className="flex flex-wrap gap-2">
+          {trackable ? (
+            <Button onClick={onTrack}>{t(shipmentMessages.timeline.track)}</Button>
+          ) : null}
           {label.has_label_file && label.status === 'purchased' ? (
             <Button
               disabled={busy}
@@ -304,14 +295,18 @@ export function FulfillmentLabels({
   fulfillmentId,
   status,
   canBuy,
+  canTrack = false,
 }: {
   client: Client;
   fulfillmentId: string;
   status: string;
   canBuy: boolean;
+  /** `orders:fulfill`: add tracking statuses by hand. */
+  canTrack?: boolean;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const [tracked, setTracked] = useState<ShipmentLabel | null>(null);
   const listed = useQuery(
     operationQueryOptions(client, shipmentLabelList, {
       first: 20,
@@ -331,7 +326,15 @@ export function FulfillmentLabels({
           <h3 className="font-medium">{t(m.heading)}</h3>
           <ul className="flex flex-col gap-2">
             {labels.map((label) => (
-              <LabelRow key={label.id} client={client} label={label} canManage={canBuy} />
+              <LabelRow
+                key={label.id}
+                client={client}
+                label={label}
+                canManage={canBuy}
+                onTrack={() => {
+                  setTracked(label);
+                }}
+              />
             ))}
           </ul>
         </>
@@ -353,6 +356,19 @@ export function FulfillmentLabels({
             onOpenChange={setOpen}
           />
         </div>
+      ) : null}
+      {tracked ? (
+        <TrackingSheet
+          client={client}
+          target={{ label_id: tracked.id }}
+          number={tracked.tracking_number}
+          url={tracked.tracking_url}
+          canRefresh
+          canAdd={canTrack}
+          onClose={() => {
+            setTracked(null);
+          }}
+        />
       ) : null}
     </div>
   );

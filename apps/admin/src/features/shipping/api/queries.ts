@@ -11,9 +11,13 @@ import {
   shippingPackageList,
   shippingZoneCoverageCheck,
   shippingZoneGet,
+  shipmentLabelGet,
+  shipmentList,
+  shipmentTrackingListEvents,
   warehouseList,
 } from '@commerce/contracts';
 import { queryOptions } from '@tanstack/react-query';
+import type { TrackingTarget } from '../lib/types';
 
 /** Reference data changes with a data version, not within a session. */
 const REFERENCE_STALE_MS = 3_600_000;
@@ -119,5 +123,34 @@ export function packagesQuery(client: ApiClientOptions, environmentId: string) {
 export function carrierAccountsQuery(client: ApiClientOptions, environmentId: string) {
   return queryOptions(
     operationQueryOptions({ ...client, environmentId }, carrierAccountList, { first: 50 }),
+  );
+}
+
+/** One row of the Shipments list by its id: a label (`lbl_…`) or a fulfillment (`ful_…`). */
+export function shipmentQuery(client: ApiClientOptions, environmentId: string, id: string) {
+  const filter = id.startsWith('ful_')
+    ? { and: [{ fulfillment_id: { eq: id } }, { kind: { eq: 'manual' } }] }
+    : { id: { eq: id } };
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, shipmentList, {
+      first: 1,
+      filter: JSON.stringify(filter),
+    }),
+  );
+}
+
+export function shipmentLabelQuery(client: ApiClientOptions, environmentId: string, id: string) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, shipmentLabelGet, { id }),
+  );
+}
+
+export function trackingEventsQuery(
+  client: ApiClientOptions,
+  environmentId: string,
+  target: TrackingTarget,
+) {
+  return queryOptions(
+    operationQueryOptions({ ...client, environmentId }, shipmentTrackingListEvents, target),
   );
 }

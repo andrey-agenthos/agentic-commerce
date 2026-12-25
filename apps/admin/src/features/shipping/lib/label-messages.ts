@@ -1,4 +1,6 @@
+import type { ShipmentLabel } from '@commerce/contracts';
 import { defineMessage } from '../../../shared/i18n';
+import type { StatusTone } from '../../../shared/ui';
 
 const m = (key: string, source: string) => defineMessage({ key: `shipping.labels.${key}`, source });
 
@@ -43,4 +45,13 @@ export const labelMessages = {
     voided: m('status.voided', 'Voided'),
     void_failed: m('status.void_failed', 'Void failed'),
   },
+};
+
+export const LABEL_TONES: Record<ShipmentLabel['status'], StatusTone> = {
+  pending: 'info',
+  purchased: 'ok',
+  void_requested: 'info',
+  failed: 'bad',
+  voided: 'neutral',
+  void_failed: 'warn',
 };

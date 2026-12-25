@@ -377,10 +377,6 @@ export const orderMessages = {
     }),
     submit: defineMessage({ key: 'orders.fulfillment.submit', source: 'Fulfill' }),
     warehouse: defineMessage({ key: 'orders.fulfillment.warehouse', source: 'From {name}' }),
-    trackingValue: defineMessage({
-      key: 'orders.fulfillment.tracking_value',
-      source: 'Tracking: {number}',
-    }),
     pickupCode: defineMessage({
       key: 'orders.fulfillment.pickup_code',
       source: 'Pickup code: {code}',

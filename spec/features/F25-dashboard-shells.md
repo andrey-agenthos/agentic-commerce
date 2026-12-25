@@ -880,6 +880,7 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 |---|---|---|---|---|---|
 | Home (`home`) | Home | `/` | F25 | any | — |
 | Orders (`orders`) | Orders | `/orders` | F18 | `orders:read` | unfulfilled paid |
+| | ↳ Shipments | `/shipments` | F17 | `orders:read` | — |
 | | Draft orders | `/draft-orders` | F18 | `draft_orders:read` | — |
 | | Returns | `/returns` | F18 | `returns:read` | requested |
 | | Checkouts (active & abandoned) — *planned* | `/checkouts` | F15 | `checkouts:read` | — |
