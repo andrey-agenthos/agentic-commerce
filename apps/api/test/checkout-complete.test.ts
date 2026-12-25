@@ -838,10 +838,13 @@ describe('expiry and purge (§8.12)', () => {
       ]);
 
       // order.paid (queued by the worker) issues the card with the recipient from the line.
-      await t.app.inEnvironment(() =>
-        db.execute(sql`insert into gift_card_order_work (id, order_id, kind)
-          values (${newId()}, ${raw('ord', done.order.id)}, 'paid')`),
-      );
+      await t.app.inEnvironment(async () => {
+        await db.execute(
+          sql`update sales_order set paid_at = now() where id = ${raw('ord', done.order.id)}`,
+        );
+        await db.execute(sql`insert into gift_card_order_work (id, order_id, kind)
+          values (${newId()}, ${raw('ord', done.order.id)}, 'paid')`);
+      });
       expect(
         await t.app.app.get(DiscountsModule, { strict: false }).giftCardPurchases().tick(),
       ).toBe(1);
