@@ -484,7 +484,10 @@ describe('handoff (F30.4)', () => {
       await store(pk, 'POST', '/hosted-checkout/url', { checkout_id: checkout.id }),
     );
     const token = created.url.split('#h=')[1] as string;
-    const tampered = `${token.slice(0, -2)}xx`;
+    // One signature character changed for another, never the same one (a fixed `xx` suffix
+    // equals the token when it already ends that way); not the last, whose low bits may be unused.
+    const at = token.length - 6;
+    const tampered = `${token.slice(0, at)}${token[at] === 'A' ? 'B' : 'A'}${token.slice(at + 1)}`;
     expect(
       errorOf(await store(managed, 'POST', '/hosted-checkout/handoff', { token: tampered })),
     ).toMatchObject({ code: 'INVALID_TOKEN' });
