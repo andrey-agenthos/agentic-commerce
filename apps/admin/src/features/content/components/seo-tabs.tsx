@@ -6,13 +6,22 @@ import {
   SITEMAP_CHANGEFREQ_VALUES,
   SITEMAP_CONFIG_TYPE_VALUES,
 } from '@commerce/contracts';
+import { useQuery } from '@tanstack/react-query';
 import { Controller, useWatch } from 'react-hook-form';
 import { useFormat, useT } from '../../../shared/i18n';
 import { CountrySelect, ImageField } from '../../../shared/inputs';
 import { SettingsField, SettingsRow, SettingsSection } from '../../../shared/settings';
-import { RadioGroup, RadioGroupItem, Select, Switch } from '../../../shared/ui';
+import { Checkbox, RadioGroup, RadioGroupItem, Select, Switch } from '../../../shared/ui';
+import { pageTypesQuery } from '../api/queries';
 import { contentMessages } from '../lib/messages';
-import { ORG_TYPES, PATTERN_KINDS, TEMPLATE_KINDS, robotsWarnings } from '../lib/seo-form';
+import {
+  ALL_PAGE_TYPES,
+  ORG_TYPES,
+  PATTERN_KINDS,
+  TEMPLATE_KINDS,
+  pageTypesOf,
+  robotsWarnings,
+} from '../lib/seo-form';
 import { PATTERN_TOKENS, ROBOTS_TOKENS, SEARCH_TOKENS, TEMPLATE_TOKENS } from '../lib/seo-tokens';
 import { SeoSwitch, SeoTemplate, SeoText, type SeoTabProps } from './seo-fields';
 
@@ -339,7 +348,58 @@ export function SeoRobotsTab({ control, disabled, ...channels }: SeoChannelProps
 
 const PRIORITIES = ['1', '0.9', '0.8', '0.7', '0.6', '0.5', '0.4', '0.3', '0.2', '0.1'];
 
-export function SeoSitemapsTab({ control, disabled, ...channels }: SeoChannelProps) {
+/** Which kinds of pages the sitemap lists; every kind, new ones too, until one is left out. */
+function SeoPageTypes({
+  control,
+  client,
+  disabled,
+  base,
+}: SeoTabProps & { base: 'sitemap' | `channels.${string}.sitemap` }) {
+  const t = useT();
+  const included = useWatch({ control, name: `${base}.types.page.enabled` });
+  const { data } = useQuery(pageTypesQuery(client, client.environmentId ?? ''));
+  const types = data?.items ?? [];
+  if (!included || types.length < 2) return null;
+  return (
+    <SettingsRow>
+      <Controller
+        control={control}
+        name={`${base}.page_types`}
+        render={({ field }) => {
+          const chosen = pageTypesOf(field.value) ?? types.map(({ id }) => id);
+          return (
+            <fieldset>
+              <legend className="mb-2 text-sm font-medium">{t(m.sitemaps.pageTypes)}</legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {types.map(({ id, name }) => (
+                  <label key={id} className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={chosen.includes(id)}
+                      disabled={disabled}
+                      onCheckedChange={(checked) => {
+                        const next = checked
+                          ? [...chosen, id]
+                          : chosen.filter((other) => other !== id);
+                        field.onChange(
+                          types.every((type) => next.includes(type.id))
+                            ? ALL_PAGE_TYPES
+                            : next.join(','),
+                        );
+                      }}
+                    />
+                    {name}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          );
+        }}
+      />
+    </SettingsRow>
+  );
+}
+
+export function SeoSitemapsTab({ control, client, disabled, ...channels }: SeoChannelProps) {
   const t = useT();
   const format = useFormat();
   const { channel } = channels;
@@ -368,6 +428,17 @@ export function SeoSitemapsTab({ control, disabled, ...channels }: SeoChannelPro
             inputMode="numeric"
           />
         </SettingsRow>
+        {(['exclude_out_of_stock', 'images', 'alternates'] as const).map((key) => (
+          <SettingsRow key={key}>
+            <SeoSwitch
+              control={control}
+              name={`${base}.${key}`}
+              label={t(m.sitemaps.options[key])}
+              help={t(m.sitemaps.optionsHelp[key])}
+              disabled={disabled}
+            />
+          </SettingsRow>
+        ))}
       </SettingsSection>
       <SettingsSection title={t(m.sitemaps.types)} description={t(m.sitemaps.typesHelp)}>
         <div className="overflow-x-auto">
@@ -461,6 +532,13 @@ export function SeoSitemapsTab({ control, disabled, ...channels }: SeoChannelPro
             </tbody>
           </table>
         </div>
+        <SeoPageTypes
+          key={base}
+          control={control}
+          client={client}
+          disabled={disabled}
+          base={base}
+        />
       </SettingsSection>
       <SettingsSection title={t(m.sitemaps.paths)} description={t(m.sitemaps.pathsHelp)}>
         <SettingsRow>

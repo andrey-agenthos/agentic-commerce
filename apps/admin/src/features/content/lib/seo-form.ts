@@ -88,7 +88,17 @@ export type SitemapValues = {
   types: Record<SitemapType, { enabled: boolean; priority: string; changefreq: Changefreq | '' }>;
   custom_urls: string;
   exclude_paths: string;
+  exclude_out_of_stock: boolean;
+  images: boolean;
+  alternates: boolean;
+  /** `all`, or the chosen page types separated by commas. */
+  page_types: string;
 };
+
+export const ALL_PAGE_TYPES = 'all';
+/** The chosen page types; null for all of them. */
+export const pageTypesOf = (value: string): string[] | null =>
+  value === ALL_PAGE_TYPES ? null : value.split(',').filter((id) => id !== '');
 
 const defaultOf = (map: Record<string, Record<string, string>>, key: string) =>
   map[key]?.['default'] ?? '';
@@ -178,7 +188,16 @@ function sitemapValuesOf(
       .map((url) => url.path)
       .join('\n'),
     exclude_paths: (level.exclude_paths ?? inherited.exclude_paths ?? []).join('\n'),
+    exclude_out_of_stock: level.exclude_out_of_stock ?? inherited.exclude_out_of_stock ?? false,
+    images: level.include_images ?? inherited.include_images ?? true,
+    alternates: level.include_alternates ?? inherited.include_alternates ?? true,
+    page_types: (pageTypeIds(level) ?? pageTypeIds(inherited) ?? null)?.join(',') ?? ALL_PAGE_TYPES,
   };
+}
+
+/** Undefined when the level says nothing, null when it says every type. */
+function pageTypeIds(level: SitemapConfigLevel): string[] | null | undefined {
+  return level.entity_types?.page?.page_type_ids;
 }
 
 function sitemapLevelOf(values: SitemapValues, stored: SitemapConfigLevel) {
@@ -201,12 +220,16 @@ function sitemapLevelOf(values: SitemapValues, stored: SitemapConfigLevel) {
             enabled: own.enabled,
             priority: number(own.priority),
             changefreq: own.changefreq === '' ? undefined : own.changefreq,
+            page_type_ids: type === 'page' ? pageTypesOf(values.page_types) : undefined,
           },
         ];
       }),
     ),
     custom_urls: lines(values.custom_urls).map((path) => urls.get(path) ?? { path }),
     exclude_paths: lines(values.exclude_paths),
+    exclude_out_of_stock: values.exclude_out_of_stock,
+    include_images: values.images,
+    include_alternates: values.alternates,
   };
 }
 
@@ -252,6 +275,16 @@ function channelLevelOf(
               stored.entity_types?.[type]?.enabled,
               values.types[type].enabled,
             ),
+            page_type_ids:
+              type === 'page'
+                ? own(
+                    values.page_types,
+                    before.page_types,
+                    shared.page_types,
+                    pageTypeIds(stored),
+                    pageTypesOf(values.page_types),
+                  )
+                : undefined,
           }),
         ]),
       ),
@@ -269,6 +302,27 @@ function channelLevelOf(
       shared.exclude_paths,
       stored.exclude_paths,
       next.exclude_paths,
+    ),
+    exclude_out_of_stock: own(
+      values.exclude_out_of_stock,
+      before.exclude_out_of_stock,
+      shared.exclude_out_of_stock,
+      stored.exclude_out_of_stock,
+      values.exclude_out_of_stock,
+    ),
+    include_images: own(
+      values.images,
+      before.images,
+      shared.images,
+      stored.include_images,
+      values.images,
+    ),
+    include_alternates: own(
+      values.alternates,
+      before.alternates,
+      shared.alternates,
+      stored.include_alternates,
+      values.alternates,
     ),
   });
 }

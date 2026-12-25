@@ -97,6 +97,10 @@ export const StorefrontProductSummarySchema = z.object({
   rating: Rating,
   metadata: Json,
   updated_at: z.iso.datetime(),
+  /** Set only when true: hidden from search engines. */
+  noindex: z.boolean().optional(),
+  /** Set only when the product has its own canonical URL. */
+  canonical_url: z.string().optional(),
 });
 export type StorefrontProductSummary = z.infer<typeof StorefrontProductSummarySchema>;
 

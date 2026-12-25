@@ -305,6 +305,8 @@ export function storefrontCategoryHandlers(handlers: OperationHandlers) {
       slug: string;
       url_path: string;
       product_count?: number;
+      noindex?: boolean;
+      canonical_url?: string;
       children: Node[];
     };
     const nodes = new Map<string, Node>();
@@ -316,6 +318,8 @@ export function storefrontCategoryHandlers(handlers: OperationHandlers) {
         slug: t.get(r.id)?.slug ?? r.slug,
         url_path: urlPath(r, t),
         ...(input.with_counts ? { product_count: r.product_count_total } : {}),
+        ...(r.noindex ? { noindex: true } : {}),
+        ...(r.canonical_url ? { canonical_url: r.canonical_url } : {}),
         children: [],
       };
       nodes.set(r.id, node);

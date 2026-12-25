@@ -329,6 +329,8 @@ export function storefrontHandlers(deps: ProductDependencies) {
       rating: { average: decimal(product.rating_average), count: product.rating_count },
       metadata: product.metadata,
       updated_at: iso(product.updated_at),
+      ...(product.noindex ? { noindex: true } : {}),
+      ...(product.canonical_url ? { canonical_url: product.canonical_url } : {}),
     };
   }
 

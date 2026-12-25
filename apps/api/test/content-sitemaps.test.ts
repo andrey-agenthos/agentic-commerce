@@ -1,8 +1,8 @@
 import { db, newId, runInScope, schema, sql } from '@commerce/db';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { generateToken } from '../src/api-keys/token.js';
 import { localized } from '../src/content/entity-urls.js';
-import { renderRobots } from '../src/content/sitemaps.js';
+import { EntityCache, renderRobots } from '../src/content/sitemaps.js';
 import {
   errorOf,
   startCatalogApp,
@@ -202,6 +202,25 @@ describe('sitemaps (F21 §9.6)', () => {
   });
 });
 
+describe('entity lists of sitemaps', () => {
+  it('reads a list once until it is too old, and drops the oldest over the limit', async () => {
+    let now = 0;
+    const cache = new EntityCache<number>(100, 3, () => now);
+    const load = vi.fn((size: number) => Promise.resolve(Array.from({ length: size }, () => 1)));
+    await cache.read('a', () => load(2));
+    await cache.read('a', () => load(2));
+    expect(load).toHaveBeenCalledTimes(1);
+    now = 100;
+    await cache.read('a', () => load(2));
+    expect(load).toHaveBeenCalledTimes(2);
+    await cache.read('b', () => load(2));
+    await cache.read('a', () => load(2));
+    expect(load).toHaveBeenCalledTimes(4);
+    await expect(cache.read('c', () => Promise.reject(new Error('x')))).rejects.toThrow('x');
+    expect(await cache.read('c', () => load(1))).toEqual([1]);
+  });
+});
+
 describe('sitemap and robots settings (F21.9)', () => {
   const settings = (body: Json) => app.call(editor, 'PATCH', '/seo-settings', body);
 
@@ -259,6 +278,70 @@ describe('sitemap and robots settings (F21.9)', () => {
     const template = await store(`/robots?channel=${pl.id}`);
     expect(template.body['text']).toContain('Disallow: /checkout');
     expect(template.body['text']).not.toContain('Sitemap:');
+    await settings({ sitemap_config: {} });
+  });
+
+  it('adds languages and pictures, and leaves out sold-out, hidden and other-canonical entities', async () => {
+    const entriesOf = async (type: string, locale = 'en') =>
+      (await store(`/sitemap/entries?channel=${pl.id}&type=${type}&locale=${locale}`)).body[
+        'entries'
+      ] as (Entry & {
+        alternates: { hreflang: string; href: string }[];
+        images: { loc: string }[];
+      })[];
+    const read = async (level: Json, type: string, locale?: string) => {
+      const saved = await settings({ sitemap_config: { default: level } });
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+      return entriesOf(type, locale);
+    };
+    const [product] = await read({}, 'product', 'sr');
+    const base = 'https://shop.example.com';
+    const languages = [
+      { hreflang: 'en', href: `${base}/products/runner` },
+      { hreflang: 'sr', href: `${base}/sr/products/runner` },
+      { hreflang: 'x-default', href: `${base}/products/runner` },
+    ];
+    expect(
+      [...(product?.alternates ?? [])].sort((a, b) => (a.hreflang < b.hreflang ? -1 : 1)),
+    ).toEqual(languages);
+    expect((await read({ include_alternates: false }, 'product'))[0]?.alternates).toEqual([]);
+
+    // Page types: only the chosen ones, none for an empty list.
+    const guide = (await post('/page-type', { name: 'Guide', url_prefix: 'guides' })).body['id'];
+    await post('/page', {
+      page_type_id: guide,
+      title: 'First',
+      slug: 'first',
+      status: 'published',
+    });
+    await post('/page', {
+      page_type_id: guide,
+      title: 'Copy',
+      slug: 'copy',
+      status: 'published',
+      canonical_url: 'https://other.example.com/copy',
+    });
+    const pagesOf = (ids: unknown) => ({ entity_types: { page: { page_type_ids: ids } } });
+    expect((await read(pagesOf([guide]), 'page')).map((entry) => entry.path)).toEqual([
+      '/guides/first',
+    ]);
+    expect(await read(pagesOf([]), 'page')).toEqual([]);
+
+    // The runner has no stock: out while its stock is tracked, in when it is not.
+    const count = async (level: Json) => (await read(level, 'product')).length;
+    const change = (track: boolean, noindex: boolean) =>
+      app.inEnvironment(async () => {
+        await db.update(schema.productVariant).set({ track_inventory: track });
+        await db.update(schema.product).set({ noindex });
+      });
+    await change(true, false);
+    expect(await count({ exclude_out_of_stock: true })).toBe(0);
+    expect(await count({})).toBe(1);
+    await change(false, false);
+    expect(await count({ exclude_out_of_stock: true })).toBe(1);
+    await change(false, true);
+    expect(await count({})).toBe(0);
+    await change(true, false);
     await settings({ sitemap_config: {} });
   });
 

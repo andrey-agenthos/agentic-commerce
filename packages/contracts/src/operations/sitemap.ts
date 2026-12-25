@@ -1,6 +1,5 @@
-// F21 §9.6 sitemaps and robots (slice F21.9, MVP part). Handlers: apps/api/src/content. Settings
-// (`seo_settings.sitemap_config`, robots text) come with F21.4; until then the §8.6.1 defaults
-// and the §8.7 default robots template apply. Hosted XML is rendered by the storefront from
+// F21 §9.6 sitemaps and robots (slice F21.9). Handlers: apps/api/src/content. The settings are
+// `seo_settings.sitemap_config` and `robots_txt`. The storefront renders the XML from
 // `storefront_sitemap.entries` (US-F21-32).
 import { z } from 'zod';
 import { registry } from './registry.js';
@@ -35,6 +34,9 @@ export const SitemapEntrySchema = z.object({
   lastmod: z.iso.datetime().nullable(),
   changefreq: z.string(),
   priority: z.number(),
+  /** The entry in every language of the channel and `x-default` (§8.6.4); empty for one language. */
+  alternates: z.array(z.object({ hreflang: z.string(), href: z.string() })),
+  images: z.array(z.object({ loc: z.string(), title: z.string().nullable() })),
 });
 
 export const storefrontSitemapIndex = registry.define({
@@ -57,7 +59,7 @@ export const storefrontSitemapEntries = registry.define({
   kind: 'read_action',
   title: 'Get the entries of a sitemap file',
   summary:
-    'The URLs of one sitemap file (§8.6.3): visible entities of the type in the channel, ordered by id so files keep their content.',
+    'The URLs of one sitemap file (§8.6.3): visible entities of the type in the channel with their URLs in the other languages and their picture, ordered by id so files keep their content. Entities hidden from search engines or with a canonical URL elsewhere are left out. The answer can be up to 15 minutes old.',
   input: z.object({
     channel: Channel,
     locale: Locale,

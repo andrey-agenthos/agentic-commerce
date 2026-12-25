@@ -24,6 +24,8 @@ export const StorefrontCategoryNodeSchema: z.ZodType<{
   slug: string;
   url_path: string;
   product_count?: number | undefined;
+  noindex?: boolean | undefined;
+  canonical_url?: string | undefined;
   children: unknown[];
 }> = z.lazy(() =>
   z.object({
@@ -32,6 +34,10 @@ export const StorefrontCategoryNodeSchema: z.ZodType<{
     slug: z.string(),
     url_path: z.string(),
     product_count: z.number().int().optional(),
+    /** Set only when true: hidden from search engines. */
+    noindex: z.boolean().optional(),
+    /** Set only when the category has its own canonical URL. */
+    canonical_url: z.string().optional(),
     children: z.array(StorefrontCategoryNodeSchema),
   }),
 );
