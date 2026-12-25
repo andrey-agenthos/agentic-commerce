@@ -475,7 +475,7 @@ On main and usable, without the parts listed here.
 | Slice | Still missing |
 |---|---|
 | F20.4 Earn rules engine | Custom event points and customer segments on rules (both need F19) |
-| F20.11 Referral core | The tracked click on a referral link (needs F19 tracking); the dashboard and API are complete, the shops use only the code and link |
+| F20.11 Referral core | The tracked click on a referral link (needs F19 tracking), the pages in the shops |
 | F20.12 Referral fraud & review | Scoring (e-mail, velocity, delivery address, gift cards), review queue, approve and reject are built; F19 identity signals (device, IP), payment fingerprints (F16) |
 | F20.13 Reporting | Member revenue and repeat rate, charts, CSV export |
 | F20.14 Import/export & MCP composites | Import and export (needs F23), bulk points adjustment |
