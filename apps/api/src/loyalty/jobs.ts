@@ -3,10 +3,16 @@ import { and, db, eq, inArray, runCrossEnv, runInScope, schema, sql } from '@com
 import { emit } from '../attributes/support.js';
 import { jobContext } from '../checkout/auto-complete.js';
 import type { OperationHandlers } from '../gateway/handlers.js';
-import { awardBirthdays } from './birthdays.js';
+import { awardAnniversaries, awardBirthdays } from './birthdays.js';
 import { awardSignups, drainEventWork } from './engagement.js';
 import { resolveLoyaltyDependencies, type LoyaltyDependencies } from './ports.js';
-import { drainGuestClaims, drainOrderWork, guestOrdersOf } from './order-earn.js';
+import {
+  drainGuestClaims,
+  drainOrderHistory,
+  drainOrderWork,
+  guestOrdersOf,
+  readerContext,
+} from './order-earn.js';
 import { referralTick } from './referrals.js';
 import { releaseExpiredHolds } from './checkout-points.js';
 import { expireRedemptions } from './rewards.js';
@@ -82,15 +88,17 @@ async function tickEnvironment(
   // F20.3: queued order events first, so their lots take part in this run.
   // F20.3 BR-F20-16: claimed guest orders join the order work first.
   if (handlers) {
-    const context = jobContext(environment);
-    context.principal.permissions = new Set(['orders:read']);
+    const context = readerContext(environment, ['orders:read']);
     await drainGuestClaims(guestOrdersOf(handlers, context), program, now);
+    // BR-F20-03: the orders of before the activation, when asked for.
+    await drainOrderHistory(handlers, context, now);
   }
   if (handlers) await drainOrderWork(handlers, environment, program, now, deps);
   // F20.4: signup bonuses of members who joined while the rule was live.
   await awardSignups(environment, program, now);
   // F20.4 / F20.7: birthday points and the tier's birthday gift.
   await awardBirthdays(deps, environment, program, now);
+  await awardAnniversaries(deps, environment, program, now);
   await drainEventWork(environment, program, now);
   const released = await releasePending(environment, program, now);
   const expired =
@@ -311,9 +319,10 @@ async function expireInactive(environment: Environment, program: Program, now: D
 /**
  * §8.6 expiry_warnings, BR-F20-56 (fixed_lot): one `loyalty.points_expiring` per member, expiry
  * date and offset, over the lots expiring that day; each lot remembers the offsets it was warned
- * for. Inactivity warnings come with the inactivity tracking of F20.4.
+ * for. With `inactivity` the whole available balance ends on one day (`warnInactive`).
  */
 async function warnExpiring(environment: Environment, program: Program, now: Date) {
+  if (program.expiry_policy === 'inactivity') return warnInactive(environment, program, now);
   if (program.expiry_policy !== 'fixed_lot') return 0;
   let warned = 0;
   for (const offset of [...program.expiry_warning_days].sort((a, b) => b - a)) {
@@ -340,20 +349,67 @@ async function warnExpiring(environment: Environment, program: Program, now: Dat
           .where(eq(schema.loyaltyMember.id, group.member_id))
           .limit(1);
         if (!member || member.status !== 'active') return;
-        const value = (
-          Number(program.liability_point_value_amount) * member.balance_available
-        ).toFixed(2);
-        await emit(jobContext(environment), 'loyalty.points_expiring', member.id, {
-          member_id: lmb(member.id),
-          customer_id: cus(member.customer_id),
-          points: group.points,
-          expires_on: target,
-          days_before: offset,
-          balance_available: member.balance_available,
-          balance_value: { amount: value, currency: program.liability_currency },
-        });
+        await emitExpiring(environment, program, member, group.points, target, offset);
         warned += 1;
       });
+    }
+  }
+  return warned;
+}
+
+async function emitExpiring(
+  environment: Environment,
+  program: Program,
+  member: schema.LoyaltyMemberRow,
+  points: number,
+  expiresOn: string,
+  daysBefore: number,
+) {
+  await emit(jobContext(environment), 'loyalty.points_expiring', member.id, {
+    member_id: lmb(member.id),
+    customer_id: cus(member.customer_id),
+    points,
+    expires_on: expiresOn,
+    days_before: daysBefore,
+    balance_available: member.balance_available,
+    balance_value: {
+      amount: (Number(program.liability_point_value_amount) * member.balance_available).toFixed(2),
+      currency: program.liability_currency,
+    },
+  });
+}
+
+/**
+ * BR-F20-56 with `inactivity`: a member whose last activity plus `inactivity_months` falls on the
+ * warning day hears of the available balance. The member keeps the date it was warned about and
+ * the offsets sent; activity moves the date, so the warnings start again.
+ */
+async function warnInactive(environment: Environment, program: Program, now: Date) {
+  if (program.inactivity_months === null) return 0;
+  const m = schema.loyaltyMember;
+  let warned = 0;
+  for (const offset of [...program.expiry_warning_days].sort((a, b) => b - a)) {
+    const target = day(new Date(now.getTime() + offset * DAY_MS));
+    const members = await db
+      .update(m)
+      .set({
+        inactivity_warning_on: target,
+        inactivity_warnings_sent: sql`case when ${m.inactivity_warning_on} = ${target}::date
+          then array_append(${m.inactivity_warnings_sent}, ${offset}::smallint)
+          else array[${offset}::smallint] end`,
+      })
+      .where(
+        and(
+          eq(m.status, 'active'),
+          sql`${m.balance_available} > 0`,
+          sql`((coalesce(${m.last_activity_at}, ${m.enrolled_at}) + make_interval(months => ${program.inactivity_months})) at time zone 'UTC')::date = ${target}::date`,
+          sql`(${m.inactivity_warning_on} is distinct from ${target}::date or not (${offset}::smallint = any(${m.inactivity_warnings_sent})))`,
+        ),
+      )
+      .returning();
+    for (const member of members) {
+      await emitExpiring(environment, program, member, member.balance_available, target, offset);
+      warned += 1;
     }
   }
   return warned;

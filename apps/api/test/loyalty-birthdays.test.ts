@@ -173,3 +173,42 @@ describe('F20.4 birthday points', () => {
     ]);
   });
 });
+
+describe('F20.4 account anniversary (BR-F20-15)', () => {
+  it('awards members once a year on the day their account was created', async () => {
+    ok(
+      await call('POST', '/loyalty/earn-rules', {
+        rule_type: 'account_anniversary',
+        name: 'A year with us',
+        award_mode: 'fixed',
+        points_fixed: 70,
+        conditions: { anniversary: { basis: 'account_created' } },
+      }),
+      201,
+    );
+    const now = new Date('2031-09-10T09:00:00Z');
+    const registered = async (email: string, at: string) => {
+      const id = newId();
+      await app.inEnvironment(() =>
+        db.execute(
+          sql`insert into customer (id, email, created_at) values (${id}, ${email}, ${at})`,
+        ),
+      );
+      const customer = encodePublicId('cus', id);
+      ok(await call('POST', '/loyalty/members/enroll', { customer_id: customer }));
+      return customer;
+    };
+    const old = await registered('year@example.com', '2029-09-10T10:00:00Z');
+    const other = await registered('other@example.com', '2029-09-12T10:00:00Z');
+    const today = await registered('today@example.com', '2031-09-10T08:00:00Z');
+    await loyaltyPointsTick(now);
+    await loyaltyPointsTick(now);
+    expect((await ledgerKeys(old)).filter((key) => key.startsWith('earn:anniv'))).toEqual([
+      `earn:anniv:${String(decodePublicId('cus', old))}:2031=70`,
+    ]);
+    expect(await ledgerKeys(other)).toEqual([]);
+    expect(await ledgerKeys(today)).toEqual([]);
+    await loyaltyPointsTick(new Date('2032-09-10T09:00:00Z'));
+    expect((await ledgerKeys(old)).filter((key) => key.startsWith('earn:anniv'))).toHaveLength(2);
+  });
+});

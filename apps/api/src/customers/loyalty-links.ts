@@ -86,4 +86,27 @@ export class DatabaseLoyaltyCustomers implements LoyaltyCustomers {
       rows.flatMap((row) => (row.birth_date ? [[row.id, row.birth_date] as const] : [])),
     );
   }
+
+  async anniversaries(
+    environmentId: string,
+    monthDays: readonly string[],
+    timezone: string,
+    after: string | null,
+    limit: number,
+  ): Promise<{ customer_id: string; created_on: string }[]> {
+    if (monthDays.length === 0) return [];
+    const found = await db.execute<{ customer_id: string; created_on: string }>(sql`
+      select x.id as customer_id, to_char(x.created_on, 'YYYY-MM-DD') as created_on
+        from (select id, (created_at at time zone ${timezone})::date as created_on
+                from customer
+               where environment_id = ${environmentId} and is_guest_profile = false
+                 and status = 'active') x
+       where to_char(x.created_on, 'MM-DD') in (${sql.join(
+         monthDays.map((monthDay) => sql`${monthDay}`),
+         sql`, `,
+       )})
+         ${after ? sql`and x.id > ${after}::uuid` : sql``}
+       order by x.id limit ${limit}`);
+    return found.rows;
+  }
 }

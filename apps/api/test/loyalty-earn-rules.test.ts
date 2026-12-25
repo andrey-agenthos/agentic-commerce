@@ -52,8 +52,12 @@ function order(
       total_price: { net: line.net, gross: line.net },
       quantity: line.quantity ?? 1,
       quantity_refunded: line.refunded ?? 0,
+      quantity_cancelled: 0,
     })),
-    totals: { shipping: { net: '15.00', gross: '15.00' } },
+    totals: {
+      shipping: { net: '15.00', gross: '15.00' },
+      total: { net: '1000.00', gross: '1000.00' },
+    },
     payment: { gift_card_tender: '0.00', store_credit_tender: '0.00' },
     refunds: [],
     paid_at: new Date().toISOString(),

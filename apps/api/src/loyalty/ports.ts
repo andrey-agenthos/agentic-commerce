@@ -39,6 +39,18 @@ export interface LoyaltyCustomers {
     ids: readonly string[],
     monthDays: readonly string[],
   ): Promise<Map<string, string>>;
+  /**
+   * F20.4 account anniversaries: a page (after the raw id `after`) of the active, registered
+   * customers whose account was created on one of `monthDays` (`MM-DD`, in `timezone`), with that
+   * day (`YYYY-MM-DD`).
+   */
+  anniversaries(
+    environmentId: string,
+    monthDays: readonly string[],
+    timezone: string,
+    after: string | null,
+    limit: number,
+  ): Promise<{ customer_id: string; created_on: string }[]>;
 }
 
 export interface LoyaltyChannels {

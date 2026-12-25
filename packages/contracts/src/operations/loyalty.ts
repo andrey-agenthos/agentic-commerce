@@ -179,9 +179,10 @@ export const loyaltyProgramActivate = registry.define({
   kind: 'action',
   title: 'Activate the loyalty program',
   summary:
-    'Starts a draft program (BR-F20-01: at least one enabled channel; the liability currency and value are set). With `backfill_existing_customers` and automatic enrollment, every registered customer becomes a member.',
+    'Starts a draft program (BR-F20-01: at least one enabled channel; the liability currency and value are set). With `backfill_existing_customers` and automatic enrollment, every registered customer becomes a member. `backfill_historical_orders_days` (0–365, needs that enrollment) also credits their paid orders of the last days, as available points; the points job does it in the background.',
   input: z.object({
     backfill_existing_customers: z.boolean().default(false),
+    backfill_historical_orders_days: z.number().int().min(0).max(365).default(0),
   }),
   output: LoyaltyProgramSchema.extend({ enrolled_count: z.number().int() }),
   permissions: ['loyalty:write'],
@@ -833,6 +834,7 @@ export const loyaltyPointsReversed = eventRegistry.define({
     reason: z.enum([
       'order_cancelled',
       'order_refunded',
+      'order_edited',
       'return_completed',
       'review_removed',
       'redemption_cancelled',
@@ -900,6 +902,14 @@ export const StorefrontLoyaltyProgramSchema = z.object({
       points: z.number().int().nullable(),
       multiplier: z.string().nullable(),
       ends_at: z.string().nullable(),
+      /** What the shopper does for it (`social_follow`): the page to open, its network and label. */
+      action: z
+        .object({
+          url: z.string().nullable(),
+          network: z.string().nullable(),
+          cta: z.string().nullable(),
+        })
+        .nullable(),
     }),
   ),
   tier_metric: z.enum(['points', 'spend', 'orders']),
@@ -946,6 +956,8 @@ export const LoyaltySummarySchema = z.object({
     z.object({ id: z.string(), name: z.string(), points_cost: z.number().int() }),
   ),
   earn_preview: z.record(z.string(), z.number().int()),
+  /** `social_follow` rules the member has already been given points for (`ler_…`). */
+  claimed_rule_ids: z.array(z.string()),
 });
 export type LoyaltySummary = z.infer<typeof LoyaltySummarySchema>;
 
@@ -999,6 +1011,19 @@ export const storefrontLoyaltyEnroll = registry.define({
   output: LoyaltySummarySchema,
   permissions: [],
   http: { method: 'POST', path: '/loyalty/me/enroll', success: 200 },
+});
+
+export const storefrontLoyaltyClaimSocial = registry.define({
+  name: 'storefront_loyalty.claim_social',
+  surface: 'storefront',
+  kind: 'action',
+  title: 'Claim points for a social follow',
+  summary:
+    'The signed-in member says they followed the page of a live `social_follow` rule and gets its points, once per rule (BR-F20-15, honour system). Claiming again answers 0 points. LOYALTY_RULE_INVALID for any other rule.',
+  input: z.object({ rule_id: Ref }),
+  output: z.object({ ledger_entry_id: z.string().nullable(), points: z.number().int() }),
+  permissions: [],
+  http: { method: 'POST', path: '/loyalty/me/social-follows', success: 200 },
 });
 
 export const storefrontLoyaltyOptOut = registry.define({
@@ -1192,6 +1217,49 @@ export const loyaltyEarnRuleUpdate = registry.define({
   output: LoyaltyEarnRuleSchema,
   permissions: ['loyalty:write'],
   http: { method: 'PATCH', path: '/loyalty/earn-rules/{id}' },
+});
+
+export const LoyaltyEarnRulePreviewSchema = z.object({
+  order_id: z.string(),
+  currency: z.string(),
+  /** What the order's points are computed from, after exclusions (§8.1). */
+  basis_total: z.string(),
+  /** The tier of the order's customer, when they are a member with one. */
+  tier: z.object({ tier_id: z.string(), multiplier: z.string() }).nullable(),
+  /** Whether the previewed rule applies to the order (its conditions and window match). */
+  applies: z.boolean(),
+  points: z.number().int(),
+  /** The order's points without the previewed rule. */
+  points_without_rule: z.number().int(),
+  entries: z.array(
+    z.object({
+      /** Null for the previewed rule when it is not saved yet. */
+      rule_id: z.string().nullable(),
+      name: z.string(),
+      points: z.number().int(),
+      is_previewed: z.boolean(),
+      caps_applied: z.array(z.string()),
+    }),
+  ),
+});
+export type LoyaltyEarnRulePreview = z.infer<typeof LoyaltyEarnRulePreviewSchema>;
+
+export const loyaltyEarnRulePreview = registry.define({
+  name: 'loyalty_earn_rule.preview',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Preview a loyalty earn rule',
+  summary:
+    'What an existing order would earn with this rule (saved or not) next to the other live rules, and without it. Nothing is written. `id` previews changes to a saved rule. Only `purchase` and `first_order` rules depend on an order; the others are refused with LOYALTY_RULE_INVALID. Per-member caps and budgets count what was already awarded.',
+  input: z.object({
+    id: Ref.optional(),
+    order_id: Ref,
+    rule_type: z.enum(LOYALTY_EARN_RULE_TYPE_VALUES),
+    ...RuleFields,
+  }),
+  output: LoyaltyEarnRulePreviewSchema,
+  permissions: ['loyalty:read', 'orders:read'],
+  http: { method: 'POST', path: '/loyalty/earn-rules/preview', success: 200 },
 });
 
 export const loyaltyEarnRuleDelete = registry.define({

@@ -79,4 +79,35 @@ describe('F20.2 inactivity expiry (AC-F20-13)', () => {
     expect(expired).toHaveLength(1);
     expect(expired[0]?.data).toMatchObject({ points: 50, reason: 'inactivity' });
   });
+
+  it('warns once per offset before the balance ends, again after new activity (BR-F20-56)', async () => {
+    ok(
+      await other.call(key, 'POST', '/loyalty/points/adjust', {
+        customer_id: customer,
+        reason_code: 'goodwill',
+        points: 80,
+      }),
+    );
+    const active = (at: string) =>
+      other.inEnvironment(() =>
+        db.execute(sql`update loyalty_member set last_activity_at = ${at}::timestamptz`),
+      );
+    const warnings = async () =>
+      (await other.eventsOf('loyalty.points_expiring')).map((event) => event.data as Json);
+    await active('2027-03-01T10:00:00Z');
+    await loyaltyPointsTick(new Date('2028-01-31T10:00:00Z')); // 30 days before 1 March 2028
+    await loyaltyPointsTick(new Date('2028-01-31T10:15:00Z'));
+    expect(await warnings()).toEqual([
+      expect.objectContaining({ points: 100, expires_on: '2028-03-01', days_before: 30 }),
+    ]);
+    await loyaltyPointsTick(new Date('2028-02-23T10:00:00Z')); // 7 days
+    expect(await warnings()).toHaveLength(2);
+    await active('2028-02-24T10:00:00Z');
+    await loyaltyPointsTick(new Date('2029-01-25T10:00:00Z')); // 30 days before 24 February 2029
+    expect((await warnings()).map((data) => data['expires_on'])).toEqual([
+      '2028-03-01',
+      '2028-03-01',
+      '2029-02-24',
+    ]);
+  });
 });

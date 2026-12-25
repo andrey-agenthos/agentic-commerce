@@ -12,7 +12,9 @@ import {
   type Made,
   type Shopper,
 } from './support/checkout-app.js';
-import { decodePublicId } from '@commerce/contracts';
+import { decodePublicId, type Order } from '@commerce/contracts';
+import { restoreCheckoutPoints } from '../src/loyalty/checkout-points.js';
+import { readerContext, redemptionShare } from '../src/loyalty/order-earn.js';
 
 /**
  * F20.9 points at checkout (F20 §8.9, BR-F20-31–34, BR-F15-24): the quote and its cap
@@ -311,5 +313,191 @@ describe('F20.9 points at checkout', () => {
       reason: 'order_cancelled',
       points: 1200,
     });
+  });
+
+  it('gives spent points back in proportion to the refunded money (§8.10)', async () => {
+    const checkout = await ready();
+    ok(
+      await t.sf(`/checkout/${checkout.id}/loyalty/points`, { points: 1000 }, { token: me.token }),
+    );
+    const done = ok<{ order: { id: string } }>(
+      await t.sf(`/checkout/${checkout.id}/complete`, {}, { token: me.token }),
+    );
+    const order = ok<Order>(await t.call('GET', `/order/${done.order.id}`));
+    const [redemption] = await redemptions(checkout.id);
+    const id = redemption?.id ?? '';
+    // One of the two jackets refunded: half of the points' discount.
+    const half = {
+      ...order,
+      lines: order.lines.map((line) => ({ ...line, quantity_refunded: 1 })),
+    } as Order;
+    expect(redemptionShare(order)(id)).toBe(0);
+    expect(redemptionShare(half)(id)).toBe(0.5);
+    const restore = (refundId: string, value: Order) =>
+      t.app.inEnvironment(async () => {
+        const [program] = await db.select().from(schema.loyaltyProgram).limit(1);
+        if (!program) throw new Error('no program');
+        const context = readerContext(
+          {
+            id: t.app.env.id,
+            organization_id: t.app.orgId,
+            store_id: t.app.env.storeId,
+            type: 'production',
+          },
+          [],
+        );
+        await restoreCheckoutPoints(context, program, raw('ord', order.id), {
+          kind: 'refunded',
+          refundId,
+          share: redemptionShare(value),
+        });
+      });
+    await restore('rfd_1', half);
+    await restore('rfd_1', half);
+    expect((await member())?.balance_available).toBe(2000);
+    expect((await redemptions(checkout.id))[0]).toMatchObject({
+      status: 'partially_reversed',
+      points_restored: 500,
+    });
+    const all = {
+      ...order,
+      lines: order.lines.map((line) => ({ ...line, quantity_refunded: 2 })),
+    } as Order;
+    await restore('rfd_2', all);
+    expect((await member())?.balance_available).toBe(2500);
+    expect((await redemptions(checkout.id))[0]?.status).toBe('reversed');
+  });
+
+  it('earns the second order of a customer, and orders of before the program (BR-F20-03)', async () => {
+    const place = async () => {
+      const checkout = await t.create(
+        { shipping_address: ADDRESS, lines: [{ variant_id: variantOf(jacket), quantity: 1 }] },
+        me.token,
+      );
+      ok(
+        await t.sf(
+          `/checkout/${checkout.id}/delivery`,
+          { option_id: courier },
+          { token: me.token },
+        ),
+      );
+      return ok<{ order: { id: string } }>(
+        await t.sf(`/checkout/${checkout.id}/complete`, {}, { token: me.token }),
+      ).order.id;
+    };
+    await member2500();
+    const first = await place();
+    const second = await place();
+    await t.app.inEnvironment(() =>
+      db.insert(schema.loyaltyOrderWork).values({
+        id: newId(),
+        order_id: raw('ord', second),
+        kind: 'paid',
+        ref: 'paid',
+        occurred_at: new Date(),
+      } as typeof schema.loyaltyOrderWork.$inferInsert),
+    );
+    const handlers = t.app.app.get(OperationHandlers);
+    await loyaltyPointsTick(new Date(), handlers);
+    const work = () =>
+      t.app.inEnvironment(() =>
+        db
+          .select()
+          .from(schema.loyaltyOrderWork)
+          .where(
+            sql`${schema.loyaltyOrderWork.order_id} in (${raw('ord', first)}, ${raw('ord', second)})`,
+          ),
+      );
+    expect(await work()).toEqual([expect.objectContaining({ last_error: null, attempts: 1 })]);
+    const pending = (await member())?.balance_pending ?? 0;
+    expect(pending).toBeGreaterThan(0);
+
+    // The activation's order history: paid orders only, available at once, nothing twice.
+    await t.app.inEnvironment(async () => {
+      await db.execute(sql`update sales_order set paid_at = now() where id = ${raw('ord', first)}`);
+      const [program] = await db.select().from(schema.loyaltyProgram).limit(1);
+      await db.insert(schema.loyaltyEventWork).values({
+        id: newId(),
+        kind: 'order_history',
+        subject_id: program?.id ?? '',
+        payload: {
+          from: new Date(Date.now() - 86_400_000).toISOString(),
+          to: new Date(Date.now() + 60_000).toISOString(),
+        },
+        occurred_at: new Date(),
+      } as typeof schema.loyaltyEventWork.$inferInsert);
+    });
+    await loyaltyPointsTick(new Date(), handlers);
+    expect((await work()).filter((row) => row.ref === 'order_history')).toEqual([
+      expect.objectContaining({ last_error: null, attempts: 1 }),
+      expect.objectContaining({ last_error: null, attempts: 1 }),
+    ]);
+    expect(await member()).toMatchObject({
+      balance_available: 2500 + pending,
+      balance_pending: pending,
+    });
+  });
+
+  it('previews a rule against an order without writing (loyalty_earn_rule.preview)', async () => {
+    const checkout = await ready();
+    const done = ok<{ order: { id: string } }>(
+      await t.sf(`/checkout/${checkout.id}/complete`, {}, { token: me.token }),
+    );
+    const preview = (body: Json) =>
+      t.call('POST', '/loyalty/earn-rules/preview', { order_id: done.order.id, ...body });
+    type Preview = {
+      applies: boolean;
+      points: number;
+      points_without_rule: number;
+      entries: { rule_id: string | null; points: number; is_previewed: boolean }[];
+    };
+    const double = ok<Preview>(
+      await preview({
+        rule_type: 'purchase',
+        name: 'Double',
+        award_mode: 'multiplier',
+        multiplier: '2',
+      }),
+    );
+    expect(double.applies).toBe(true);
+    expect(double.points_without_rule).toBeGreaterThan(0);
+    // The unrounded points double, so the total may gain the fraction lost before.
+    expect(double.points - 2 * double.points_without_rule).toBeLessThanOrEqual(1);
+    expect(double.points).toBeGreaterThanOrEqual(2 * double.points_without_rule);
+    const first = ok<Preview>(
+      await preview({
+        rule_type: 'first_order',
+        name: 'Welcome',
+        award_mode: 'fixed',
+        points_fixed: 40,
+      }),
+    );
+    expect(first.points - first.points_without_rule).toBe(40);
+    expect(first.entries.at(-1)).toMatchObject({ rule_id: null, points: 40, is_previewed: true });
+    const missed = ok<Preview>(
+      await preview({
+        rule_type: 'purchase',
+        name: 'Large orders',
+        award_mode: 'fixed',
+        points_fixed: 500,
+        conditions: { min_order_amount: { BAM: '9000.00' } },
+      }),
+    );
+    expect(missed).toMatchObject({ applies: false, points: missed.points_without_rule });
+    expect(
+      errorCode(
+        await preview({
+          rule_type: 'signup',
+          name: 'Hello',
+          award_mode: 'fixed',
+          points_fixed: 5,
+        }),
+      ),
+    ).toBe('LOYALTY_RULE_INVALID');
+    const rules = ok<{ items: { is_system: boolean }[] }>(
+      await t.call('GET', '/loyalty/earn-rules'),
+    );
+    expect(rules.items.filter((rule) => !rule.is_system)).toEqual([]);
+    expect((await member())?.balance_pending).toBe(0);
   });
 });

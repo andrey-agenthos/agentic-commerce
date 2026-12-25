@@ -102,9 +102,29 @@ describe('F20.1 loyalty program and members', () => {
 
     const registered = await customer('club-a@example.com');
     await customer('club-guest@example.com', true);
+    // BR-F20-03: past orders need the customers of the backfill.
+    const history = await call('POST', '/loyalty/program/activate', {
+      backfill_historical_orders_days: 90,
+    });
+    expect(errorOf(history)).toMatchObject({
+      code: 'INVALID',
+      field: 'backfill_historical_orders_days',
+    });
     const activated = ok<Program>(
-      await call('POST', '/loyalty/program/activate', { backfill_existing_customers: true }),
+      await call('POST', '/loyalty/program/activate', {
+        backfill_existing_customers: true,
+        backfill_historical_orders_days: 90,
+      }),
     );
+    const work = await app.inEnvironment(
+      async () =>
+        (
+          await db.execute<{ kind: string; days: number }>(
+            sql`select kind, extract(day from (payload->>'to')::timestamptz - (payload->>'from')::timestamptz)::int as days from loyalty_event_work`,
+          )
+        ).rows,
+    );
+    expect(work).toEqual([{ kind: 'order_history', days: 90 }]);
     expect(activated.status).toBe('active');
     expect(activated.enrolled_count).toBe(1);
     expect(activated.member_counts.active).toBe(1);

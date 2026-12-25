@@ -1,5 +1,5 @@
 import { encodePublicId } from '@commerce/contracts';
-import { and, asc, db, eq, schema, sql } from '@commerce/db';
+import { and, asc, db, eq, inArray, schema, sql } from '@commerce/db';
 import { emit } from '../attributes/support.js';
 import { jobContext } from '../checkout/auto-complete.js';
 import { awardFixed } from './engagement.js';
@@ -81,15 +81,19 @@ export function nextBirthday(birthDate: string, today: string): { day: string; d
   return { day, daysAway: daysBetween(today, day) };
 }
 
-/** The live birthday rule with the lowest priority value (one award per customer and year). */
-async function birthdayRule(program: Program, now: Date): Promise<RuleRow | undefined> {
+/** The live rule of a yearly type with the lowest priority value (one award per customer and year). */
+async function yearlyRule(
+  program: Program,
+  type: 'birthday' | 'account_anniversary',
+  now: Date,
+): Promise<RuleRow | undefined> {
   const rules = await db
     .select()
     .from(schema.loyaltyEarnRule)
     .where(
       and(
         eq(schema.loyaltyEarnRule.program_id, program.id),
-        eq(schema.loyaltyEarnRule.rule_type, 'birthday'),
+        eq(schema.loyaltyEarnRule.rule_type, type),
         eq(schema.loyaltyEarnRule.is_active, true),
       ),
     )
@@ -133,7 +137,7 @@ export async function awardBirthdays(
   now: Date,
 ): Promise<number> {
   if (program.status !== 'active') return 0;
-  const rule = await birthdayRule(program, now);
+  const rule = await yearlyRule(program, 'birthday', now);
   const gifts = await tierGifts(program);
   if (!rule && gifts.size === 0) return 0;
   const conditions = birthdayConditions(rule);
@@ -194,6 +198,64 @@ export async function awardBirthdays(
       }
     }
     if (members.length < BATCH) break;
+  }
+  return awarded;
+}
+
+/**
+ * F20.4 account anniversary (BR-F20-15): the live `account_anniversary` rule on the day (store
+ * time zone) the customer's account was created, from the first year on, once per customer and
+ * year (`earn:anniv:{customer}:{yyyy}`).
+ */
+export async function awardAnniversaries(
+  deps: { customers: LoyaltyCustomers; channels: LoyaltyChannels },
+  environment: Environment,
+  program: Program,
+  now: Date,
+): Promise<number> {
+  if (program.status !== 'active') return 0;
+  const rule = await yearlyRule(program, 'account_anniversary', now);
+  if (!rule) return 0;
+  const timezone = await deps.channels.timezone(environment.id);
+  const today = localDay(now, timezone);
+  const window = birthdayWindow(today, 0);
+  let awarded = 0;
+  let after: string | null = null;
+  for (;;) {
+    const found: { customer_id: string; created_on: string }[] = await deps.customers.anniversaries(
+      environment.id,
+      window,
+      timezone,
+      after,
+      BATCH,
+    );
+    if (found.length === 0) break;
+    after = found.at(-1)?.customer_id ?? null;
+    const members = await db
+      .select()
+      .from(schema.loyaltyMember)
+      .where(
+        and(
+          eq(schema.loyaltyMember.program_id, program.id),
+          eq(schema.loyaltyMember.status, 'active'),
+          inArray(
+            schema.loyaltyMember.customer_id,
+            found.filter((row) => row.created_on < today).map((row) => row.customer_id),
+          ),
+        ),
+      );
+    for (const member of members) {
+      const points = await db.transaction(() =>
+        awardFixed(environment, program, member.id, rule.id, now, {
+          key: `earn:anniv:${member.customer_id}:${today.slice(0, 4)}`,
+          sourceType: 'anniversary',
+          sourceId: member.customer_id,
+          publicSourceId: cus(member.customer_id),
+        }),
+      );
+      if (points > 0) awarded += 1;
+    }
+    if (found.length < BATCH) break;
   }
   return awarded;
 }

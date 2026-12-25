@@ -55,9 +55,13 @@ function order(id: string, customer: string, net: string, paidAt: Date, fulfille
         total_price: { net, gross: net },
         quantity: 1,
         quantity_refunded: 0,
+        quantity_cancelled: 0,
       },
     ],
-    totals: { shipping: { net: '0.00', gross: '0.00' } },
+    totals: {
+      shipping: { net: '0.00', gross: '0.00' },
+      total: { net: '1000.00', gross: '1000.00' },
+    },
     payment: { gift_card_tender: '0.00', store_credit_tender: '0.00' },
     refunds: [],
     placed_at: paidAt.toISOString(),
@@ -91,7 +95,7 @@ beforeAll(async () => {
 afterAll(() => app.stop());
 
 describe('F20.3 guest claim', () => {
-  it('credits a guest order of 20 days ago once the account is claimed (AC-F20-32)', async () => {
+  it('credits a guest order of 40 days ago, less its refund, once the account is claimed (AC-F20-32)', async () => {
     const raw = newId();
     await app.inEnvironment(() =>
       db.execute(sql`insert into customer (id, email) values (${raw}, ${'guest@example.com'})`),
@@ -103,27 +107,46 @@ describe('F20.3 guest claim', () => {
       encodePublicId('ord', newId()),
       customer,
       '80.00',
-      new Date(now.getTime() - 20 * DAY),
-      new Date(now.getTime() - 19 * DAY),
+      new Date(now.getTime() - 40 * DAY),
+      new Date(now.getTime() - 35 * DAY),
     );
+    // A quarter of it was given back before the claim.
+    old.refunds = [
+      {
+        status: 'succeeded',
+        is_settlement: false,
+        reason_code: 'goodwill',
+        adjustment_amount: '0.00',
+        shipping_amount: '0.00',
+        lines: [{ order_line_id: 'orl_0', quantity: 0, amount: '20.00', is_cancellation: false }],
+      },
+    ] as unknown as Order['refunds'];
     const cancelled = {
       id: encodePublicId('ord', newId()),
-      status: 'cancelled',
+      status: 'cancelled' as const,
       paid_at: old.paid_at,
       fulfilled_at: null,
+      delivered_at: null,
     };
     const unpaid = {
       id: encodePublicId('ord', newId()),
-      status: 'unfulfilled',
+      status: 'unfulfilled' as const,
       paid_at: null,
       fulfilled_at: null,
+      delivered_at: null,
     };
     const asked: Date[] = [];
     const reader: GuestOrders = (customerId, since) => {
       expect(customerId).toBe(raw);
       asked.push(since);
       return Promise.resolve([
-        { id: old.id, status: 'fulfilled', paid_at: old.paid_at, fulfilled_at: old.fulfilled_at },
+        {
+          id: old.id,
+          status: 'fulfilled',
+          paid_at: old.paid_at,
+          fulfilled_at: old.fulfilled_at,
+          delivered_at: null,
+        },
         cancelled,
         unpaid,
       ]);
@@ -168,7 +191,7 @@ describe('F20.3 guest claim', () => {
     const member = ok<{ balance_available: number; balance_pending: number }>(
       await call('GET', `/loyalty/member?customer_id=${customer}`),
     );
-    // Fulfilled 19 days ago + 7 fallback days + 14 return days is past: available.
-    expect(member).toMatchObject({ balance_available: 80, balance_pending: 0 });
+    // Fulfilled 35 days ago + 14 fallback days + 14 return days is past: available.
+    expect(member).toMatchObject({ balance_available: 60, balance_pending: 0 });
   });
 });

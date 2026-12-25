@@ -4,18 +4,23 @@ import {
   decodePublicId,
   encodePublicId,
   loyaltyError,
+  orderGet,
   resolveList,
   type LoyaltyEarnRule,
   type loyaltyEarnRuleCreate,
   type loyaltyEarnRuleDelete,
   type loyaltyEarnRuleGet,
   type loyaltyEarnRuleList,
+  type loyaltyEarnRulePreview,
   type loyaltyEarnRuleUpdate,
 } from '@commerce/contracts';
 import { db, eq, inArray, newId, schema, sql } from '@commerce/db';
+import type { z } from 'zod';
 import { diffFields, emit, environmentOf, notFound, writeAudit } from '../attributes/support.js';
-import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
+import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
+import { invoke } from '../gateway/invoke.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
+import { earnFacts, previewPurchase } from './order-earn.js';
 import type { LoyaltyDependencies } from './ports.js';
 
 // F20.4 §5.6 earn rules (part 1): CRUD with the §5.6 consistency checks. The system purchase rule
@@ -130,12 +135,52 @@ export function validateRule(rule: Pick<RuleRow, 'rule_type'> & RuleFields): voi
   }
   if (rule.starts_at && rule.ends_at && rule.ends_at <= rule.starts_at)
     fail('ends_at', 'before_start');
+  // The shop links to it, so only a web page.
+  const url = rule.storefront_action?.['url'];
+  if (url !== undefined && url !== null && url !== '') {
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url) || !URL.canParse(url)) {
+      fail('storefront_action', 'invalid_url');
+    }
+  }
 }
 
 const toDate = (value: string | null | undefined) =>
   value === undefined ? undefined : value === null ? null : new Date(value);
 
-export function earnRuleHandlers(deps: LoyaltyDependencies) {
+/** A new rule's fields with their defaults. */
+function ruleValues(input: z.output<(typeof loyaltyEarnRuleCreate)['input']>) {
+  return {
+    name: input.name,
+    description: input.description ?? null,
+    rule_type: input.rule_type,
+    award_mode: input.award_mode,
+    points_fixed: input.points_fixed ?? null,
+    points_per_unit_override: input.points_per_unit_override ?? null,
+    multiplier: input.multiplier ?? null,
+    scope: input.scope ?? 'order',
+    conditions: (input.conditions ?? {}) as Record<string, unknown>,
+    stacking: input.stacking ?? 'max',
+    priority: input.priority ?? 100,
+    is_active: input.is_active ?? true,
+    starts_at: toDate(input.starts_at) ?? null,
+    ends_at: toDate(input.ends_at) ?? null,
+    cap_count_per_member: input.cap_count_per_member ?? null,
+    cap_points_per_member: input.cap_points_per_member ?? null,
+    cap_period: input.cap_period ?? null,
+    budget_points_total: input.budget_points_total ?? null,
+    // BR-F20-14: non-purchase rules are available at once unless set otherwise.
+    pending_override:
+      input.pending_override ??
+      (input.rule_type === 'purchase' || input.rule_type === 'first_order'
+        ? 'program_default'
+        : 'immediate'),
+    expiry_months_override: input.expiry_months_override ?? null,
+    show_in_storefront: input.show_in_storefront ?? true,
+    storefront_action: input.storefront_action ?? null,
+  } satisfies RuleFields & { rule_type: RuleRow['rule_type'] };
+}
+
+export function earnRuleHandlers(deps: LoyaltyDependencies, handlers: OperationHandlers) {
   async function programOf(environmentId: string) {
     const [program] = await db
       .select()
@@ -220,35 +265,7 @@ export function earnRuleHandlers(deps: LoyaltyDependencies) {
       const environment = environmentOf(context);
       const program = await programOf(environment.id);
       if (program.status === 'archived') throw loyaltyError('LOYALTY_PROGRAM_INACTIVE');
-      const values = {
-        name: input.name,
-        description: input.description ?? null,
-        rule_type: input.rule_type,
-        award_mode: input.award_mode,
-        points_fixed: input.points_fixed ?? null,
-        points_per_unit_override: input.points_per_unit_override ?? null,
-        multiplier: input.multiplier ?? null,
-        scope: input.scope ?? 'order',
-        conditions: (input.conditions ?? {}) as Record<string, unknown>,
-        stacking: input.stacking ?? 'max',
-        priority: input.priority ?? 100,
-        is_active: input.is_active ?? true,
-        starts_at: toDate(input.starts_at) ?? null,
-        ends_at: toDate(input.ends_at) ?? null,
-        cap_count_per_member: input.cap_count_per_member ?? null,
-        cap_points_per_member: input.cap_points_per_member ?? null,
-        cap_period: input.cap_period ?? null,
-        budget_points_total: input.budget_points_total ?? null,
-        // BR-F20-14: non-purchase rules are available at once unless set otherwise.
-        pending_override:
-          input.pending_override ??
-          (input.rule_type === 'purchase' || input.rule_type === 'first_order'
-            ? 'program_default'
-            : 'immediate'),
-        expiry_months_override: input.expiry_months_override ?? null,
-        show_in_storefront: input.show_in_storefront ?? true,
-        storefront_action: input.storefront_action ?? null,
-      } satisfies RuleFields & { rule_type: RuleRow['rule_type'] };
+      const values = ruleValues(input);
       validateRule(values);
       const [row] = await db
         .insert(schema.loyaltyEarnRule)
@@ -309,6 +326,80 @@ export function earnRuleHandlers(deps: LoyaltyDependencies) {
       );
       return presentRule(row);
     }) satisfies OperationHandler<typeof loyaltyEarnRuleUpdate>,
+
+    rulePreview: (async (input, context) => {
+      const environment = environmentOf(context);
+      const program = await programOf(environment.id);
+      const { id, order_id: orderId, ...fields } = input;
+      const saved = id ? await findRule(id) : null;
+      if (saved?.is_system) {
+        throw loyaltyError('LOYALTY_RULE_INVALID', 'id', { reason: 'system_rule' });
+      }
+      if (fields.rule_type !== 'purchase' && fields.rule_type !== 'first_order') {
+        throw loyaltyError('LOYALTY_RULE_INVALID', 'rule_type', { reason: 'not_an_order_rule' });
+      }
+      const values = ruleValues(fields);
+      validateRule(values);
+      const now = new Date();
+      const rule: RuleRow = {
+        id: saved?.id ?? newId(),
+        environment_id: environment.id,
+        program_id: program.id,
+        awarded_points_total: saved?.awarded_points_total ?? 0,
+        awarded_count: saved?.awarded_count ?? 0,
+        is_system: false,
+        metadata: saved?.metadata ?? {},
+        private_metadata: saved?.private_metadata ?? {},
+        version: saved?.version ?? 1,
+        created_at: saved?.created_at ?? now,
+        updated_at: now,
+        created_by_type: 'system',
+        created_by_id: null,
+        updated_by_type: 'system',
+        updated_by_id: null,
+        ...values,
+        // A switched-off rule is previewed as if it were on.
+        is_active: true,
+      };
+      const order = await invoke(handlers, orderGet, { id: orderId }, context);
+      const facts = await earnFacts(handlers, context, program, order, deps, [rule]);
+      const preview = await previewPurchase(program, order, facts, rule, now);
+      if (!preview) throw loyaltyError('LOYALTY_RULE_INVALID', 'order_id', { reason: 'channel' });
+      const { withRule, without, tier } = preview;
+      const total = (entries: { points: number }[]) =>
+        entries.reduce((sum, entry) => sum + entry.points, 0);
+      const names = new Map(
+        (
+          await db
+            .select({ id: schema.loyaltyEarnRule.id, name: schema.loyaltyEarnRule.name })
+            .from(schema.loyaltyEarnRule)
+            .where(eq(schema.loyaltyEarnRule.program_id, program.id))
+        ).map((row) => [row.id, row.name]),
+      );
+      return {
+        order_id: order.id,
+        currency: order.currency,
+        basis_total: (withRule.totalMinor / 100).toFixed(2),
+        tier: tier
+          ? { tier_id: encodePublicId('ltr', tier.id), multiplier: tier.earn_multiplier }
+          : null,
+        applies:
+          withRule.rated.applied_rule_ids.includes(ler(rule.id)) ||
+          withRule.entries.some((entry) => entry.rule?.id === rule.id),
+        points: total(withRule.entries),
+        points_without_rule: total(without.entries),
+        entries: withRule.entries.map((entry) => {
+          const previewed = entry.rule?.id === rule.id;
+          return {
+            rule_id: entry.rule && (!previewed || saved) ? ler(entry.rule.id) : null,
+            name: previewed ? rule.name : (names.get(entry.rule?.id ?? '') ?? ''),
+            points: entry.points,
+            is_previewed: previewed,
+            caps_applied: entry.caps,
+          };
+        }),
+      };
+    }) satisfies OperationHandler<typeof loyaltyEarnRulePreview>,
 
     ruleDelete: (async (input, context) => {
       const before = await findRule(input.id, true);

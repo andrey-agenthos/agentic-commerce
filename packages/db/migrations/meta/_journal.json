@@ -866,8 +866,8 @@
     {
       "idx": 123,
       "version": "7",
-      "when": 1798190790435,
-      "tag": "0123_loyalty_guest_claim",
+      "when": 1798191755030,
+      "tag": "0123_loyalty_earning",
       "breakpoints": true
     }
   ]

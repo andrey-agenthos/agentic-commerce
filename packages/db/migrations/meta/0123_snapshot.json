@@ -1,5 +1,5 @@
 {
-  "id": "b07bdb6d-3701-436b-b55c-f2ef036daf97",
+  "id": "521440a3-0bc6-4cd5-8de9-8215bc65eb00",
   "prevId": "b89153bd-43db-49fc-9233-24a393fc32a8",
   "version": "7",
   "dialect": "postgresql",
@@ -87422,7 +87422,7 @@
       "checkConstraints": {
         "loyalty_event_work_kind": {
           "name": "loyalty_event_work_kind",
-          "value": "\"loyalty_event_work\".\"kind\" in ('review_published', 'review_removed', 'newsletter_opt_in', 'guest_claim')"
+          "value": "\"loyalty_event_work\".\"kind\" in ('review_published', 'review_removed', 'newsletter_opt_in', 'guest_claim', 'order_history')"
         }
       },
       "isRLSEnabled": false
@@ -87662,6 +87662,19 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "inactivity_warning_on": {
+          "name": "inactivity_warning_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "inactivity_warnings_sent": {
+          "name": "inactivity_warnings_sent",
+          "type": "smallint[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
         },
         "birth_date_changed_at": {
           "name": "birth_date_changed_at",
@@ -88087,7 +88100,7 @@
       "checkConstraints": {
         "loyalty_order_work_kind": {
           "name": "loyalty_order_work_kind",
-          "value": "\"loyalty_order_work\".\"kind\" in ('paid', 'fulfilled', 'delivered', 'cancelled', 'refunded')"
+          "value": "\"loyalty_order_work\".\"kind\" in ('paid', 'fulfilled', 'delivered', 'cancelled', 'refunded', 'edited')"
         }
       },
       "isRLSEnabled": false

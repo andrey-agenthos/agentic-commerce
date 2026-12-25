@@ -275,6 +275,9 @@ export const loyaltyMember = pgTable(
     next_expiry_on: date('next_expiry_on'),
     next_expiry_points: integer('next_expiry_points'),
     last_activity_at: timestamptz('last_activity_at'),
+    // The inactivity expiry date the member was warned about, and the offsets (days) sent for it.
+    inactivity_warning_on: date('inactivity_warning_on'),
+    inactivity_warnings_sent: smallint('inactivity_warnings_sent').array().notNull().default([]),
     birth_date_changed_at: timestamptz('birth_date_changed_at'),
     last_birthday_award_year: smallint('last_birthday_award_year'),
     first_order_awarded: boolean('first_order_awarded').notNull().default(false),
@@ -482,6 +485,7 @@ export const LOYALTY_ORDER_WORK_KINDS = [
   'delivered',
   'cancelled',
   'refunded',
+  'edited',
 ] as const;
 export type LoyaltyOrderWorkKind = (typeof LOYALTY_ORDER_WORK_KINDS)[number];
 
@@ -602,6 +606,7 @@ export const LOYALTY_EVENT_WORK_KINDS = [
   'review_removed',
   'newsletter_opt_in',
   'guest_claim',
+  'order_history',
 ] as const;
 export type LoyaltyEventWorkKind = (typeof LOYALTY_EVENT_WORK_KINDS)[number];
 

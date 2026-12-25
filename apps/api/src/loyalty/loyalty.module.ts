@@ -1,4 +1,5 @@
 import {
+  storefrontLoyaltyClaimSocial,
   storefrontLoyaltyEnroll,
   storefrontLoyaltyLedger,
   storefrontLoyaltyMe,
@@ -6,6 +7,7 @@ import {
   storefrontLoyaltyProgram,
   loyaltyEarnRuleCreate,
   loyaltyEarnRuleDelete,
+  loyaltyEarnRulePreview,
   loyaltyEarnRuleGet,
   loyaltyEarnRuleList,
   loyaltyEarnRuleUpdate,
@@ -144,12 +146,13 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(loyaltyMemberOptOut, h.memberOptOut);
     this.handlers.implement(loyaltyPointsAdjust, h.pointsAdjust);
     this.handlers.implement(loyaltyLedgerList, h.ledgerList);
-    const rules = earnRuleHandlers(this.deps);
+    const rules = earnRuleHandlers(this.deps, this.handlers);
     this.handlers.implement(loyaltyEarnRuleList, rules.ruleList);
     this.handlers.implement(loyaltyEarnRuleGet, rules.ruleGet);
     this.handlers.implement(loyaltyEarnRuleCreate, rules.ruleCreate);
     this.handlers.implement(loyaltyEarnRuleUpdate, rules.ruleUpdate);
     this.handlers.implement(loyaltyEarnRuleDelete, rules.ruleDelete);
+    this.handlers.implement(loyaltyEarnRulePreview, rules.rulePreview);
     const tiers = tierHandlers(this.deps, this.handlers);
     this.handlers.implement(loyaltyTierList, tiers.tierList);
     this.handlers.implement(loyaltyTierGet, tiers.tierGet);
@@ -206,6 +209,7 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(storefrontLoyaltyProgram, h.storefrontProgram);
     this.handlers.implement(storefrontLoyaltyMe, h.storefrontMe);
     this.handlers.implement(storefrontLoyaltyEnroll, h.storefrontEnroll);
+    this.handlers.implement(storefrontLoyaltyClaimSocial, h.storefrontClaimSocial);
     this.handlers.implement(storefrontLoyaltyOptOut, h.storefrontOptOut);
     this.handlers.implement(storefrontLoyaltyLedger, h.storefrontLedger);
   }
