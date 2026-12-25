@@ -110,6 +110,7 @@ import { Route as OrgSlugStoreSlugEnvSlugPromotionsIndexRouteImport } from './ro
 import { Route as OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.promotions.$promotionId'
 import { Route as OrgSlugStoreSlugEnvSlugPromotionsCalendarRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.promotions.calendar'
 import { Route as OrgSlugStoreSlugEnvSlugPromotionsNewRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.promotions.new'
+import { Route as OrgSlugStoreSlugEnvSlugPromotionsSimulatorRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.promotions.simulator'
 import { Route as OrgSlugStoreSlugEnvSlugReturnsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.returns.index'
 import { Route as OrgSlugStoreSlugEnvSlugReturnsReturnIdRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.returns.$returnId'
 import { Route as OrgSlugStoreSlugEnvSlugSettingsIndexRouteImport } from './routes/$orgSlug.$storeSlug.$envSlug.settings.index'
@@ -753,6 +754,12 @@ const OrgSlugStoreSlugEnvSlugPromotionsNewRoute =
     path: '/promotions/new',
     getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
   } as any)
+const OrgSlugStoreSlugEnvSlugPromotionsSimulatorRoute =
+  OrgSlugStoreSlugEnvSlugPromotionsSimulatorRouteImport.update({
+    id: '/promotions/simulator',
+    path: '/promotions/simulator',
+    getParentRoute: () => OrgSlugStoreSlugEnvSlugRoute,
+  } as any)
 const OrgSlugStoreSlugEnvSlugReturnsIndexRoute =
   OrgSlugStoreSlugEnvSlugReturnsIndexRouteImport.update({
     id: '/returns/',
@@ -1276,6 +1283,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId': typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/calendar': typeof OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/new': typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/promotions/simulator': typeof OrgSlugStoreSlugEnvSlugPromotionsSimulatorRoute
   '/$orgSlug/$storeSlug/$envSlug/returns/$returnId': typeof OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/customer-data': typeof OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute
@@ -1447,6 +1455,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId': typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/calendar': typeof OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/new': typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/promotions/simulator': typeof OrgSlugStoreSlugEnvSlugPromotionsSimulatorRoute
   '/$orgSlug/$storeSlug/$envSlug/returns/$returnId': typeof OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/customer-data': typeof OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute
@@ -1623,6 +1632,7 @@ export interface FileRoutesById {
   '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId': typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/calendar': typeof OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute
   '/$orgSlug/$storeSlug/$envSlug/promotions/new': typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
+  '/$orgSlug/$storeSlug/$envSlug/promotions/simulator': typeof OrgSlugStoreSlugEnvSlugPromotionsSimulatorRoute
   '/$orgSlug/$storeSlug/$envSlug/returns/$returnId': typeof OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/branding': typeof OrgSlugStoreSlugEnvSlugSettingsBrandingRoute
   '/$orgSlug/$storeSlug/$envSlug/settings/customer-data': typeof OrgSlugStoreSlugEnvSlugSettingsCustomerDataRoute
@@ -1800,6 +1810,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/calendar'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/new'
+    | '/$orgSlug/$storeSlug/$envSlug/promotions/simulator'
     | '/$orgSlug/$storeSlug/$envSlug/returns/$returnId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/customer-data'
@@ -1971,6 +1982,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/calendar'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/new'
+    | '/$orgSlug/$storeSlug/$envSlug/promotions/simulator'
     | '/$orgSlug/$storeSlug/$envSlug/returns/$returnId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/customer-data'
@@ -2146,6 +2158,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/calendar'
     | '/$orgSlug/$storeSlug/$envSlug/promotions/new'
+    | '/$orgSlug/$storeSlug/$envSlug/promotions/simulator'
     | '/$orgSlug/$storeSlug/$envSlug/returns/$returnId'
     | '/$orgSlug/$storeSlug/$envSlug/settings/branding'
     | '/$orgSlug/$storeSlug/$envSlug/settings/customer-data'
@@ -2965,6 +2978,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsNewRouteImport
       parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
     }
+    '/$orgSlug/$storeSlug/$envSlug/promotions/simulator': {
+      id: '/$orgSlug/$storeSlug/$envSlug/promotions/simulator'
+      path: '/promotions/simulator'
+      fullPath: '/$orgSlug/$storeSlug/$envSlug/promotions/simulator'
+      preLoaderRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsSimulatorRouteImport
+      parentRoute: typeof OrgSlugStoreSlugEnvSlugRoute
+    }
     '/$orgSlug/$storeSlug/$envSlug/returns/': {
       id: '/$orgSlug/$storeSlug/$envSlug/returns/'
       path: '/returns'
@@ -3718,6 +3738,7 @@ interface OrgSlugStoreSlugEnvSlugRouteChildren {
   OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsPromotionIdRoute
   OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute
   OrgSlugStoreSlugEnvSlugPromotionsNewRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsNewRoute
+  OrgSlugStoreSlugEnvSlugPromotionsSimulatorRoute: typeof OrgSlugStoreSlugEnvSlugPromotionsSimulatorRoute
   OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute: typeof OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute
   OrgSlugStoreSlugEnvSlugTemplatesTemplateIdRoute: typeof OrgSlugStoreSlugEnvSlugTemplatesTemplateIdRoute
   OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute: typeof OrgSlugStoreSlugEnvSlugUpgradeFeatureRoute
@@ -3855,6 +3876,8 @@ const OrgSlugStoreSlugEnvSlugRouteChildren: OrgSlugStoreSlugEnvSlugRouteChildren
       OrgSlugStoreSlugEnvSlugPromotionsCalendarRoute,
     OrgSlugStoreSlugEnvSlugPromotionsNewRoute:
       OrgSlugStoreSlugEnvSlugPromotionsNewRoute,
+    OrgSlugStoreSlugEnvSlugPromotionsSimulatorRoute:
+      OrgSlugStoreSlugEnvSlugPromotionsSimulatorRoute,
     OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute:
       OrgSlugStoreSlugEnvSlugReturnsReturnIdRoute,
     OrgSlugStoreSlugEnvSlugTemplatesTemplateIdRoute:

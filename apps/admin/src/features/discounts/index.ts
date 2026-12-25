@@ -6,6 +6,8 @@ export { PromotionsCalendarPage } from './pages/promotions-calendar-page';
 export { VouchersPage } from './pages/vouchers-page';
 export { VoucherPage } from './pages/voucher-page';
 export { VoucherCreatePage } from './pages/voucher-create-page';
+export { SimulatorPage } from './pages/simulator-page';
+export { simulatorMessages } from './lib/simulator-messages';
 export { DiscountSettingsPage } from './pages/discount-settings-page';
 export { discountSettingsQuery, promotionCalendarQuery, promotionQuery } from './api/queries';
 export { discountsMessages, discountSettingsMessages } from './lib/messages';
@@ -17,6 +19,7 @@ export { PredicateBuilder, type ChannelRef } from './components/predicate-builde
 export {
   promotionCalendarSearchSchema,
   promotionCreateSearchSchema,
+  simulatorSearchSchema,
   voucherCreateSearchSchema,
   voucherSearchSchema,
 } from './lib/search-schemas';
@@ -29,6 +32,7 @@ export {
   emptyDraft,
   readinessIssues,
 } from './lib/builder';
+export { emptyForm, formProblems, normalizeCode, toSimulateInput } from './lib/simulator';
 export { barsOf, periodOf, shiftPeriod } from './lib/calendar';
 export {
   ALL_PRODUCTS,

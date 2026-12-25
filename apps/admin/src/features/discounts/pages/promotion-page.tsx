@@ -37,6 +37,7 @@ import {
 } from '../lib/builder';
 import { builderMessages as b } from '../lib/builder-messages';
 import { discountsMessages as m } from '../lib/messages';
+import { simulatorMessages } from '../lib/simulator-messages';
 
 const route = getRouteApi('/$orgSlug/$storeSlug/$envSlug/promotions/$promotionId');
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
@@ -204,6 +205,17 @@ export function PromotionPage() {
         title={promotion.name}
         actions={
           <div className="flex gap-2">
+            <Button
+              onClick={() => {
+                void router.navigate({
+                  to: '/$orgSlug/$storeSlug/$envSlug/promotions/simulator',
+                  params,
+                  search: { promotion: promotion.id },
+                });
+              }}
+            >
+              {t(simulatorMessages.test)}
+            </Button>
             <Button
               onClick={() => {
                 setTranslating(true);
