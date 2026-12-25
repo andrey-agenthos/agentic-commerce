@@ -5,6 +5,15 @@ import { z } from 'zod';
 import { registry } from './registry.js';
 
 const LocalDate = z.iso.date();
+/** The range and filters every search analytics operation takes. */
+const RangeShape = {
+  from: LocalDate.optional(),
+  to: LocalDate.optional(),
+  /** Without `from`: the last `days` days up to `to` (default 30). */
+  days: z.number().int().min(1).max(92).optional(),
+  channel: z.string().min(1).max(100).optional(),
+  locale: z.string().min(2).max(35).optional(),
+};
 
 const SearchKpisSchema = z.object({
   searches: z.number().int(),
@@ -44,12 +53,7 @@ export const searchAnalyticsSummary = registry.define({
   summary:
     'Searches of a date range (store-local days, at most 92; without `from` the last `days`, default 30, up to `to`, default today): totals with the same-length previous period, top queries, zero-result queries and low-CTR queries (CTR under 5 % with at least 50 searches; empty until click attribution), each with suggested actions as data. Bot traffic and later result pages are not counted. Filter by channel and locale.',
   input: z.object({
-    from: LocalDate.optional(),
-    to: LocalDate.optional(),
-    /** Without `from`: the last `days` days up to `to` (default 30). */
-    days: z.number().int().min(1).max(92).optional(),
-    channel: z.string().min(1).max(100).optional(),
-    locale: z.string().min(2).max(35).optional(),
+    ...RangeShape,
     limit: z.number().int().min(1).max(100).optional(),
   }),
   output: z.object({
@@ -64,3 +68,91 @@ export const searchAnalyticsSummary = registry.define({
   permissions: ['analytics:read'],
   http: { method: 'POST', path: '/search-analytics/summary' },
 });
+
+export const SearchFilterUseSchema = z.object({
+  /** The facet key, or a built-in filter (`brand_ids`, `purchasable_only`…). */
+  key: z.string(),
+  searches: z.number().int(),
+});
+
+export const searchAnalyticsQuery = registry.define({
+  name: 'search_analytics.query',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Get the search analytics of one query',
+  summary:
+    'One normalized query in a date range (as `search_analytics.summary` takes it): its totals, searches per day, the filters shoppers used with it, the merchandising rules applied, and the queries it was corrected to. Bot traffic and later result pages are not counted.',
+  input: z.object({ query: z.string().trim().min(1).max(200), ...RangeShape }),
+  output: z.object({
+    query: z.string(),
+    from: LocalDate,
+    to: LocalDate,
+    totals: SearchKpisSchema,
+    /** Every day of the range, days without searches included. */
+    days: z.array(
+      z.object({
+        date: LocalDate,
+        searches: z.number().int(),
+        zero_result_searches: z.number().int(),
+      }),
+    ),
+    filters: z.array(SearchFilterUseSchema),
+    rules: z.array(
+      z.object({
+        id: z.string(),
+        /** Null when the rule was deleted. */
+        name: z.string().nullable(),
+        searches: z.number().int(),
+      }),
+    ),
+    corrected_to: z.array(z.object({ query: z.string(), searches: z.number().int() })),
+  }),
+  permissions: ['analytics:read'],
+  http: { method: 'POST', path: '/search-analytics/query' },
+});
+export type SearchAnalyticsQuery = z.infer<typeof searchAnalyticsQuery.output>;
+
+const BrowseContextShape = {
+  type: z.enum(['category', 'collection', 'brand', 'all']),
+  /** Null for `all` (the whole channel). */
+  id: z.string().nullable(),
+  /** Null for `all`, and when the category, collection or brand no longer exists or is hidden. */
+  name: z.string().nullable(),
+};
+
+export const searchAnalyticsBrowse = registry.define({
+  name: 'search_analytics.browse',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Summarize browse analytics',
+  summary:
+    'Category, collection and brand listings of a date range (as `search_analytics.summary` takes it): how often each was opened, how often with filters, the filters used most, and the filter combinations that found nothing. Counted from logged listings: `sample_rate` is the share the search settings log. Bot traffic and later pages are not counted.',
+  input: z.object({ ...RangeShape, limit: z.number().int().min(1).max(100).optional() }),
+  output: z.object({
+    from: LocalDate,
+    to: LocalDate,
+    /** `query_log.browse_sample_rate`, 0 when browse logging is off. */
+    sample_rate: z.number(),
+    contexts: z.array(
+      z.object({
+        ...BrowseContextShape,
+        views: z.number().int(),
+        filtered_views: z.number().int(),
+        zero_result_views: z.number().int(),
+        /** At most 5, the most used first. */
+        top_filters: z.array(SearchFilterUseSchema),
+      }),
+    ),
+    zero_result_filters: z.array(
+      z.object({
+        ...BrowseContextShape,
+        filters: z.array(z.object({ key: z.string(), values: z.array(z.string()) })),
+        views: z.number().int(),
+        last_seen: LocalDate,
+      }),
+    ),
+  }),
+  permissions: ['analytics:read'],
+  http: { method: 'POST', path: '/search-analytics/browse' },
+});
+export type SearchAnalyticsBrowse = z.infer<typeof searchAnalyticsBrowse.output>;

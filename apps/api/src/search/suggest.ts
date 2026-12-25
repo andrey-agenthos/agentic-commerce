@@ -46,7 +46,7 @@ export function matchesPrefix(name: string, prefix: string): boolean {
   );
 }
 
-type Node = {
+export type CategoryTreeNode = {
   id: string;
   name: string;
   slug: string;
@@ -55,10 +55,13 @@ type Node = {
   children: unknown[];
 };
 
-function flatten(nodes: readonly Node[], path: string[] = []): { node: Node; path: string[] }[] {
+export function flattenCategories(
+  nodes: readonly CategoryTreeNode[],
+  path: string[] = [],
+): { node: CategoryTreeNode; path: string[] }[] {
   return nodes.flatMap((node) => {
     const here = [...path, node.name];
-    return [{ node, path: here }, ...flatten(node.children as Node[], here)];
+    return [{ node, path: here }, ...flattenCategories(node.children as CategoryTreeNode[], here)];
   });
 }
 
@@ -134,7 +137,7 @@ export function suggestHandler(
         { ...where, max_depth: 5, with_counts: true },
         context,
       );
-      return flatten(tree.items as Node[])
+      return flattenCategories(tree.items as CategoryTreeNode[])
         .filter(({ node }) => matchesPrefix(node.name, input.q))
         .sort((a, b) => (b.node.product_count ?? 0) - (a.node.product_count ?? 0))
         .slice(0, limit('categories'))

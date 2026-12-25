@@ -79,15 +79,25 @@ export async function categorySubtree(categoryId: string) {
   return found.rows.map((row) => row.id);
 }
 
-/** F22.5 facets: the names of visible categories (raw ids) in a locale. */
-export async function searchCategoryNames(ids: readonly string[], locale: string) {
-  const out = new Map<string, string>();
+/** F22 facets: the names and id paths (root first, itself last) of visible categories (raw ids). */
+export async function searchCategoryNodes(ids: readonly string[], locale: string) {
+  const out = new Map<string, { name: string; path: string[] }>();
   if (ids.length === 0) return out;
-  const found = await db.execute<{ id: string; name: string; t_name: string | null }>(sql`
-    select c.id, c.name, t.name as t_name from category c
+  const found = await db.execute<{
+    id: string;
+    name: string;
+    path: string;
+    t_name: string | null;
+  }>(sql`
+    select c.id, c.name, c.path, t.name as t_name from category c
     left join category_translation t
       on t.category_id = c.id and t.locale = ${locale} and t.status = 'published'
     where c.id = any(${sql.param([...ids])}::uuid[]) and c.is_visible`);
-  for (const row of found.rows) out.set(row.id, row.t_name ?? row.name);
+  for (const row of found.rows) {
+    out.set(row.id, {
+      name: row.t_name ?? row.name,
+      path: row.path.split('/').filter((part) => part.length > 0),
+    });
+  }
   return out;
 }

@@ -291,7 +291,9 @@ On main. Small leftovers are in the "as built" notes of the feature spec.
 - F22.3 Document projection & full rebuild
 - F22.4 Incremental indexing
 - F22.5 Storefront search & list core
+- F22.6 Facets
 - F22.7 Merchandising & preview
+- F22.8 Synonyms, stop words, typo, zero results, suggestions
 - F22.25 Search settings UI
 
 ### F24 Integrations
@@ -501,9 +503,7 @@ On main and usable, without the parts listed here.
 
 | Slice | Still missing |
 |---|---|
-| F22.6 Facets | Hierarchical category facet |
-| F22.8 Synonyms, stop words, typo, zero results, suggestions | Popular queries as "did you mean" candidates |
-| F22.10 Query log & search analytics | Click and order attribution, Browse tab, query detail, erasure on customer deletion |
+| F22.10 Query log & search analytics | Click, add-to-cart and order attribution (needs the storefront event tracking of F19) |
 | F22.13 Analytics foundation: ledger & order facts | Order facts, exchange rates, refunds |
 | F22.14 Daily rollups & jobs | Daily sales and customer totals |
 

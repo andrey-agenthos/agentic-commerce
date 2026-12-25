@@ -29,6 +29,7 @@ export const CONSUMER_KEYS = [
   'collection_membership',
   'inventory_availability',
   'inventory_privacy',
+  'search_privacy',
   'layout_cleanup',
   'discount_catalog',
   'channel_price_rules',

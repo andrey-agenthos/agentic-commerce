@@ -97,7 +97,10 @@ export type FacetRequest =
 
 export type SortClause = { path: string; direction: 'asc' | 'desc' } | { relevance: true };
 
-/** One query token with the terms it expands to (synonyms, BR-F22-021); the token itself first. */
+/**
+ * One query token with the terms it expands to (synonyms, BR-F22-021). A `text` of several words
+ * (a synonym's phrase) matches documents with all of them; an expansion of several as a phrase.
+ */
 export type QueryToken = { text: string; expansions?: string[] };
 
 export type SearchRequest = {

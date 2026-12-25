@@ -255,12 +255,15 @@ type RedirectValues = {
   ends_at: string;
 };
 
-function RedirectSheet({
+export function RedirectSheet({
   redirect,
+  queries,
   onClose,
   onOpen,
 }: {
   redirect: SearchRedirect | null;
+  /** A new redirect of these queries (Search insights). */
+  queries?: readonly string[];
   onClose: (saved: boolean) => void;
   onOpen: (redirect: SearchRedirect) => void;
 }) {
@@ -272,8 +275,8 @@ function RedirectSheet({
   const [error, setError] = useState<{ text: string; conflictId?: string } | null>(null);
   const { control, handleSubmit, register, formState } = useForm<RedirectValues>({
     defaultValues: {
-      name: redirect?.name ?? '',
-      queries: redirect?.queries ?? [],
+      name: redirect?.name ?? queries?.[0] ?? '',
+      queries: redirect?.queries ?? [...(queries ?? [])],
       match_type: redirect?.match_type ?? 'exact',
       target_type: redirect?.target_type ?? 'category',
       target_id: redirect?.target_id ?? '',

@@ -203,8 +203,9 @@ async function environmentsWithOldRows(before: Date) {
 }
 
 /**
- * §5.2.8: rebuilds `analytics_daily_search` for the store's yesterday and today from the log
- * (bot rows left out). Only first pages count: a later page of the same search is not another
+ * §5.2.8: recounts `analytics_daily_search` for the store's yesterday and today from the log
+ * (bot rows left out). Log rows only grow in that time, so rows are updated in place; sessions
+ * never go down, because an erased customer's rows lose theirs (BR-F22-049 keeps aggregates). Only first pages count: a later page of the same search is not another
  * search. Returns the environments rebuilt.
  */
 export async function rollupSearchQueries(options: {
@@ -226,9 +227,6 @@ export async function rollupSearchQueries(options: {
         const zone = await options.timezone(item.environment_id);
         const from = localDateIn(new Date(now.getTime() - DAY_MS), zone);
         await db.execute(sql`
-          delete from analytics_daily_search
-          where environment_id = ${item.environment_id} and local_date >= ${from}::date`);
-        await db.execute(sql`
           insert into analytics_daily_search (
             environment_id, local_date, channel_id, locale, query_normalized, source,
             searches, unique_sessions, zero_result_searches, searches_with_click, clicks,
@@ -248,7 +246,20 @@ export async function rollupSearchQueries(options: {
             and not is_bot
             and page = 1
             and source in ('search', 'browse', 'suggest')
-          group by 1, 2, 3, 4, 5, 6`);
+          group by 1, 2, 3, 4, 5, 6
+          on conflict (environment_id, local_date, channel_id, locale, query_normalized, source)
+          do update set
+            searches = excluded.searches,
+            unique_sessions = greatest(analytics_daily_search.unique_sessions, excluded.unique_sessions),
+            zero_result_searches = excluded.zero_result_searches,
+            searches_with_click = excluded.searches_with_click,
+            clicks = excluded.clicks,
+            sum_first_click_position = excluded.sum_first_click_position,
+            searches_with_add_to_cart = excluded.searches_with_add_to_cart,
+            orders = excluded.orders,
+            revenue_rc = excluded.revenue_rc,
+            sum_result_count = excluded.sum_result_count,
+            redirects = excluded.redirects`);
       },
     );
   }
@@ -309,22 +320,21 @@ function wordStart(text: string, prefix: string): number {
   return -1;
 }
 
-/**
- * §8.8 / BR-F22-028: the channel's popular queries starting a word with `prefix`, at most
- * `limit`, from `analytics_daily_search` of the last 30 days. Runs in the request's scope.
- */
-export async function popularQueries(input: {
+type PopularScope = {
   environmentId: string;
   channelId: string;
   locale: string;
-  prefix: string;
-  limit: number;
   minFrequency: number;
   blocklist: readonly string[];
   now: Date;
-}): Promise<{ text: string; highlight: string; count_30d: number }[]> {
-  const wanted = fold(input.prefix).trim();
-  if (wanted === '' || input.limit === 0) return [];
+};
+
+/**
+ * BR-F22-028: the channel's popular queries of the last 30 days, best first, from
+ * `analytics_daily_search`; blocklisted ones and those with personal data left out. Runs in the
+ * request's scope; the list is held for 10 minutes.
+ */
+export async function popularCandidates(input: PopularScope): Promise<Popular[]> {
   const key = `${input.environmentId}|${input.channelId}|${input.locale}|${input.minFrequency}`;
   let held = popularCache.get(key);
   if (!held || held.until <= Date.now()) {
@@ -353,10 +363,19 @@ export async function popularQueries(input: {
     popularCache.set(key, held);
   }
   const blocked = new Set(input.blocklist.map((entry) => fold(entry).trim()));
+  return held.items.filter((item) => !blocked.has(fold(item.text)) && !hasPersonalData(item.text));
+}
+
+/** §8.8: the popular queries starting a word with `prefix`, at most `limit`. */
+export async function popularQueries(
+  input: PopularScope & { prefix: string; limit: number },
+): Promise<{ text: string; highlight: string; count_30d: number }[]> {
+  const wanted = fold(input.prefix).trim();
+  if (wanted === '' || input.limit === 0) return [];
+  const items = await popularCandidates(input);
   const out: { text: string; highlight: string; count_30d: number }[] = [];
-  for (const item of held.items) {
+  for (const item of items) {
     if (out.length >= input.limit) break;
-    if (blocked.has(fold(item.text)) || hasPersonalData(item.text)) continue;
     const start = wordStart(item.text, wanted);
     if (start === -1) continue;
     out.push({

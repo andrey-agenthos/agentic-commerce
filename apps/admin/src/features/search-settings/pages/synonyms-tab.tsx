@@ -284,11 +284,14 @@ type SynonymValues = {
   note: string;
 };
 
-function SynonymDialog({
+export function SynonymDialog({
   synonym,
+  queries,
   onClose,
 }: {
   synonym: SearchSynonym | null;
+  /** A new one-way set for these queries (Search insights). */
+  queries?: readonly string[];
   onClose: (saved: boolean) => void;
 }) {
   const t = useT();
@@ -298,9 +301,9 @@ function SynonymDialog({
   const [error, setError] = useState<string | null>(null);
   const { control, handleSubmit, formState } = useForm<SynonymValues>({
     defaultValues: {
-      type: synonym?.type ?? 'equivalent',
+      type: synonym?.type ?? (queries === undefined ? 'equivalent' : 'one_way'),
       terms: synonym?.terms ?? [],
-      input_terms: synonym?.input_terms ?? [],
+      input_terms: synonym?.input_terms ?? [...(queries ?? [])],
       synonyms: synonym?.synonyms ?? [],
       locale: synonym?.locale ?? '',
       is_enabled: synonym?.is_enabled ?? true,

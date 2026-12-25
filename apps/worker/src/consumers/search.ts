@@ -405,3 +405,30 @@ export const searchIndexingConsumer: ConsumerDefinition = {
     });
   },
 };
+
+/**
+ * BR-F22-049 (F22.10): when F14 has erased a customer, their searches lose the person: the rows
+ * they made signed in, and the rows of the same visitors signed out. The rows stay, so the daily
+ * aggregates do too. A deletion still in its grace period carries no `erased` and changes nothing.
+ */
+export const searchPrivacyConsumer: ConsumerDefinition = {
+  key: 'search_privacy',
+  types: ['customer.deleted'],
+  async handle(envelope, { scope }) {
+    if (scope.kind !== 'environment') return;
+    const data = (envelope.data ?? {}) as { erased?: unknown };
+    if (data.erased !== true) return;
+    const raw = envelope.subject.id;
+    const customerId = raw.startsWith('cus_') ? decodePublicId('cus', raw) : raw;
+    await runInScope(scope, async () => {
+      await db.execute(sql`
+        with visitors as (
+          select distinct visitor_id from search_query_log
+          where customer_id = ${customerId}::uuid and visitor_id is not null)
+        update search_query_log set
+          customer_id = null, visitor_id = null, session_id = null, ip_truncated = null
+        where customer_id = ${customerId}::uuid
+          or (customer_id is null and session_id in (select visitor_id from visitors))`);
+    });
+  },
+};
