@@ -163,6 +163,7 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
     }),
     node('merchandising', '/merchandising', 'merchandising:read', {
       children: [
+        node('merchandising_suggestions', '/merchandising/suggestions', 'merchandising:read'),
         node('relation_rules', '/merchandising/rules', 'merchandising:read'),
         node('placements', '/merchandising/placements', 'merchandising:read'),
         node('merchandising_settings', '/merchandising/settings', 'merchandising:read'),

@@ -2236,7 +2236,7 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
 **Merchandising page as built (with F11.15/F11.16).** `/merchandising` is one page with tabs, following the F25 short-sidebar pattern: *Overview* · *Relation rules* (§12.4) · *Placements* (§12.6); related products stay under Products › More (§12.1 on its own page until the product page takes the card). The Overview is a light §12.9 built from existing operations only: active and suggested relation counts (`relation.list` with `include_total`), rules and placements with how many are active and how many experiments run, the five latest job runs, and links to create a rule or a placement. With it `merchandising` is no longer `planned`.
 
 Not built yet:
-- §12.3 suggestions inbox (F11.12, after the AI slices F11.10/F11.11); suggested relations are reviewed per product on the related-products page.
+- The rest of the §12.3 suggestions inbox (see the F11.12 note below).
 - §12.7 merchandising analytics (F11.9, needs F19 event tracking).
 - The §12.8 sections the engine does not read yet (see the F11.18 note below).
 - The full §12.9 health checklist: share of products with ≥ 3 complements, products without relations, opportunities and the AI budget (F11.18, and F11.11 for the budget).
@@ -2266,6 +2266,29 @@ Not built yet:
 
   Saving sends only the changed sections with the version read. The page is read-only without `merchandising:write`.
 - **Not built (part 2).** The F19 email helper (BR-F11-29/AC-F11-29) waits for F19. The full §12.9 health checklist (complement coverage, products without relations, opportunities) needs a coverage read across the catalog, and comes with the remaining overview work.
+
+**F11.12 part 1 as built: suggestions inbox.** Admin only: no new operation, migration or event. It is `apps/admin/src/features/merchandising/pages/suggestions-page.tsx` over `relation.list`, `relation.approve`, `relation.reject` and `copurchase.run`.
+
+- **Place.** `/merchandising/suggestions` is the *Suggestions* tab of the Merchandising page (navigation child `merchandising_suggestions`, before *Relation rules*). The overview's "Suggestions to review" tile links to it.
+- **Tabs.** Each tab is the `source` in the URL, and each shows `status = suggested`:
+  - *All suggestions*;
+  - *Co-purchase* (`origin_detail = copurchase`);
+  - *Co-view (alternatives)* (`origin_detail = coview`);
+  - *Rules (review mode)* (`origin = rule`);
+  - *AI* (`origin = ai`, empty until F11.10/F11.11).
+- **Filters.** Relation type and score at least 0.25, 0.5 or 0.75. Rows are ordered by score, highest first, 50 per page with *Show more*.
+- **Columns.** Product, suggested product, type, origin and score, and when it was suggested.
+- **Actions.**
+  - Row actions are Approve and Reject; Reject opens a dialog for the rejection reason (BR-F11-07 tombstones).
+  - Bulk: Approve selected and Reject selected (one call, up to the 500 ids an operation takes).
+  - The toast counts what went through and names the first refusal.
+- **Empty and read-only.** The empty state offers *Recompute co-purchase*. Without `merchandising:write` there are no checkboxes or actions.
+- **Not built (part 2, with F11.11).**
+  - Conflicts and Underperforming tabs; Change type.
+  - The evidence hover card (`relation.evidence`).
+  - Grouping by source product; keyboard shortcuts.
+  - Approve all ≥ confidence; source/target category, date and channel filters.
+  - The header insights (approval rate by origin, adaptive thresholds, AI budget).
 
 ---
 
