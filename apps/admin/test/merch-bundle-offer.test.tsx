@@ -216,7 +216,7 @@ describe('bundle offer wizard (F11 §12.5)', () => {
           anchor: { kind: 'product', product_id: 'prd_suit' },
           groups: [{ product_ids: ['prd_tie'], label: 'Silk tie' }],
           reward: { kind: 'percent_all', percent: 5 },
-          channel_ids: [],
+          channel_ids: ['chn_pl_prod'],
           combines_with_catalogue: false,
           storefront_label: 'Save 5 %',
           placements: ['pdp_bundle_offer', 'cart_fbt'],

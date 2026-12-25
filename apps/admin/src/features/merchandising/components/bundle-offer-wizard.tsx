@@ -226,7 +226,8 @@ export function BundleOfferWizard({
         ...(anchorKind === 'product' ? {} : { anchor_label: anchorLabel.trim() }),
         groups,
         reward,
-        channel_ids: channelIds,
+        // A promotion runs only in the channels it names, so "every channel" is spelled out.
+        channel_ids: offerChannels.map((channel) => channel.id),
         combines_with_catalogue: combines,
         ...(label.trim() === '' ? {} : { storefront_label: label.trim() }),
         placements,
