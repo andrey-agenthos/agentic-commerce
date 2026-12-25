@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   ApiError,
   encodePublicId,
@@ -61,6 +61,13 @@ import {
   type Trigger,
 } from './merchandising.js';
 import type { SearchSegments } from './ports.js';
+import {
+  isBotAgent,
+  maskQuery,
+  truncateIp,
+  userAgentFamily,
+  type QueryLogWriter,
+} from './query-log.js';
 import { stopWordsFor } from './stop-words.js';
 import { normalizeQuery, rawId } from './support.js';
 
@@ -78,6 +85,20 @@ export const MAX_QUERY_TOKENS = 32;
 export const MAX_SYNONYM_EXPANSIONS = 50;
 /** BR-F22-017: pins apply to page positions up to this one. */
 export const MAX_PIN_POSITION = 100;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Filters sent as JSON text in a GET query; unreadable text is not logged. */
+function safeJson(text: string): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
 const RETRY_AFTER_SECONDS = '5';
 
 /** Labels of facet values, from the modules that own them (raw ids in, raw ids as keys). */
@@ -111,6 +132,19 @@ export type StorefrontSearchPorts = {
   segments: Pick<SearchSegments, 'membershipOf'>;
   /** F22.7 `search.preview`: an unsaved rule validated as a rule (merch-rule.handlers.ts). */
   draftRule: (environmentId: string, input: SearchPreviewDraftRule, at: Date) => Promise<RuleRow>;
+  /** F22.10: the query log; none, nothing is logged. */
+  queryLog?: QueryLogWriter;
+};
+
+/** What a storefront answer leaves for its query log row (F22.10). */
+type SearchTrace = {
+  channel?: StorefrontChannel;
+  /** The first answer had no hits (before the §8.7 fallbacks). */
+  zero?: boolean;
+  relaxed?: boolean;
+  ruleIds?: string[];
+  redirectId?: string;
+  context?: { type: 'category' | 'collection' | 'brand'; id: string | null };
 };
 
 /** How one request runs: the storefront's own, or `search.preview`'s. */
@@ -1323,6 +1357,7 @@ export function storefrontSearchHandlers(
     query: string,
     now: Date,
     record: boolean,
+    trace: SearchTrace = {},
   ) {
     if (query.length === 0) return null;
     const rows = await db
@@ -1348,6 +1383,7 @@ export function storefrontSearchHandlers(
     if (!match) return null;
     const url = await targetUrl(context, channel, match);
     if (url === null) return null;
+    trace.redirectId = match.id;
     if (record) {
       await db
         .update(schema.searchRedirect)
@@ -1475,13 +1511,90 @@ export function storefrontSearchHandlers(
     };
   }
 
-  const search: OperationHandler<typeof productsSearch> = async (input, context) =>
-    searchWith(input, context, await storefrontOptions(context));
+  const search: OperationHandler<typeof productsSearch> = async (input, context) => {
+    const trace: SearchTrace = {};
+    const options = await storefrontOptions(context);
+    const result = await searchWith(
+      input,
+      context,
+      { ...options, onRules: (rules) => (trace.ruleIds = rules.map((rule) => rule.id)) },
+      trace,
+    );
+    return logged(result, 'search', input, context, trace);
+  };
+
+  /**
+   * F22.10: queues the answer's `search_query_log` row (BR-F22-026: never fails the answer) and
+   * gives the answer the row's `query_id`. Browse rows follow `query_log` (sampled or off).
+   */
+  async function logged<T extends SearchResults | BrowseResults>(
+    result: T,
+    source: 'search' | 'browse',
+    input: CommonInput & { visitor_id?: string | undefined },
+    context: OperationContext,
+    trace: SearchTrace,
+  ): Promise<T> {
+    const writer = ports.queryLog;
+    const channel = trace.channel;
+    if (!writer || !channel) return result;
+    try {
+      if (source === 'browse') {
+        const settings = (await effectiveSearchSettings(channel.id)).query_log;
+        if (!settings.log_browse || Math.random() >= settings.browse_sample_rate) return result;
+      }
+      const id = randomUUID();
+      const query = 'query' in result ? result.query : null;
+      const corrected = query?.corrected ?? null;
+      const visitor = input.visitor_id ?? null;
+      const userAgent = context.request.userAgent ?? null;
+      const filters = typeof input.filters === 'string' ? safeJson(input.filters) : input.filters;
+      writer.record(context.scope, {
+        id,
+        created_at: ports.now(),
+        channel_id: channel.id,
+        locale: channel.locale,
+        source,
+        query_raw: query ? maskQuery(query.raw.slice(0, MAX_QUERY_LENGTH)) : null,
+        query_normalized: query ? maskQuery(query.normalized).slice(0, MAX_QUERY_LENGTH) : null,
+        context_type: trace.context?.type ?? 'none',
+        context_id: trace.context?.id ?? null,
+        filters: filters ?? {},
+        sort: result.sort.applied,
+        page: result.page,
+        per_page: result.per_page,
+        result_count: result.total,
+        is_zero_result: trace.zero ?? result.total === 0,
+        corrected_query: corrected,
+        fallback_used:
+          corrected !== null
+            ? 'corrected'
+            : result.fallback !== null
+              ? 'popular'
+              : trace.relaxed
+                ? 'relaxed'
+                : 'none',
+        redirect_id: trace.redirectId ?? null,
+        applied_rule_ids: (trace.ruleIds ?? []).filter((ruleId) => UUID.test(ruleId)),
+        engine: 'built_in',
+        latency_ms: result.took_ms,
+        visitor_id: visitor,
+        customer_id: visitor === null ? null : (context.customer?.customerId ?? null),
+        session_id: visitor,
+        ip_truncated: truncateIp(context.request.ip),
+        user_agent_family: userAgentFamily(userAgent),
+        is_bot: isBotAgent(userAgent),
+      });
+      return { ...result, query_id: encodePublicId('sq', id) };
+    } catch {
+      return result;
+    }
+  }
 
   async function searchWith(
     input: SearchInput,
     context: OperationContext,
     options: RunOptions,
+    trace: SearchTrace = {},
   ): Promise<SearchResults> {
     const started = performance.now();
     const environment = context.environment;
@@ -1490,6 +1603,7 @@ export function storefrontSearchHandlers(
       channel: input.channel,
       locale: input.locale,
     });
+    trace.channel = channel;
     const now = options.at;
     const rawQuery = input.q ?? '';
     const truncated = rawQuery.length > MAX_QUERY_LENGTH;
@@ -1502,7 +1616,7 @@ export function storefrontSearchHandlers(
       query_truncated: truncated,
     };
     const index = await liveIndex(environment.id, channel);
-    const redirect = await redirectOf(context, channel, query, now, options.record);
+    const redirect = await redirectOf(context, channel, query, now, options.record, trace);
     if (redirect) {
       return {
         query_id: `sq_${randomBytes(9).toString('base64url')}`,
@@ -1550,6 +1664,7 @@ export function storefrontSearchHandlers(
       );
     const planned = await planFor(query);
     let body = await respond(planned, query.length === 0, started);
+    trace.zero = body.total === 0;
     if (query.length === 0) return { ...body, query: queryInfo } satisfies SearchResults;
 
     // §8.7 zero results: the relaxed query, did-you-mean, then a fallback list.
@@ -1570,7 +1685,10 @@ export function storefrontSearchHandlers(
         false,
         started,
       );
-      if (relaxed.total > 0) body = relaxed;
+      if (relaxed.total > 0) {
+        body = relaxed;
+        trace.relaxed = true;
+      }
     }
     let corrected: string | null = null;
     let didYouMean: string | null = null;
@@ -1662,13 +1780,23 @@ export function storefrontSearchHandlers(
   // ---------------------------------------------------------------------------------------------
   // products.list (browse)
 
-  const list: OperationHandler<typeof productsList> = async (input, context) =>
-    listWith(input, context, await storefrontOptions(context));
+  const list: OperationHandler<typeof productsList> = async (input, context) => {
+    const trace: SearchTrace = {};
+    const options = await storefrontOptions(context);
+    const result = await listWith(
+      input,
+      context,
+      { ...options, onRules: (rules) => (trace.ruleIds = rules.map((rule) => rule.id)) },
+      trace,
+    );
+    return logged(result, 'browse', input, context, trace);
+  };
 
   async function listWith(
     input: ListInput,
     context: OperationContext,
     options: RunOptions,
+    trace: SearchTrace = {},
   ): Promise<BrowseResults> {
     const started = performance.now();
     const environment = context.environment;
@@ -1681,6 +1809,7 @@ export function storefrontSearchHandlers(
       channel: input.channel,
       locale: input.locale,
     });
+    trace.channel = channel;
     const now = options.at;
     const where = { channel: encodePublicId('chn', channel.id), locale: channel.locale };
     const byRef = (prefix: string, ref: string) =>
@@ -1763,6 +1892,13 @@ export function storefrontSearchHandlers(
       contextFilters.push({ term: { path: 'brand.id', value: brand.id } });
     }
 
+    if (browseContext.type !== 'all') {
+      const prefix = { category: 'cat', collection: 'col', brand: 'brd' }[browseContext.type];
+      trace.context = {
+        type: browseContext.type,
+        id: browseContext.id === null ? null : (rawOf(prefix, browseContext.id) ?? null),
+      };
+    }
     const index = await liveIndex(environment.id, channel);
     if (!index) return degraded(input, context, channel, browseContext, started);
     const planned = await plan(

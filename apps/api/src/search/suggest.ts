@@ -8,11 +8,15 @@ import {
   type searchSuggest,
 } from '@commerce/contracts';
 import { invoke } from '../gateway/invoke.js';
+import { resolveStorefrontChannel } from '../storefront/channel.js';
+import { effectiveSearchSettings } from './index-builder.js';
+import { popularQueries } from './query-log.js';
 import type { OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 
 // F22 §8.8 `search.suggest`, database fallback (slice B1A.10): each section comes from the owning
 // module's storefront operation (F08 category tree, F08 brands, F07 product search), never from
-// their tables. Popular queries and links stay empty until F22.10 and F22.1.
+// their tables. Popular queries come from the F22.10 rollup (query-log.ts); links stay empty until
+// F22.1 redirects are offered here.
 
 type Section = (typeof SUGGEST_SECTIONS)[number];
 const DEFAULT_LIMITS: Record<Section, number> = {
@@ -89,6 +93,7 @@ function sectionList(value: string | readonly string[]): string[] {
 
 export function suggestHandler(
   handlers: OperationHandlers,
+  options: { now?: (() => Date) | undefined } = {},
 ): OperationHandler<typeof searchSuggest> {
   return async (input, context) => {
     const started = Date.now();
@@ -115,6 +120,7 @@ export function suggestHandler(
     }
     const limit = (section: Section) =>
       sections.has(section) ? (parsed.data[section] ?? DEFAULT_LIMITS[section]) : 0;
+    const environmentId = context.environment?.id;
     const where = {
       ...(input.channel === undefined ? {} : { channel: input.channel }),
       ...(input.locale === undefined ? {} : { locale: input.locale }),
@@ -161,13 +167,30 @@ export function suggestHandler(
       );
       return page.items;
     };
+    // §8.8 / BR-F22-028: popular searches of the channel and locale.
+    const queries = async () => {
+      if (!sections.has('queries') || environmentId === undefined) return [];
+      const channel = await resolveStorefrontChannel(context, where);
+      const settings = (await effectiveSearchSettings(channel.id)).suggestions;
+      return popularQueries({
+        environmentId,
+        channelId: channel.id,
+        locale: channel.locale,
+        prefix: input.q,
+        limit: parsed.data.queries ?? settings.limits.queries,
+        minFrequency: settings.min_query_frequency_30d,
+        blocklist: settings.blocklist,
+        now: (options.now ?? (() => new Date()))(),
+      });
+    };
     // One after another: the request runs in one database transaction.
+    const queryItems = await queries();
     const categoryItems = await categories();
     const brandItems = await brands();
     const productItems = await products();
     return {
       q: input.q,
-      queries: [],
+      queries: queryItems,
       categories: categoryItems,
       brands: brandItems,
       products: productItems,

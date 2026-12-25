@@ -848,6 +848,13 @@
       "when": 1798144832214,
       "tag": "0120_gift_card_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1798153196953,
+      "tag": "0121_search_query_log",
+      "breakpoints": true
     }
   ]
 }

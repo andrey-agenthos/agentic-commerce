@@ -1,6 +1,6 @@
 // F22 §9.1.4 `search.suggest`, the database fallback slice B1A.10 builds ahead of the F22 index:
-// categories, brands and products for a typed prefix. Popular queries (F22.10 query log) and
-// redirect links (F22.1) are empty until those slices. Handlers: apps/api/src/search/suggest.ts.
+// categories, brands and products for a typed prefix, and popular queries from the F22.10 query
+// log. Redirect links (F22.1) are empty until that slice. Handlers: apps/api/src/search/suggest.ts.
 import { z } from 'zod';
 import {
   MERCH_RULE_TRIGGER_VALUES,
@@ -53,7 +53,7 @@ export const searchSuggest = registry.define({
   kind: 'read_action',
   title: 'Suggest as the shopper types',
   summary:
-    'Categories, brands and products for a typed prefix `q` (accents and case ignored, typos tolerated for products). `sections` picks a subset, `limits` caps each (at most 10; defaults: categories 3, brands 3, products 6). Popular queries and links are empty until the search query log and redirects exist. Keystrokes are not logged.',
+    'Categories, brands and products for a typed prefix `q` (accents and case ignored, typos tolerated for products). `sections` picks a subset, `limits` caps each (at most 10; defaults: categories 3, brands 3, products 6). `queries` are popular searches of the last 30 days (at least `min_query_frequency_30d` searches from 3 sessions, with results, not blocklisted, no personal data) starting a word with `q`; default limit: `suggestions.limits.queries` of the channel. Links are empty until redirects exist. Keystrokes are not logged.',
   input: z.object({
     channel: z.string().min(1).max(100).optional(),
     locale: z.string().min(2).max(35).optional(),
@@ -192,6 +192,8 @@ const SearchInputShape = {
   per_page: z.coerce.number().int().min(1).max(100).optional(),
   after: z.string().min(1).max(500).optional(),
   include_variants: z.enum(['none', 'matching', 'all']).optional(),
+  /** F22.10: the storefront's visitor id, sent only with analytics consent (query log session). */
+  visitor_id: z.string().min(1).max(100).optional(),
 };
 
 export const SearchResultsSchema = z.object({
