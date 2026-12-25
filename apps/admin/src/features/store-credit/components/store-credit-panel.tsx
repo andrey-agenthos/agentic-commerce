@@ -122,7 +122,9 @@ function AddCreditDialog({
   const [noExpiry, setNoExpiry] = useState(false);
   const [notify, setNotify] = useState(false);
   const [busy, setBusy] = useState(false);
-  const valid = MONEY.test(amount.trim()) && Number(amount) > 0 && currency !== '';
+  // Goodwill credit needs a reason code (store_credit.credit).
+  const valid =
+    MONEY.test(amount.trim()) && Number(amount) > 0 && currency !== '' && reasonCode.trim() !== '';
 
   const submit = async () => {
     setBusy(true);
