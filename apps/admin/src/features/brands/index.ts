@@ -2,3 +2,4 @@
 export { BrandsPage } from './pages/brands-page';
 export { brandQuery } from './api/queries';
 export { brandsMessages } from './lib/messages';
+export { CreateBrandDialog } from './pages/brand-drawer';

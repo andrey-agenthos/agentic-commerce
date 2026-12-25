@@ -15,6 +15,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useId, useState } from 'react';
+import { can, dashboardContextQuery } from '../../dashboard';
 import { DetailList, DetailSheet, EntitySurface, formMessages } from '../../../shared/form';
 import { useRetained } from '../../../shared/hooks/use-retained';
 import { useFormat, useT } from '../../../shared/i18n';
@@ -326,9 +327,15 @@ function CollectionForm({
   onClose,
   onCloseForm,
   onOpenItem,
-}: Omit<CollectionSurfacesProps, 'item' | 'edit' | 'onEdit'> & {
+  onCreated,
+  initialName,
+}: Omit<CollectionSurfacesProps, 'item' | 'edit' | 'onEdit' | 'onOpenItem'> & {
   collection: Collection | null;
   open: boolean;
+  onOpenItem?: (id: string) => void;
+  /** Create dialog over another page (F25 §12.8.2): gets the new collection. */
+  onCreated?: (created: { id: string; name: string }) => void;
+  initialName?: string;
 }) {
   const t = useT();
   const format = useFormat();
@@ -343,7 +350,7 @@ function CollectionForm({
   const [kind, setKind] = useState<'manual' | 'smart'>('manual');
   const isSmart = creating ? kind === 'smart' : collection.kind === 'smart';
 
-  const [name, setName] = useState(initial.name);
+  const [name, setName] = useState(initial.name || (initialName ?? ''));
   const [problem, setProblem] = useState<string | null>(null);
   const [rules, setRules] = useState<RuleDraft[]>(initial.rules);
   const [match, setMatch] = useState(initial.match);
@@ -418,15 +425,20 @@ function CollectionForm({
         });
         await refresh();
         onCloseForm();
+        onCreated?.(created);
         toast.show({
           message: t(m.toast.created, { name: created.name }),
-          action: {
-            label: t(m.toast.view, { name: created.name }),
-            onSelect: () => {
-              onOpenItem(created.id);
-            },
-          },
-          durationMs: 10_000,
+          ...(onOpenItem && !onCreated
+            ? {
+                action: {
+                  label: t(m.toast.view, { name: created.name }),
+                  onSelect: () => {
+                    onOpenItem(created.id);
+                  },
+                },
+                durationMs: 10_000,
+              }
+            : {}),
         });
       } else {
         await callOperation(client, collectionUpdate, {
@@ -516,6 +528,8 @@ function CollectionForm({
           className="flex flex-col gap-6"
           onSubmit={(event) => {
             event.preventDefault();
+            // A dialog over another form: its submit must not reach that form (FE-48b).
+            event.stopPropagation();
             void save();
           }}
         >
@@ -737,5 +751,43 @@ function CollectionForm({
         </div>
       </Dialog>
     </>
+  );
+}
+
+/**
+ * F25 §12.8.2 (BR-F25-56): the collection form as a create dialog over another page, for entity
+ * pickers. `onCreated` gets the new collection; the page underneath keeps its state. The caller
+ * offers it only with `collections:write`.
+ */
+export function CreateCollectionDialog({
+  open,
+  initialName,
+  onCreated,
+  onClose,
+}: {
+  open: boolean;
+  initialName?: string;
+  onCreated: (created: { id: string; name: string }) => void;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const { environmentId } = storeRoute.useRouteContext();
+  const { data: context } = useQuery(
+    dashboardContextQuery(router.options.context.api, environmentId),
+  );
+  if (!open || !context) return null;
+  return (
+    <CollectionForm
+      collection={null}
+      open
+      canWrite
+      canDelete={false}
+      canPublish={can(context.permissions, 'collections:publish')}
+      channels={context.channels}
+      {...(initialName === undefined ? {} : { initialName })}
+      onCreated={onCreated}
+      onClose={onClose}
+      onCloseForm={onClose}
+    />
   );
 }

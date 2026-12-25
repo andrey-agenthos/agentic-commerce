@@ -14,6 +14,7 @@ import {
 import { Field } from '../../../shared/form';
 import { useT } from '../../../shared/i18n';
 import { EntityPicker, type PickerOption } from '../../../shared/inputs';
+import { useCreateEntity } from '../../search-settings';
 import {
   Button,
   DropdownMenu,
@@ -344,12 +345,11 @@ function ConditionCard({
           name={`conditions.${index}.collections`}
           render={({ field }) => (
             <div className="flex flex-col gap-1">
-              <EntityPicker
+              <CollectionsPicker
                 label={t(m.collections)}
-                multiple
                 disabled={readOnly}
                 value={field.value}
-                queryKey={['merch-rule-collections', environmentId]}
+                environmentId={environmentId}
                 search={collectionSearch}
                 onChange={field.onChange}
               />
@@ -492,5 +492,41 @@ function ValueMapEditor({
         </div>
       )}
     </div>
+  );
+}
+
+/** The collections of a condition, with "Create collection" in a dialog (F25 §12.8.2). */
+function CollectionsPicker({
+  label,
+  disabled,
+  value,
+  environmentId,
+  search,
+  onChange,
+}: {
+  label: string;
+  disabled: boolean;
+  value: PickerOption[];
+  environmentId: string;
+  search: Search;
+  onChange: (value: PickerOption[]) => void;
+}) {
+  const { onCreate, dialog } = useCreateEntity(disabled ? '' : 'collection', (option) => {
+    onChange([...value.filter((entry) => entry.id !== option.id), option]);
+  });
+  return (
+    <>
+      <EntityPicker
+        label={label}
+        multiple
+        disabled={disabled}
+        value={value}
+        queryKey={['merch-rule-collections', environmentId]}
+        search={search}
+        {...(onCreate === undefined ? {} : { onCreate })}
+        onChange={onChange}
+      />
+      {dialog}
+    </>
   );
 }

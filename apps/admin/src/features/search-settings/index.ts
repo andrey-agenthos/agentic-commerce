@@ -6,3 +6,4 @@ export { searchSettingsSearchSchema } from './lib/search-schema';
 export { ruleQuery, searchSettingsQuery } from './api/queries';
 export { parseSynonymLines } from './pages/synonyms-tab';
 export { toDraftRule, toRulePayload, ruleValues } from './lib/rule-form';
+export { useCreateEntity } from './components/create-entity';
