@@ -60,6 +60,11 @@ export const draftMessages = {
   },
   delivery: {
     title: msg('delivery.title', 'Delivery'),
+    noShipping: msg('delivery.no_shipping', 'No shipping required'),
+    noShippingHint: msg(
+      'delivery.no_shipping_hint',
+      'You hand the products over yourself: no shipping address or delivery price.',
+    ),
     load: msg('delivery.load', 'Show delivery options'),
     none: msg('delivery.none', 'No delivery option fits this address and these products.'),
     unavailable: msg('delivery.unavailable', 'Not available'),

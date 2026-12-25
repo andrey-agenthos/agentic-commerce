@@ -57,6 +57,8 @@ export const OrderEditOperationSchema = z.discriminatedUnion('op', [
     /** `<provider>:<external_id>` of `pickup_point.search`, for an option that needs one. */
     pickup_point_id: Reference.optional(),
     price_override: Money.nullish(),
+    /** Required with `price_override`. */
+    reason: Reason.nullish(),
   }),
   z.object({ op: z.literal('set_customer_email'), email: z.email().max(254) }),
 ]);

@@ -593,6 +593,26 @@ describe('F18.10 order edits', () => {
     expect(again.preview?.balance).toBe('0.0000');
   });
 
+  it('takes a staff price for the delivery, with a reason', async () => {
+    const shoe = await variant('100.00');
+    const order = await placeOrder([{ variant_id: shoe, quantity: 1 }]);
+    const edit = ok<Edit>(await post(`/order/${order.id}/edit`));
+    const stage = (operation: Json) =>
+      post(`/order-edit/${edit.id}/stage`, {
+        operations: [
+          { op: 'set_delivery', option_id: methodId, price_override: '4', ...operation },
+        ],
+        replace: true,
+      });
+    expect(code(await stage({}))?.details).toMatchObject({ code: 'REASON_REQUIRED' });
+    expect(ok<Edit>(await stage({ reason: 'Regular' })).preview?.balance).toBe('-11.0000');
+    ok(await post(`/order-edit/${edit.id}/commit`));
+    expect(await orderRow(order.id)).toMatchObject({
+      shipping_gross_amount: '4.0000',
+      delivery_snapshot: { price_overridden: true, price_override_reason: 'Regular' },
+    });
+  });
+
   it('a pickup-point delivery needs its point', async () => {
     const zone = ok<{ id: string }>(
       await app.call(writer, 'GET', `/shipping-method/${methodId}`),

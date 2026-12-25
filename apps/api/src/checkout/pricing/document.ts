@@ -71,6 +71,8 @@ export type PricingDocument = {
   email: string | null;
   locale: string | null;
   shippingAddress: schema.CheckoutAddress | null;
+  /** Staff hand the goods over themselves (F18 BR-F18-23): nothing is shipped or asked for. */
+  noShipping?: boolean;
   billingAddress: schema.CheckoutAddress | null;
   lines: readonly DocumentLine[];
   /** Attached codes in attach order. */
@@ -342,9 +344,9 @@ export async function calculateDocument(
   const discountedSubtotal = sum(priced.map((line) => line.amount));
 
   // ---- Step 5: the chosen delivery (F17 re-quotes it), then F13 shipping discounts.
-  const requiresShipping = priced.some(
-    (line) => line.isShippingRequired && quantityOf(line.lineId) > 0,
-  );
+  const requiresShipping =
+    doc.noShipping !== true &&
+    priced.some((line) => line.isShippingRequired && quantityOf(line.lineId) > 0);
   let delivery: DocumentDelivery = { status: 'not_required' };
   let shippingPrice = ZERO;
   if (requiresShipping) {

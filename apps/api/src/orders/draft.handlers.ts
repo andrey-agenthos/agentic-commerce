@@ -276,6 +276,7 @@ export function draftHandlers(deps: OrderDependencies) {
           }
         : null,
       delivery: input.delivery ? deliveryOf(input.delivery) : null,
+      no_shipping: false,
       warnings: [],
       tax_status: 'not_calculated',
       delivery_status: 'not_required',
@@ -849,12 +850,18 @@ export function draftHandlers(deps: OrderDependencies) {
         assertPermission(context, 'draft_orders:override_price', 'price_override');
         if (!input.reason) throw orderError('PRICE_OVERRIDE_REASON_REQUIRED', 'reason');
       }
+      const noShipping = input.no_shipping === true;
+      if (noShipping) {
+        assertPermission(context, 'draft_orders:override_price', 'no_shipping');
+        if (input.option_id !== null) throw invalid('option_id', 'no_shipping');
+      }
       const draft = await mutate(input, context, 'draft_order.set_delivery', async (row) => {
         await setState(row, {
           delivery:
             input.option_id === null ? null : deliveryOf({ ...input, option_id: input.option_id }),
+          no_shipping: noShipping,
         });
-        return { changes: { delivery: input.option_id } };
+        return { changes: { delivery: noShipping ? 'no_shipping' : input.option_id } };
       });
       const problem = draft.draft.warnings.find(
         (entry) => entry.code === 'DELIVERY_METHOD_INVALID',

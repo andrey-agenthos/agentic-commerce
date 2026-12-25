@@ -15,7 +15,7 @@ import type { OperationContext } from '../gateway/handlers.js';
 import { resolveInventoryDependencies } from '../inventory/ports.js';
 import { reservationService } from '../inventory/reservations.js';
 import { divRoundHalfUp, formatDecimal, parseDecimal, roundCurrency } from '../shipping/money.js';
-import { contactPhone, draftLines, pricingAddress } from './drafts.js';
+import { contactPhone, draftLines, draftStateOf, pricingAddress } from './drafts.js';
 import { chargeBasisOf, refundTotals } from './payment-status.js';
 import type { OrderDependencies } from './ports.js';
 import { loadOrderSettings } from './settings.js';
@@ -59,7 +59,7 @@ export type VirtualOrder = {
   billingAddress: schema.OrderAddress | null;
   email: string | null;
   /** The F17 option (`shm_…` for a shipping method) and its raw method id. */
-  delivery: PricingDocument['delivery'];
+  delivery: (NonNullable<PricingDocument['delivery']> & { reason?: string | null }) | null;
   shippingAddressChanged: boolean;
   billingAddressChanged: boolean;
   deliveryChanged: boolean;
@@ -230,6 +230,7 @@ export function applyOperations(
       case 'set_delivery': {
         if (operation.price_override !== undefined && operation.price_override !== null) {
           assertPermission(context, 'draft_orders:override_price');
+          if (!operation.reason) throw invalidOperation(index, 'REASON_REQUIRED', '.reason');
         }
         virtual.delivery = {
           optionId: operation.option_id,
@@ -238,6 +239,7 @@ export function applyOperations(
             : null,
           priceOverride: operation.price_override ?? null,
           pickupPointId: operation.pickup_point_id ?? null,
+          reason: operation.reason ?? null,
         };
         virtual.deliveryChanged = true;
         break;
@@ -311,6 +313,8 @@ export function editDocument(
     email: virtual.email,
     locale: order.customer_locale,
     shippingAddress: pricingAddress(virtual.shippingAddress),
+    // An order placed with "No shipping required" stays so until a delivery is chosen.
+    noShipping: virtual.delivery === null && draftStateOf(order).no_shipping,
     billingAddress: pricingAddress(virtual.billingAddress),
     lines: virtual.lines
       .filter((line) => line.after > 0)

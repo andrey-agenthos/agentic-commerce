@@ -423,6 +423,7 @@ export function OrderEditPage() {
               order={order}
               client={client}
               editId={edit.id}
+              canOverride={canOverridePrice}
               operations={operationsOf(order, staged)}
               extras={staged.extras}
               busy={busy}

@@ -546,6 +546,60 @@ describe('F18.4 draft orders', () => {
     expect(await messages()).toEqual(['Call before delivery']);
   });
 
+  it('BR-F18-23: "No shipping required" completes without an address and a delivery', async () => {
+    const shoe = await variant('120.00');
+    const draft = ok(
+      await create({
+        customer_email: 'anna@example.com',
+        billing_address: ADDRESS,
+        lines: [{ variant_id: shoe, quantity: 1 }],
+      }),
+      201,
+    );
+    const deliver = (body: Json, key = staff) =>
+      app.call(key, 'POST', `/draft-order/${draft.id}/delivery`, body);
+    const choice = { option_id: null, no_shipping: true };
+    expect((await deliver(choice, clerk)).status).toBe(403);
+    expect(code(await deliver({ ...choice, option_id: methodId }))).toBe('INVALID');
+    expect(ok(await deliver(choice)).draft).toMatchObject({ no_shipping: true, missing: [] });
+    // Taking it back asks for both again.
+    expect(ok(await deliver({ option_id: null })).draft.missing).toEqual([
+      'shipping_address',
+      'delivery',
+    ]);
+    ok(await deliver(choice));
+    const order = ok(await app.call(staff, 'POST', `/draft-order/${draft.id}/complete`, {}));
+    expect(order).toMatchObject({ requires_shipping: false, shipment_status: 'not_applicable' });
+    expect(order.totals.total.gross).toBe('120.00');
+
+    // An edit keeps it so, and the units are handed over in a fulfillment that is not shipped.
+    const editor = await app.seedKey(['orders:read', 'orders:edit', 'orders:write']);
+    const edit = ok<{ id: string }>(await app.call(editor, 'POST', `/order/${order.id}/edit`));
+    ok(
+      await app.call(editor, 'POST', `/order-edit/${edit.id}/stage`, {
+        operations: [{ op: 'add_line', variant_id: shoe, quantity: 1 }],
+      }),
+    );
+    const edited = ok(await app.call(editor, 'POST', `/order-edit/${edit.id}/commit`, {}));
+    expect(edited).toMatchObject({ requires_shipping: false });
+    const shipper = await app.seedKey(['orders:read', 'orders:fulfill']);
+    await app.inEnvironment(() =>
+      db
+        .insert(schema.channelOrderSettings)
+        .values({ channel_id: pl.uuid, environment_id: app.env.id, allow_unpaid_fulfillment: true })
+        .onConflictDoUpdate({
+          target: schema.channelOrderSettings.channel_id,
+          set: { allow_unpaid_fulfillment: true },
+        }),
+    );
+    const { fulfillments } = ok<{ fulfillments: Json[] }>(
+      await app.call(shipper, 'POST', `/order/${order.id}/fulfill`, {
+        lines: edited.lines.map((line) => ({ order_line_id: line.id, quantity: 1 })),
+      }),
+    );
+    expect(fulfillments).toEqual([expect.objectContaining({ delivery_type: 'none' })]);
+  });
+
   it('sends a proforma of a complete draft; a draft with an invoice is kept (§9.5)', async () => {
     const shoe = await variant('120.00');
     const draft = ok(

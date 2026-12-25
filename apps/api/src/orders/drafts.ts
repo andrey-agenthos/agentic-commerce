@@ -55,6 +55,8 @@ export type DraftState = {
   }[];
   manual_order_discount: ManualOrderDiscount | null;
   delivery: DraftDelivery | null;
+  /** BR-F18-23 "No shipping required"; the placed order keeps it for its edits. */
+  no_shipping: boolean;
   warnings: Warning[];
   tax_status: DraftOrder['draft']['tax_status'];
   delivery_status: 'not_required' | 'missing' | 'invalid' | 'valid';
@@ -66,6 +68,7 @@ export function draftStateOf(row: Pick<OrderRow, 'draft_state'>): DraftState {
     voucher_codes: stored.voucher_codes ?? [],
     manual_order_discount: stored.manual_order_discount ?? null,
     delivery: stored.delivery ?? null,
+    no_shipping: stored.no_shipping ?? false,
     warnings: stored.warnings ?? [],
     tax_status: stored.tax_status ?? 'not_calculated',
     delivery_status: stored.delivery_status ?? 'not_required',
@@ -132,6 +135,7 @@ export async function presentDraft(row: OrderRow, context: OperationContext): Pr
       expires_at: row.draft_expires_at?.toISOString() ?? null,
       prices_frozen_until: row.prices_frozen_until?.toISOString() ?? null,
       voucher_codes: state.voucher_codes,
+      no_shipping: state.no_shipping,
       missing: missingOf(row, state),
       warnings: state.warnings,
       tax_status: state.tax_status,
@@ -226,6 +230,7 @@ export function documentOf(
     email: row.customer_email,
     locale: row.customer_locale,
     shippingAddress: pricingAddress(row.shipping_address),
+    noShipping: state.no_shipping,
     billingAddress: pricingAddress(row.billing_address),
     lines: lines.map((line) => ({
       lineId: line.id,
