@@ -31,3 +31,6 @@ export { MerchandisingOverviewPage } from './pages/overview-page';
 export { overviewMessages } from './lib/overview-messages';
 export { MerchandisingSettingsPage, settingsPatch } from './pages/settings-page';
 export { settingsMessages } from './lib/settings-messages';
+export { SuggestionsPage } from './pages/suggestions-page';
+export { suggestionMessages } from './lib/suggestion-messages';
+export { suggestionFilter, suggestionsSearchSchema } from './lib/suggestion-search';

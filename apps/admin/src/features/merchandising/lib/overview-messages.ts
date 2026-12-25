@@ -22,5 +22,6 @@ export const overviewMessages = {
   allJobs: m('jobs.all', 'All job runs'),
   createRule: m('create_rule', 'Create rule'),
   createPlacement: m('create_placement', 'Create placement'),
+  suggestionsLink: m('suggestions_link', 'Review suggestions'),
   relationsLink: m('relations_link', 'Edit related products'),
 };

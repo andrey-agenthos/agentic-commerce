@@ -78,8 +78,11 @@ export function MerchandisingOverviewPage() {
                 value={format.number(data.suggestedRelations)}
                 hint={t(m.suggestedHint)}
                 link={
-                  <Link to="/$orgSlug/$storeSlug/$envSlug/merchandising/relations" params={params}>
-                    {t(m.relationsLink)}
+                  <Link
+                    to="/$orgSlug/$storeSlug/$envSlug/merchandising/suggestions"
+                    params={params}
+                  >
+                    {t(m.suggestionsLink)}
                   </Link>
                 }
               />
