@@ -73,7 +73,7 @@ export const customerRegister = registry.define({
   kind: 'action',
   title: 'Register a customer account',
   summary:
-    'Creates a registered account with a password. When the email belongs to a guest profile, the account is created on that profile and stays unusable until the email is confirmed. Session tokens are returned only when the store allows sign-in before confirmation. The confirmation link goes out through the customer.confirmation_requested event.',
+    'Creates a registered account with a password. A `referral_code` of a friend (F20) is used at once, or when the email is confirmed if that comes first; a code that cannot be used never stops the registration. When the email belongs to a guest profile, the account is created on that profile and stays unusable until the email is confirmed. Session tokens are returned only when the store allows sign-in before confirmation. The confirmation link goes out through the customer.confirmation_requested event.',
   input: z.object({
     email: Email,
     password: Password,
@@ -90,12 +90,15 @@ export const customerRegister = registry.define({
     channel: ChannelRef,
     metadata: Json.optional(),
     anonymous_wishlist_token: z.string().max(200).optional(),
+    referral_code: z.string().min(1).max(32).optional(),
     captcha_token: z.string().max(4096).optional(),
   }),
   output: z.object({
     customer: StorefrontCustomerSchema,
     requires_confirmation: z.boolean(),
     tokens: SessionTokenSchema.nullable(),
+    /** What happened with `referral_code`; null without one. */
+    referral: z.enum(['applied', 'pending_confirmation', 'not_applied']).nullable().optional(),
   }),
   permissions: [],
 });

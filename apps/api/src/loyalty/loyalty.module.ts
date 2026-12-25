@@ -65,6 +65,9 @@ import {
   referralCodeList,
   referralCodeRegenerate,
   referralCodeDisable,
+  referralCodeSetVanity,
+  referralCreateManual,
+  storefrontReferralInviteSend,
   storefrontReferralMe,
   storefrontReferralValidateCode,
   storefrontReferralTrackClick,
@@ -103,6 +106,7 @@ import {
   type LoyaltyModuleOptions,
 } from './ports.js';
 import { CHECKOUT_LOYALTY } from '../checkout/ports.js';
+import { SIGNUP_REFERRALS } from '../customers/ports.js';
 import { LoyaltyCheckoutService } from './checkout-points.js';
 
 const LOYALTY_DEPENDENCIES = Symbol('LOYALTY_DEPENDENCIES');
@@ -125,6 +129,13 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
         { provide: LOYALTY_DEPENDENCIES, useValue: resolveLoyaltyDependencies(options) },
         // F20.9: F15 binds its points-at-checkout port to this at start-up.
         { provide: CHECKOUT_LOYALTY, useValue: new LoyaltyCheckoutService() },
+        // F20.11: F14 binds its referral code at registration to this at start-up.
+        {
+          provide: SIGNUP_REFERRALS,
+          inject: [OperationHandlers, LOYALTY_DEPENDENCIES],
+          useFactory: (handlers: OperationHandlers, deps: LoyaltyDependencies) =>
+            referralHandlers(deps, handlers).signup,
+        },
       ],
     };
   }
@@ -198,6 +209,9 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(referralCodeList, referrals.codeList);
     this.handlers.implement(referralCodeRegenerate, referrals.codeRegenerate);
     this.handlers.implement(referralCodeDisable, referrals.codeDisable);
+    this.handlers.implement(referralCodeSetVanity, referrals.codeSetVanity);
+    this.handlers.implement(referralCreateManual, referrals.createManual);
+    this.handlers.implement(storefrontReferralInviteSend, referrals.storefrontInviteSend);
     this.handlers.implement(storefrontReferralMe, referrals.storefrontMe);
     this.handlers.implement(storefrontReferralValidateCode, referrals.storefrontValidateCode);
     this.handlers.implement(storefrontReferralTrackClick, referrals.storefrontTrackClick);

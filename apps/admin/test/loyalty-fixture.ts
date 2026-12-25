@@ -250,6 +250,7 @@ export const REFERRAL_PROGRAM = {
   code_length: 8,
   share_url_template: '{storefront_url}/?ref={code}',
   share_message: null,
+  allow_invites_by_email: false,
   terms_url: null,
   version: 1,
   created_at: '2026-12-20T10:00:00.000Z',
@@ -261,6 +262,8 @@ export const REFERRAL = {
   code: 'ANNA7KQ2',
   referrer_customer_id: 'cus_1',
   referee_customer_id: 'cus_2',
+  referrer: { first_name: 'Anna', last_name: 'Kos', email: 'anna@example.com' },
+  referee: { first_name: null, last_name: null, email: 'nina@mailinator.com' },
   referee_email: 'nina@mailinator.com',
   source: 'code_at_signup',
   status: 'on_hold',
@@ -278,9 +281,76 @@ export const REFERRAL = {
   referrer_reward: { type: 'points', points: 500 },
   referee_reward: { type: 'none' },
   referee_reward_issued_at: null,
+  referee_voucher_code_id: 'vcc_1',
+  referrer_store_credit: null,
+  referee_store_credit: null,
   version: 1,
   created_at: '2026-12-21T10:00:00.000Z',
   updated_at: '2026-12-21T10:00:00.000Z',
+};
+
+/** A registered customer as `customer.list` answers. */
+export const CUSTOMER = {
+  id: 'cus_1',
+  email: 'anna@example.com',
+  is_email_confirmed: true,
+  first_name: 'Anna',
+  last_name: 'Kowalska',
+  phone: null,
+  is_phone_confirmed: false,
+  locale: null,
+  birth_date: null,
+  gender: null,
+  status: 'active',
+  disabled_reason: null,
+  is_guest_profile: false,
+  source: 'admin',
+  signup_channel_id: null,
+  customer_type_id: null,
+  default_billing_address: null,
+  default_shipping_address: null,
+  company_name: null,
+  vat_id: null,
+  vat_id_status: 'unvalidated',
+  note: null,
+  tags: ['vip'],
+  external_reference: null,
+  last_login_at: null,
+  stats: {
+    orders_count: 0,
+    ltv: { amount: '0.00', currency: 'PLN' },
+    aov: { amount: '0.00', currency: 'PLN' },
+    spend_by_currency: [],
+    first_order_at: null,
+    last_order_at: null,
+    returns_count: 0,
+    refunded: { amount: '0.00', currency: 'PLN' },
+    rfm: { recency: null, frequency: null, monetary: null, segment: null },
+    refreshed_at: null,
+  },
+  merged_into: null,
+  deleted_at: null,
+  erasure_scheduled_for: null,
+  metadata: {},
+  private_metadata: {},
+  version: 1,
+  created_at: '2026-01-01T00:00:00.000Z',
+  updated_at: '2026-01-01T00:00:00.000Z',
+};
+
+export const REFERRAL_CODE = {
+  id: 'rfc_1',
+  customer_id: 'cus_1',
+  customer: { first_name: 'Anna', last_name: 'Kos', email: 'anna@example.com' },
+  code: 'ANNA7KQ2',
+  is_vanity: false,
+  status: 'active',
+  click_count: 10,
+  signup_count: 4,
+  qualified_count: 2,
+  rewarded_count: 1,
+  last_click_at: null,
+  created_at: '2026-12-20T10:00:00.000Z',
 };
 
 export const FLOW = {
@@ -393,7 +463,7 @@ export const TIER_REPORT = {
 };
 
 export type Call = { url: string; body: unknown };
-type Handle = (url: string, init?: RequestInit) => Response | undefined;
+export type Handle = (url: string, init?: RequestInit) => Response | undefined;
 
 /**
  * Renders `path` (default the loyalty page) with a fake loyalty API; `handle` answers first, so a
@@ -449,6 +519,18 @@ export function renderLoyalty(
       }
       if (url.startsWith('/env/api/referrals/program')) {
         return json(200, REFERRAL_PROGRAM);
+      }
+      if (url.startsWith('/env/api/referrals/codes/')) {
+        return json(200, { ...REFERRAL_CODE, code: 'ANNA-FIT', is_vanity: true });
+      }
+      if (url.startsWith('/env/api/referrals/codes')) {
+        return json(200, { items: [REFERRAL_CODE], page_info: PAGE_INFO });
+      }
+      if (url.includes('/reject')) {
+        return json(200, { ...REFERRAL, status: 'rejected', referee_voucher_revoked: true });
+      }
+      if (url === '/env/api/referrals' && init?.method === 'POST') {
+        return json(201, { ...REFERRAL, status: 'pending', source: 'admin' });
       }
       if (url.includes('/approve'))
         return json(200, { ...REFERRAL, status: 'awaiting_qualification' });

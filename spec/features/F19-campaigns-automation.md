@@ -2989,7 +2989,7 @@ Customer notifications are `message_class = transactional` unless marked (M). De
 | `review.request` | `order.fulfillment.delivered` + 7 d (M) | ✗ | email | Star links per line (superseded by R8) |
 | `loyalty.reward_redeemed` | `loyalty.points_redeemed` with voucher | ✔ | email | Reward name, code, expiry, how to use |
 | `loyalty.points_earned` | `loyalty.points_available` | ✗ | email | Points earned, new balance (opt-in by merchant) |
-| `referral.invitation` | F20 `referral.invite_send` | ✔ | email | Friend's name, referee reward, link (rate-limited by F20) |
+| `referral.invitation` | F20 `storefront_referral.invite_send` (dispatched in-process; no event carries the address) | ✔ | email | Friend's name, referee reward, link (rate-limited by F20) |
 | `referral.reward_earned` | `referral.rewarded` (party referrer) | ✔ | email | Reward details |
 
 **Staff** (audience staff; channels email / in_app (F25) / slack; recipients via `staff_recipients` ∩ F05 preferences)

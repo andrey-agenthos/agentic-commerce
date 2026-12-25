@@ -160,9 +160,11 @@ export function LoyaltyPage() {
         {tab === 'referrals' ? (
           <ReferralsTab
             environmentId={environmentId}
-            currency={program.liability_currency}
+            program={program}
+            channels={dashboard.channels}
             canWrite={canWrite}
             canReview={can(dashboard.permissions, 'loyalty:manage_referrals')}
+            canSeePeople={can(dashboard.permissions, 'customers:read')}
           />
         ) : null}
         {tab === 'reports' ? (

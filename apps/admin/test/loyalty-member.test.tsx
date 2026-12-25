@@ -8,6 +8,7 @@ import {
   PROGRAM,
   REDEMPTION,
   REFERRAL,
+  REFERRAL_CODE,
   REFERRAL_PROGRAM,
   TIER,
   json,
@@ -74,20 +75,6 @@ const HISTORY = {
   note: null,
   occurred_at: '2026-12-20T10:00:00.000Z',
 };
-const CODE = {
-  id: 'rfc_1',
-  customer_id: 'cus_1',
-  code: 'ANNA7KQ2',
-  is_vanity: false,
-  status: 'active',
-  click_count: 4,
-  signup_count: 2,
-  qualified_count: 1,
-  rewarded_count: 1,
-  last_click_at: null,
-  created_at: '2026-12-20T10:00:00.000Z',
-};
-
 /** The member page's API: the member, its lots, ledger, tier history, redemptions, referrals. */
 function memberApi(member: Record<string, unknown> = SILVER_MEMBER) {
   return (url: string, init?: RequestInit) => {
@@ -114,7 +101,7 @@ function memberApi(member: Record<string, unknown> = SILVER_MEMBER) {
     }
     if (url.startsWith('/env/api/referrals/program')) return json(200, REFERRAL_PROGRAM);
     if (url.startsWith('/env/api/referrals/codes')) {
-      return json(200, { items: [CODE], page_info: PAGE_INFO });
+      return json(200, { items: [REFERRAL_CODE], page_info: PAGE_INFO });
     }
     if (url.startsWith('/env/api/referrals?')) {
       return json(200, {

@@ -61,6 +61,7 @@ import type { WarehousesModuleOptions } from './warehouses/ports.js';
 import { InventoryModule } from './inventory/inventory.module.js';
 import { F19BackInStockSender } from './inventory/back-in-stock.js';
 import { F19GiftCardMailer } from './discounts/gift-card-mailer.js';
+import { F19ReferralInviteSender } from './loyalty/invite-sender.js';
 import { resolveInventoryDependencies, type InventoryModuleOptions } from './inventory/ports.js';
 import { EngineStockAvailability } from './inventory/storefront-availability.js';
 import { DiscountPriceGuard } from './discounts/catalogue-cache.js';
@@ -360,7 +361,11 @@ export class AppModule implements OnApplicationShutdown {
               }),
               ContentModule.forRoot(),
               // F20.1: loyalty program and members.
-              LoyaltyModule.forRoot(loyalty),
+              LoyaltyModule.forRoot({
+                // F20.11: invitations are emailed in-process through F19.
+                invites: new F19ReferralInviteSender(resolveAutomationDependencies(automations)),
+                ...loyalty,
+              }),
               CustomersModule.forRoot({
                 orders: new OrderHistoryOfF18(),
                 ...customers,

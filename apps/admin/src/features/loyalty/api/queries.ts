@@ -18,6 +18,7 @@ import {
   referralCodeList,
   referralList,
   referralProgramGet,
+  type REFERRAL_SOURCE_VALUES,
   type REFERRAL_STATUS_VALUES,
   type ReferralProgram,
   type LOYALTY_MEMBER_STATUS_VALUES,
@@ -336,24 +337,78 @@ export function referralProgramQuery(client: ApiClientOptions, environmentId: st
   });
 }
 
-/** The latest referrals, or only those held for review. */
+export type ReferralFilters = {
+  status?: (typeof REFERRAL_STATUS_VALUES)[number] | undefined;
+  source?: (typeof REFERRAL_SOURCE_VALUES)[number] | undefined;
+  minScore?: number | undefined;
+  /** First and last day, inclusive. */
+  from?: string | undefined;
+  to?: string | undefined;
+  riskiestFirst?: true | undefined;
+};
+
+/** The start of a day in the browser's time zone, `shift` days later. */
+function dayStart(day: string, shift = 0): string {
+  const [year = 0, month = 1, date = 1] = day.split('-').map(Number);
+  return new Date(year, month - 1, date + shift).toISOString();
+}
+
+/** Referrals by the §12.9 filters, newest or riskiest first. */
 export function referralsQuery(
   client: ApiClientOptions,
   environmentId: string,
-  status: (typeof REFERRAL_STATUS_VALUES)[number] | null,
+  filters: ReferralFilters,
 ) {
   // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
-  return queryOptions({
-    queryKey: [referralList.name, environmentId, status] as const,
-    queryFn: async ({ signal }) => {
-      const page = await callOperation(
+  return infiniteQueryOptions({
+    queryKey: [referralList.name, environmentId, 'list', filters] as const,
+    queryFn: ({ pageParam, signal }) =>
+      callOperation(
         { ...client, environmentId },
         referralList,
-        { first: 50, ...(status === null ? {} : { status }) },
+        {
+          first: 50,
+          ...(pageParam === null ? {} : { after: pageParam }),
+          ...(filters.status === undefined ? {} : { status: filters.status }),
+          ...(filters.source === undefined ? {} : { source: filters.source }),
+          ...(filters.minScore === undefined ? {} : { min_fraud_score: filters.minScore }),
+          ...(filters.from === undefined ? {} : { created_from: dayStart(filters.from) }),
+          ...(filters.to === undefined ? {} : { created_to: dayStart(filters.to, 1) }),
+          ...(filters.riskiestFirst
+            ? { sort: JSON.stringify([{ field: 'fraud_score', direction: 'desc' }]) }
+            : {}),
+        },
         { signal },
-      );
-      return page.items;
-    },
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) =>
+      last.page_info.has_next_page ? (last.page_info.end_cursor ?? undefined) : undefined,
+  });
+}
+
+/** Referral codes, newest first, by a part of the code. */
+export function referralCodesQuery(
+  client: ApiClientOptions,
+  environmentId: string,
+  search: string,
+) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return infiniteQueryOptions({
+    queryKey: [referralCodeList.name, environmentId, search] as const,
+    queryFn: ({ pageParam, signal }) =>
+      callOperation(
+        { ...client, environmentId },
+        referralCodeList,
+        {
+          first: 50,
+          ...(pageParam === null ? {} : { after: pageParam }),
+          ...(search === '' ? {} : { search }),
+        },
+        { signal },
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) =>
+      last.page_info.has_next_page ? (last.page_info.end_cursor ?? undefined) : undefined,
   });
 }
 

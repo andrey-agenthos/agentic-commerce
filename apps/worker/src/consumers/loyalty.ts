@@ -10,7 +10,8 @@ import { emitEvent, type ConsumerDefinition } from '@commerce/events';
  * - `customer.updated` with a new `birth_date` stamps `birth_date_changed_at` (F20.4 E11: birthday
  *   points wait until the date has been stable for the rule's `birth_date_stable_days`).
  * - `customer.account_claimed` enrolls the customer and queues the guest claim (F20.3, BR-F20-16).
- * - `customer.deleted` closes the member. Expiring the remaining points is the ledger's (F20.2).
+ * - `customer.deleted` closes the member and their referrals and codes (F20.11 E21). Expiring the
+ *   remaining points is the ledger's (F20.2).
  * - `customer.signed_in` restarts the inactivity clock when the program counts sign-ins (F20.5).
  * - F18 order events are queued for the API points job (F20.3, `queueOrderWork`).
  */
@@ -117,7 +118,52 @@ export async function closeFromCustomerDeleted(envelope: EventEnvelope): Promise
   for (const row of closed.rows) {
     await memberEvent('loyalty.member.closed', envelope, row, 'account_closed');
   }
-  return closed.rows.length > 0;
+  const referrals = await closeReferrals(envelope, customerId);
+  return closed.rows.length > 0 || referrals;
+}
+
+/** F20.11 E21: live referrals of an erased customer end, their codes stop, their e-mail goes. */
+async function closeReferrals(envelope: EventEnvelope, customerId: string): Promise<boolean> {
+  const rejected = await db.execute<{
+    id: string;
+    referrer_customer_id: string;
+    referee_customer_id: string | null;
+    fraud_score: number;
+    fraud_signals: unknown;
+  }>(sql`
+    update referral
+       set status = 'rejected', rejected_reason = 'manual', rejected_at = now(),
+           review_note = 'customer_erased', version = version + 1, updated_at = now(),
+           updated_by_type = 'system', updated_by_id = null
+     where (referrer_customer_id = ${customerId}::uuid or referee_customer_id = ${customerId}::uuid)
+       and status in ('pending', 'awaiting_qualification', 'qualified', 'on_hold')
+    returning id, referrer_customer_id, referee_customer_id, fraud_score, fraud_signals`);
+  for (const row of rejected.rows) {
+    await emitEvent({
+      type: 'referral.rejected',
+      subject: { id: row.id },
+      data: {
+        referral_id: encodePublicId('rfl', row.id),
+        referrer_customer_id: encodePublicId('cus', row.referrer_customer_id),
+        referee_customer_id: row.referee_customer_id
+          ? encodePublicId('cus', row.referee_customer_id)
+          : null,
+        reason: 'manual',
+        fraud_score: row.fraud_score,
+        fraud_signals: row.fraud_signals,
+      },
+      actor: { type: 'system', id: null },
+      ...(envelope.correlation_id ? { correlationId: envelope.correlation_id } : {}),
+      causationId: envelope.id,
+    });
+  }
+  await db.execute(sql`
+    update referral set referee_email = null, referee_email_normalized = null
+     where referee_customer_id = ${customerId}::uuid and referee_email is not null`);
+  const codes = await db.execute(sql`
+    update referral_code set status = 'disabled', updated_at = now()
+     where customer_id = ${customerId}::uuid and status = 'active'`);
+  return rejected.rows.length > 0 || (codes.rowCount ?? 0) > 0;
 }
 
 const ORDER_WORK: Record<string, string> = {

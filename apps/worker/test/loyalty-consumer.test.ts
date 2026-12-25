@@ -419,4 +419,77 @@ describe('loyalty reward codes (F20.8)', () => {
     );
     expect(await state()).toEqual({ status: 'issued', order_id: null });
   });
+
+  it('ends the referrals of an erased customer (F20.11 E21)', async () => {
+    const referrer = await customer(false);
+    const friend = await customer(false);
+    const programId = newId();
+    const codeId = newId();
+    const rows = { live: newId(), rewarded: newId() };
+    await runInScope(scope, async () => {
+      await db.insert(schema.referralProgram).values({
+        id: programId,
+        status: 'active',
+        referrer_reward: { type: 'points', points: 100 },
+        referee_reward: { type: 'none' },
+        fraud_settings: {
+          block_disposable_email: true,
+          normalize_email: true,
+          checks: {},
+          velocity: { max_referrals_per_referrer_per_day: 5 },
+          weights: {},
+          hold_threshold: 40,
+          reject_threshold: 90,
+          auto_reject: false,
+        },
+      });
+      await db.insert(schema.referralCode).values({
+        id: codeId,
+        referral_program_id: programId,
+        customer_id: friend,
+        code: 'FRIEND12',
+      });
+      const base = {
+        referral_program_id: programId,
+        referral_code_id: codeId,
+        referrer_customer_id: referrer,
+        source: 'link' as const,
+        expires_at: new Date(Date.now() + 86_400_000),
+      };
+      await db.insert(schema.referral).values([
+        {
+          ...base,
+          id: rows.live,
+          referee_customer_id: friend,
+          referee_email: 'friend@example.com',
+          referee_email_normalized: 'friend@example.com',
+          status: 'awaiting_qualification',
+        },
+        { ...base, id: rows.rewarded, status: 'rewarded', referee_email: 'other@example.com' },
+      ]);
+    });
+    await handle(customerEvent('customer.deleted', friend, { email: 'friend@example.com' }));
+    const state = await runInScope(scope, async () => ({
+      referrals: await db.select().from(schema.referral),
+      codes: await db.select().from(schema.referralCode),
+      events: (
+        await db.execute<{ subject_id: string }>(
+          sql`select subject_id from domain_event where type = 'referral.rejected'`,
+        )
+      ).rows,
+    }));
+    expect(state.referrals.find((row) => row.id === rows.live)).toMatchObject({
+      status: 'rejected',
+      rejected_reason: 'manual',
+      review_note: 'customer_erased',
+      referee_email: null,
+      referee_email_normalized: null,
+    });
+    expect(state.referrals.find((row) => row.id === rows.rewarded)).toMatchObject({
+      status: 'rewarded',
+      referee_email: 'other@example.com',
+    });
+    expect(state.codes.map((row) => row.status)).toEqual(['disabled']);
+    expect(state.events.map((row) => row.subject_id)).toEqual([rows.live]);
+  });
 });

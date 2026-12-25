@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { LoyaltyEarnRule } from '@commerce/contracts';
 import { draftFromRule, ruleBody } from '../src/features/loyalty';
 import {
+  CUSTOMER,
   json,
   PAGE_INFO,
   PROGRAM,
@@ -12,6 +13,7 @@ import {
   RULE,
   TIER,
   type Call,
+  type Handle,
 } from './loyalty-fixture';
 
 describe('loyalty dashboard (F20 §12)', () => {
@@ -468,35 +470,147 @@ describe('loyalty dashboard (F20 §12)', () => {
     });
   });
 
-  it('changes the referral program and approves a held referral (F20.11)', async () => {
-    const calls: Call[] = [];
+  const openReferrals = async (calls: Call[], handle?: Handle) => {
     render(
       { ...PROGRAM, status: 'active' },
-      ['loyalty:read', 'loyalty:write', 'loyalty:manage_referrals'],
+      [
+        'loyalty:read',
+        'loyalty:write',
+        'loyalty:manage_referrals',
+        'customers:read',
+        'discounts:read',
+      ],
       calls,
+      {
+        ...(handle ? { handle } : {}),
+        outside: (url) =>
+          url.startsWith('/env/api/customer?')
+            ? json(200, {
+                items: [CUSTOMER, { ...CUSTOMER, id: 'cus_2', email: 'iva@example.com' }],
+                page_info: PAGE_INFO,
+              })
+            : undefined,
+      },
     );
     await screen.findByTestId('loyalty-overview');
     await userEvent.click(screen.getByRole('tab', { name: 'Referrals' }));
-    const list = await screen.findByTestId('loyalty-referral-list');
-    expect(await within(list).findByText('Waiting for review')).toBeTruthy();
-    await userEvent.click(within(list).getByRole('button', { name: 'Approve' }));
-    await waitFor(() => {
-      expect(calls.some((call) => call.url === '/env/api/referrals/rfl_1/approve')).toBe(true);
-    });
+    return screen.findByTestId('loyalty-referral-list');
+  };
+  const sent = (calls: Call[], url: string) =>
+    calls.filter((call) => call.url === url && call.body !== null).map((call) => call.body);
+
+  it('changes every setting of the referral program (F20.11)', async () => {
+    const calls: Call[] = [];
+    await openReferrals(calls);
+    await userEvent.click(screen.getByRole('tab', { name: 'Program settings' }));
     const form = await screen.findByTestId('loyalty-referral-form');
-    const points = within(form).getByLabelText('Points for the customer who refers');
-    await userEvent.clear(points);
-    await userEvent.type(points, '750');
+    const type = async (label: string, value: string) => {
+      const field = within(form).getByLabelText(label);
+      await userEvent.clear(field);
+      await userEvent.type(field, value);
+    };
+    await type('Points', '750');
+    await type('Most rewards per customer (optional)', '5');
+    await type('Same delivery address', '0');
+    await userEvent.click(
+      within(form).getByLabelText('Customers may invite friends by e-mail from the shop'),
+    );
     await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => {
-      expect(
-        calls.find((call) => call.url === '/env/api/referrals/program' && call.body !== null)?.body,
-      ).toMatchObject({
+      expect(sent(calls, '/env/api/referrals/program')[0]).toMatchObject({
         referrer_reward: { type: 'points', points: 750 },
         referee_reward: { type: 'store_credit', amount_by_currency: { PLN: '5.00' } },
         min_order_by_currency: { PLN: '100.00' },
+        max_rewards_per_referrer: 5,
+        cap_period: 'year',
+        allow_invites_by_email: true,
+        fraud_settings: { checks: { same_address: false }, hold_threshold: 40 },
         expected_version: 1,
       });
+    });
+  });
+
+  it('reviews held referrals: details, approve, reject with the welcome code (F20.11)', async () => {
+    const calls: Call[] = [];
+    const list = await openReferrals(calls);
+    expect(await within(list).findByText('Anna Kos · anna@example.com')).toBeTruthy();
+    await userEvent.click(within(list).getByRole('button', { name: 'Details' }));
+    const detail = await screen.findByTestId('loyalty-referral-detail');
+    expect(within(detail).getByText('Throwaway e-mail address (mailinator.com)')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    const reject = await screen.findByTestId('loyalty-referral-reject');
+    await userEvent.type(within(reject).getByLabelText('Note (optional)'), 'Isti kupac');
+    await userEvent.click(within(reject).getByRole('checkbox'));
+    await userEvent.click(within(reject).getByRole('button', { name: 'Reject' }));
+    await waitFor(() => {
+      expect(sent(calls, '/env/api/referrals/rfl_1/reject')).toEqual([
+        { reason: 'fraud', note: 'Isti kupac', revoke_referee_voucher: true },
+      ]);
+    });
+    await userEvent.click(
+      await within(list).findByRole('checkbox', { name: 'Select all waiting for review' }),
+    );
+    await userEvent.click(within(list).getByRole('button', { name: 'Approve selected' }));
+    await waitFor(() => {
+      expect(calls.some((call) => call.url === '/env/api/referrals/rfl_1/approve')).toBe(true);
+    });
+  });
+
+  it('filters the referrals and gives a referrer a readable code (F20.11)', async () => {
+    const calls: Call[] = [];
+    const list = await openReferrals(calls);
+    await userEvent.click(await within(list).findByLabelText('Riskiest first'));
+    await waitFor(() => {
+      expect(
+        calls.some((call) => decodeURIComponent(call.url).includes('"field":"fraud_score"')),
+      ).toBe(true);
+    });
+    await userEvent.click(screen.getByRole('tab', { name: 'Codes' }));
+    const codes = await screen.findByTestId('loyalty-referral-codes');
+    const row = (await within(codes).findByText('ANNA7KQ2')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: 'Readable code' }));
+    const dialog = await screen.findByTestId('loyalty-vanity-code');
+    await userEvent.type(within(dialog).getByLabelText('Code'), 'anna-fit');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(sent(calls, '/env/api/referrals/codes/vanity')).toEqual([
+        { customer_id: 'cus_1', code: 'ANNA-FIT' },
+      ]);
+    });
+    await userEvent.click(await within(codes).findByRole('button', { name: 'New code' }));
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'New code' }),
+    );
+    await waitFor(() => {
+      expect(sent(calls, '/env/api/referrals/codes/regenerate')).toEqual([
+        { customer_id: 'cus_1' },
+      ]);
+    });
+  });
+
+  it('adds a referral for a friend who forgot the code (F20.11)', async () => {
+    const calls: Call[] = [];
+    const list = await openReferrals(calls);
+    await userEvent.click(within(list).getByRole('button', { name: 'Add a referral' }));
+    const form = await screen.findByTestId('loyalty-referral-add');
+    const submit = within(form).getByRole<HTMLButtonElement>('button', { name: 'Add a referral' });
+    expect(submit.disabled).toBe(true);
+    const pick = async (label: string, email: string) => {
+      await userEvent.type(within(form).getByRole('combobox', { name: label }), 'an');
+      await userEvent.click(await screen.findByRole('option', { name: new RegExp(email) }));
+    };
+    await pick('Referred by', 'anna@example.com');
+    await pick('Friend', 'iva@example.com');
+    await userEvent.click(submit);
+    await waitFor(() => {
+      expect(sent(calls, '/env/api/referrals')).toEqual([
+        {
+          referrer_customer_id: 'cus_1',
+          referee_customer_id: 'cus_2',
+          channel_id: PROGRAM.channels[0]?.channel_id,
+          skip_fraud: true,
+        },
+      ]);
     });
   });
 

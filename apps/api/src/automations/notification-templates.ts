@@ -22,6 +22,8 @@ type Block =
   | 'bank'
   | 'refund'
   | 'gift_card'
+  | 'referral_invitation'
+  | 'referral_reward'
   | 'product'
   | 'code'
   | 'staff_order'
@@ -29,6 +31,9 @@ type Block =
 
 const LABELS: PerLocale<Record<string, string>> = {
   en: {
+    welcome_credit: 'Your store credit when you register',
+    welcome_points: 'Your points when you register',
+    welcome_code: 'You get a discount code when you register.',
     hi: 'Hi',
     summary: 'Order summary',
     subtotal: 'Subtotal',
@@ -57,6 +62,9 @@ const LABELS: PerLocale<Record<string, string>> = {
     unsubscribe: 'Unsubscribe',
   },
   bs: {
+    welcome_credit: 'Vaš kredit u prodavnici kad se registrujete',
+    welcome_points: 'Vaši bodovi kad se registrujete',
+    welcome_code: 'Kad se registrujete, dobijate kod za popust.',
     hi: 'Zdravo',
     summary: 'Pregled narudžbe',
     subtotal: 'Međuzbir',
@@ -85,6 +93,9 @@ const LABELS: PerLocale<Record<string, string>> = {
     unsubscribe: 'Odjava',
   },
   hr: {
+    welcome_credit: 'Vaš kredit u trgovini kad se registrirate',
+    welcome_points: 'Vaši bodovi kad se registrirate',
+    welcome_code: 'Kad se registrirate, dobivate kod za popust.',
     hi: 'Pozdrav',
     summary: 'Pregled narudžbe',
     subtotal: 'Međuzbroj',
@@ -113,6 +124,9 @@ const LABELS: PerLocale<Record<string, string>> = {
     unsubscribe: 'Odjava',
   },
   sr: {
+    welcome_credit: 'Vaš kredit u prodavnici kad se registrujete',
+    welcome_points: 'Vaši bodovi kad se registrujete',
+    welcome_code: 'Kad se registrujete, dobijate kod za popust.',
     hi: 'Zdravo',
     summary: 'Pregled porudžbine',
     subtotal: 'Međuzbir',
@@ -967,25 +981,25 @@ const COPY: Record<string, PerLocale<Copy>> = {
     en: [
       '{{ trigger.referrer_name }} invited you to {{ store.name }}',
       'You are invited',
-      '{{ trigger.referrer_name }} thinks you will like {{ store.name }}.',
+      '{{ trigger.referrer_name | escape }} thinks you will like {{ store.name }}.',
       'Accept invitation',
     ],
     bs: [
       '{{ trigger.referrer_name }} vas poziva u {{ store.name }}',
       'Pozvani ste',
-      '{{ trigger.referrer_name }} misli da će vam se dopasti {{ store.name }}.',
+      '{{ trigger.referrer_name | escape }} misli da će vam se dopasti {{ store.name }}.',
       'Prihvati poziv',
     ],
     hr: [
       '{{ trigger.referrer_name }} vas poziva u {{ store.name }}',
       'Pozvani ste',
-      '{{ trigger.referrer_name }} misli da će vam se svidjeti {{ store.name }}.',
+      '{{ trigger.referrer_name | escape }} misli da će vam se svidjeti {{ store.name }}.',
       'Prihvati poziv',
     ],
     sr: [
       '{{ trigger.referrer_name }} vas poziva u {{ store.name }}',
       'Pozvani ste',
-      '{{ trigger.referrer_name }} misli da će vam se dopasti {{ store.name }}.',
+      '{{ trigger.referrer_name | escape }} misli da će vam se dopasti {{ store.name }}.',
       'Prihvati poziv',
     ],
   },
@@ -1316,6 +1330,8 @@ const BLOCKS: Record<string, Block> = {
   'order.return_approved': 'order',
   'gift_card.delivery': 'gift_card',
   'loyalty.reward_redeemed': 'code',
+  'referral.invitation': 'referral_invitation',
+  'referral.reward_earned': 'referral_reward',
   'stock.back_in_stock': 'product',
   'staff.new_order': 'staff_order',
   'staff.high_value_order': 'staff_order',
@@ -1403,9 +1419,16 @@ function block(kind: Block, l: Record<string, string>): string {
         row(l['code'] ?? '', '<strong>{{ gift_card.code }}</strong>'),
         row(l['amount'] ?? '', '{{ gift_card.initial_balance | money: gift_card.currency }}'),
         `{% if gift_card.expires_on %}${row(l['expires'] ?? '', '{{ gift_card.expires_on | date }}')}{% endif %}`,
-        `{% if gift_card.sender_name %}${row(l['from'] ?? '', '{{ gift_card.sender_name }}')}{% endif %}`,
+        `{% if gift_card.sender_name %}${row(l['from'] ?? '', '{{ gift_card.sender_name | escape }}')}{% endif %}`,
         '</table>',
-        `{% if gift_card.message %}<p ${P}><em>{{ gift_card.message }}</em></p>{% endif %}`,
+        `{% if gift_card.message %}<p ${P}><em>{{ gift_card.message | escape }}</em></p>{% endif %}`,
+      ].join('\n');
+    case 'referral_reward':
+      return `{% if trigger.code %}<p style="margin:0 0 16px;font-size:28px;letter-spacing:4px"><strong>{{ trigger.code }}</strong></p>{% endif %}`;
+    case 'referral_invitation':
+      return [
+        `{% if trigger.message != blank %}<p ${P}><em>{{ trigger.message | escape }}</em></p>{% endif %}`,
+        `{% if trigger.reward_type == 'store_credit' %}<p ${P}>${l['welcome_credit'] ?? ''}: <strong>{{ trigger.reward_amount | money: trigger.reward_currency }}</strong></p>{% elsif trigger.reward_type == 'points' %}<p ${P}>${l['welcome_points'] ?? ''}: <strong>{{ trigger.reward_points }}</strong></p>{% elsif trigger.reward_type == 'voucher' %}<p ${P}>${l['welcome_code'] ?? ''}</p>{% endif %}`,
       ].join('\n');
     case 'product':
       return `{% if product.image_url %}<p ${P}><img src="{{ product.image_url }}" alt="{{ product.name }}" width="240"></p>{% endif %}<p ${P}><strong>{{ product.name }}</strong></p>`;

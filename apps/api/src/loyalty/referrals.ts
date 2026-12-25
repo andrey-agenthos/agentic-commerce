@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import {
   ApiError,
   assertExpectedVersion,
@@ -8,6 +8,7 @@ import {
   orderList,
   resolveList,
   storeCreditCredit,
+  voucherCodeUpdate,
   voucherGet,
   voucherIssuePersonalCode,
   type Operation,
@@ -20,6 +21,8 @@ import {
   type referralCodeDisable,
   type referralCodeList,
   type referralCodeRegenerate,
+  type referralCodeSetVanity,
+  type referralCreateManual,
   type referralGet,
   type referralList,
   type referralProgramActivate,
@@ -29,6 +32,7 @@ import {
   type referralProgramUpdate,
   type referralReject,
   type storefrontReferralApplyCode,
+  type storefrontReferralInviteSend,
   type storefrontReferralMe,
   type storefrontReferralTrackClick,
   type storefrontReferralValidateCode,
@@ -37,18 +41,22 @@ import { and, db, eq, inArray, newId, schema, sql } from '@commerce/db';
 import type { z } from 'zod';
 import { emit, environmentOf, invalid, notFound, writeAudit } from '../attributes/support.js';
 import { jobContext } from '../checkout/auto-complete.js';
+import type { SignupReferrals } from '../customers/ports.js';
+import { voucherCodeExists, voucherCodeUnused } from '../discounts/referral-links.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
+import { recentDeliveryAddresses } from '../orders/referral-links.js';
 import { creditPoints, lle } from './points.js';
-import type { LoyaltyDependencies } from './ports.js';
+import type { ComparableAddress, LoyaltyCustomer, LoyaltyDependencies } from './ports.js';
 import { localeOf, localizedOne } from './texts.js';
 import { evaluateUpgrade } from './tiers.js';
 
-// F20.11 (part 1): referrals (§5.11–§5.13, §7.5, §8.11, §8.12). A shopper gets a code; a friend
-// uses it after signing up and gets the welcome reward at once; the friend's first paid order
-// (at least the minimum) qualifies the referral after the return window, and the referrer is
-// rewarded by the points job, within the referrer cap. Fraud scoring covers the e-mail signals and
-// velocity in part 1; F13 issues codes and store credit through its own operations.
+// F20.11: referrals (§5.11–§5.13, §7.5, §8.11, §8.12). A shopper gets a code; a friend uses it when
+// registering or after and gets the welcome reward at once; the friend's first paid order (at
+// least the minimum) qualifies the referral after the return window, and the referrer is rewarded
+// by the points job, within the referrer cap. The fraud score knows the e-mail signals, velocity,
+// the delivery address and payment with gift cards only; F13 issues codes and store credit through
+// its own operations.
 
 type Environment = { id: string; organization_id: string; store_id: string; type: string };
 type LoyaltyProgramRow = schema.LoyaltyProgramRow;
@@ -69,11 +77,21 @@ const ord = (id: string) => encodePublicId('ord', id);
 const lmb = (id: string) => encodePublicId('lmb', id);
 const iso = (value: Date | null) => (value === null ? null : value.toISOString());
 const LIVE: readonly ReferralRow['status'][] = ['pending', 'awaiting_qualification', 'on_hold'];
-const REFERRAL_SORT: SortColumns = { id: sql`r.id`, created_at: sql`r.created_at` };
+const REFERRAL_SORT: SortColumns = {
+  id: sql`r.id`,
+  created_at: sql`r.created_at`,
+  fraud_score: sql`r.fraud_score`,
+};
 const CODE_SORT: SortColumns = { id: sql`c.id`, created_at: sql`c.created_at` };
 /** Crockford base32 without I, L, O and U (BR-F20-68). */
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const RESERVED = new Set(['ADMIN', 'TEST']);
+/** A message with a link or a domain could make the store's e-mail a phishing tool. */
+const LINK = /https?:|www\.|\w\.[a-z]{2,}(\/|\b)/iu;
+const INVITES_PER_DAY = 10;
+const INVITES_PER_30_DAYS = 50;
+/** Orders of the referrer the friend's delivery address is compared with (§8.11): 24 months. */
+const ADDRESS_LOOKBACK_DAYS = 730;
 /** A short list of throwaway e-mail domains (§8.11 `disposable_email`). */
 const DISPOSABLE = new Set([
   'mailinator.com',
@@ -129,6 +147,24 @@ export function normalizeEmail(email: string): string {
   if (domain === 'googlemail.com') domain = 'gmail.com';
   if (domain === 'gmail.com') local = local.replaceAll('.', '');
   return `${local}@${domain}`;
+}
+
+const emailHash = (email: string) =>
+  createHash('sha256').update(normalizeEmail(email)).digest('hex');
+
+const squash = (value: string | null | undefined) =>
+  (value ?? '')
+    .normalize('NFD')
+    .replaceAll(/\p{M}/gu, '')
+    .toLowerCase()
+    .replaceAll('đ', 'd')
+    .replaceAll(/[^\p{L}\p{N}]/gu, '');
+
+/** §8.11 address_hash input: street, postal code and country; null without a street. */
+export function addressKey(address: ComparableAddress | null | undefined): string | null {
+  const street = squash(`${address?.street_address_1 ?? ''}${address?.street_address_2 ?? ''}`);
+  if (street === '') return null;
+  return [street, squash(address?.postal_code), squash(address?.country)].join('|');
 }
 
 function maskEmail(email: string | null): string | null {
@@ -196,6 +232,7 @@ export function presentProgram(row: ProgramRow): ReferralProgram {
     code_length: row.code_length,
     share_url_template: row.share_url_template,
     share_message: row.share_message,
+    allow_invites_by_email: row.allow_invites_by_email,
     terms_url: row.terms_url,
     version: row.version,
     created_at: row.created_at.toISOString(),
@@ -203,12 +240,26 @@ export function presentProgram(row: ProgramRow): ReferralProgram {
   };
 }
 
-function presentReferral(row: ReferralRow, code: string): Referral {
+type People = Map<string, LoyaltyCustomer>;
+
+const personOf = (people: People | null, id: string | null) => {
+  const found = id ? people?.get(id) : undefined;
+  return found
+    ? { first_name: found.first_name, last_name: found.last_name, email: found.email }
+    : null;
+};
+
+const creditOf = (amount: string | null, currency: string | null) =>
+  amount && currency ? { amount: Number(amount).toFixed(2), currency } : null;
+
+function presentReferral(row: ReferralRow, code: string, people: People | null): Referral {
   return {
     id: rfl(row.id),
     code,
     referrer_customer_id: cus(row.referrer_customer_id),
     referee_customer_id: row.referee_customer_id ? cus(row.referee_customer_id) : null,
+    referrer: personOf(people, row.referrer_customer_id),
+    referee: personOf(people, row.referee_customer_id),
     referee_email: row.referee_email,
     source: row.source,
     status: row.status,
@@ -226,16 +277,22 @@ function presentReferral(row: ReferralRow, code: string): Referral {
     referrer_reward: row.referrer_reward_snapshot,
     referee_reward: row.referee_reward_snapshot,
     referee_reward_issued_at: iso(row.referee_reward_issued_at),
+    referee_voucher_code_id: row.referee_voucher_code_id
+      ? encodePublicId('vcc', row.referee_voucher_code_id)
+      : null,
+    referrer_store_credit: creditOf(row.referrer_store_credit_amount, row.store_credit_currency),
+    referee_store_credit: creditOf(row.referee_store_credit_amount, row.store_credit_currency),
     version: row.version,
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
   };
 }
 
-function presentCode(row: CodeRow): ReferralCode {
+function presentCode(row: CodeRow, people: People | null): ReferralCode {
   return {
     id: rfc(row.id),
     customer_id: cus(row.customer_id),
+    customer: personOf(people, row.customer_id),
     code: row.code,
     is_vanity: row.is_vanity,
     status: row.status,
@@ -436,6 +493,7 @@ async function issueReward(
     reward_type: reward.type,
     points: reward.type === 'points' ? reward.points : null,
     voucher_code_id: issued.voucherCodeId ? encodePublicId('vcc', issued.voucherCodeId) : null,
+    voucher_code: issued.voucherCode ?? null,
     store_credit_amount: issued.storeCredit ?? null,
   });
   return issued;
@@ -446,6 +504,7 @@ function issuedColumns(party: Party, issued: Issued): Partial<ReferralRow> {
     return {
       ...(issued.ledgerEntryId ? { referrer_ledger_entry_id: issued.ledgerEntryId } : {}),
       ...(issued.voucherCodeId ? { referrer_voucher_code_id: issued.voucherCodeId } : {}),
+      ...(issued.voucherCode ? { referrer_voucher_code: issued.voucherCode } : {}),
       ...(issued.storeCredit
         ? {
             referrer_store_credit_amount: issued.storeCredit.amount,
@@ -467,12 +526,40 @@ function issuedColumns(party: Party, issued: Issued): Partial<ReferralRow> {
   };
 }
 
-/** §8.11 fraud score with the signals part 1 knows: e-mail and velocity. */
+/** §8.11: whether the friend's order goes to an address of the referrer. */
+async function sameAddress(
+  environmentId: string,
+  referrerId: string,
+  order: Order,
+  now: Date,
+): Promise<boolean> {
+  const key = addressKey(order.shipping_address);
+  if (key === null) return false;
+  const saved = (await customers?.addresses(environmentId, referrerId)) ?? [];
+  if (saved.some((address) => addressKey(address) === key)) return true;
+  const since = new Date(now.getTime() - ADDRESS_LOOKBACK_DAYS * DAY_MS);
+  const used = await recentDeliveryAddresses(referrerId, since);
+  return used.some((address) => addressKey(address) === key);
+}
+
+/** §8.11: gift cards and store credit paid the whole order. */
+function paidWithCreditOnly(order: Order): boolean {
+  const minor = (value: string) => Math.round(Number(value) * 100);
+  const total = minor(order.totals.total.gross);
+  const tender = minor(order.payment.gift_card_tender) + minor(order.payment.store_credit_tender);
+  return total > 0 && tender >= total;
+}
+
+/**
+ * §8.11 fraud score: the e-mail signals and velocity, and with the friend's first order also the
+ * delivery address and payment with gift cards only.
+ */
 async function fraudScore(
   program: ProgramRow,
   referrer: { id: string; email: string },
   refereeEmail: string | null,
   now: Date,
+  first?: { order: Order; environmentId: string },
 ): Promise<{ score: number; signals: Signal[] }> {
   const settings = program.fraud_settings;
   const weight = (signal: string) => settings.weights[signal] ?? 0;
@@ -498,6 +585,18 @@ async function fraudScore(
         ),
       );
     if ((recent?.n ?? 0) >= settings.velocity.max_referrals_per_referrer_per_day) add('velocity');
+  }
+  if (first) {
+    if (
+      weight('same_address') > 0 &&
+      settings.checks['same_address'] !== false &&
+      (await sameAddress(first.environmentId, referrer.id, first.order, now))
+    ) {
+      add('same_address');
+    }
+    if (settings.checks['gift_card_only_payment'] !== false && paidWithCreditOnly(first.order)) {
+      add('gift_card_only_payment');
+    }
   }
   const score = Math.min(
     100,
@@ -711,6 +810,7 @@ export async function referralOrderWork(
           { id: row.referrer_customer_id, email: found },
           email ?? row.referee_email,
           now,
+          { order, environmentId: environmentOf(context).id },
         )
       : { score: row.fraud_score, signals: row.fraud_signals };
     const settings = program.fraud_settings;
@@ -778,11 +878,11 @@ export async function referralOrderWork(
   }
 }
 
-let customerLookup: LoyaltyDependencies['customers'] | undefined;
+let customers: LoyaltyDependencies['customers'] | undefined;
 
 async function customerEmail(id: string, context: OperationContext): Promise<string | null> {
-  if (!customerLookup) return null;
-  const found = await customerLookup.find(environmentOf(context).id, [id]);
+  if (!customers) return null;
+  const found = await customers.find(environmentOf(context).id, [id]);
   return found.get(id)?.email ?? null;
 }
 
@@ -832,7 +932,7 @@ export async function referralTick(
 }
 
 export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationHandlers) {
-  customerLookup = deps.customers;
+  customers = deps.customers;
 
   async function requireProgram(): Promise<ProgramRow> {
     const row = await programOf();
@@ -873,9 +973,20 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
   ): Promise<void> {
     if (reward.type === 'voucher') {
       try {
-        await service(handlers, voucherGet, { id: reward.voucher_template_id }, context);
+        const found = await service(
+          handlers,
+          voucherGet,
+          { id: reward.voucher_template_id },
+          context,
+        );
+        // Personal codes come only from a running or scheduled voucher (F13 §8.9).
+        if (found.status !== 'active' && found.status !== 'scheduled') {
+          throw invalid(`${field}.voucher_template_id`, 'not_active');
+        }
       } catch (error) {
-        if (error instanceof ApiError) throw invalid(`${field}.voucher_template_id`, 'not_found');
+        if (error instanceof ApiError && error.status === 404) {
+          throw invalid(`${field}.voucher_template_id`, 'not_found');
+        }
         throw error;
       }
     }
@@ -893,10 +1004,24 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
     return row;
   }
 
-  async function present(row: ReferralRow): Promise<Referral> {
-    const codes = await codesById([row.referral_code_id]);
-    return presentReferral(row, codes.get(row.referral_code_id) ?? '');
+  /** Names and e-mails of `ids`; null without `customers:read`. */
+  async function peopleOf(
+    context: OperationContext,
+    ids: readonly (string | null)[],
+  ): Promise<People | null> {
+    if (!context.principal.permissions.has('customers:read')) return null;
+    const wanted = [...new Set(ids.filter((id) => id !== null))];
+    return deps.customers.find(environmentOf(context).id, wanted);
   }
+
+  async function present(row: ReferralRow, context: OperationContext): Promise<Referral> {
+    const codes = await codesById([row.referral_code_id]);
+    const people = await peopleOf(context, [row.referrer_customer_id, row.referee_customer_id]);
+    return presentReferral(row, codes.get(row.referral_code_id) ?? '', people);
+  }
+
+  const presentOneCode = async (row: CodeRow, context: OperationContext) =>
+    presentCode(row, await peopleOf(context, [row.customer_id]));
 
   /** BR-F20-60 / BR-F20-68: the active code of a customer, created when missing. */
   async function codeOf(program: ProgramRow, customerId: string, fresh = false): Promise<CodeRow> {
@@ -917,7 +1042,7 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
     }
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const code = generateCode(program);
-      if (RESERVED.has(code)) continue;
+      if (RESERVED.has(code) || (await voucherCodeExists(code))) continue;
       const [row] = await db
         .insert(schema.referralCode)
         .values({
@@ -963,6 +1088,228 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
     return row;
   }
 
+  /** The code a customer shares: their readable one, else the random one (created when missing). */
+  async function sharedCode(program: ProgramRow, customerId: string): Promise<CodeRow> {
+    const [vanity] = await db
+      .select()
+      .from(schema.referralCode)
+      .where(
+        and(
+          eq(schema.referralCode.referral_program_id, program.id),
+          eq(schema.referralCode.customer_id, customerId),
+          eq(schema.referralCode.status, 'active'),
+          eq(schema.referralCode.is_vanity, true),
+        ),
+      )
+      .limit(1);
+    return vanity ?? codeOf(program, customerId);
+  }
+
+  async function shareUrlOf(program: ProgramRow, channelId: string, code: string) {
+    const base = (await deps.channels.storefrontUrl(channelId)) ?? '';
+    return program.share_url_template
+      .replaceAll('{storefront_url}', base.replace(/\/$/, ''))
+      .replaceAll('{code}', encodeURIComponent(code));
+  }
+
+  /** A registered, active customer by public id (BR-F20-60). */
+  async function registeredCustomer(
+    ref: string,
+    field: string,
+    context: OperationContext,
+  ): Promise<string> {
+    const id = decodePublicId('cus', ref);
+    const found = id ? await deps.customers.find(environmentOf(context).id, [id]) : undefined;
+    const customer = id ? found?.get(id) : undefined;
+    if (!customer) throw notFound(field);
+    if (customer.is_guest_profile || customer.status !== 'active') {
+      throw invalid(field, 'not_registered');
+    }
+    return customer.id;
+  }
+
+  /** §9.6: invitations left to a customer today (24 hours) and in 30 days. */
+  async function invitesLeft(customerId: string, now: Date): Promise<number> {
+    const t = schema.referralInvitation;
+    const [sent] = await db
+      .select({
+        day: sql<number>`count(*) filter (where ${t.created_at} > ${new Date(now.getTime() - DAY_MS)})::int`,
+        month: sql<number>`count(*)::int`,
+      })
+      .from(t)
+      .where(
+        and(
+          eq(t.customer_id, customerId),
+          sql`${t.created_at} > ${new Date(now.getTime() - 30 * DAY_MS)}`,
+        ),
+      );
+    return Math.max(
+      0,
+      Math.min(INVITES_PER_DAY - (sent?.day ?? 0), INVITES_PER_30_DAYS - (sent?.month ?? 0)),
+    );
+  }
+
+  /** BR-F20-61: a friend uses a code. */
+  async function applyCode(
+    context: OperationContext,
+    input: {
+      code: string;
+      refereeId: string;
+      currency: string | null;
+      source: ReferralRow['source'];
+    },
+  ): Promise<ReferralRow> {
+    const program = await activeProgram();
+    const code = await findActiveCode(program, input.code);
+    if (!code) throw loyaltyError('REFERRAL_CODE_INVALID', 'code');
+    return createReferral(context, program, code, { ...input, field: 'code', skipFraud: false });
+  }
+
+  /**
+   * BR-F20-61–63: creates the referral of a friend after the self-referral, one live referral and
+   * new customer checks, scores it and gives the welcome reward when it comes on signup.
+   */
+  async function createReferral(
+    context: OperationContext,
+    program: ProgramRow,
+    code: CodeRow,
+    input: {
+      refereeId: string;
+      currency: string | null;
+      source: ReferralRow['source'];
+      field: string;
+      skipFraud: boolean;
+    },
+  ): Promise<ReferralRow> {
+    const environment = environmentOf(context);
+    const { refereeId, field } = input;
+    const people = await deps.customers.find(environment.id, [code.customer_id, refereeId]);
+    const referrer = people.get(code.customer_id);
+    const referee = people.get(refereeId);
+    if (!referrer || !referee) throw loyaltyError('REFERRAL_CODE_INVALID', field);
+    const refereeEmail = normalizeEmail(referee.email);
+    // BR-F20-61: self-referral by id or normalized e-mail (AC-F20-27).
+    if (referrer.id === referee.id || normalizeEmail(referrer.email) === refereeEmail) {
+      throw loyaltyError('REFERRAL_SELF_REFERRAL', field);
+    }
+    // BR-F20-62: one live referral per friend.
+    const [live] = await db
+      .select({ id: schema.referral.id })
+      .from(schema.referral)
+      .where(
+        and(
+          sql`(${schema.referral.referee_customer_id} = ${refereeId} or ${schema.referral.referee_email_normalized} = ${refereeEmail}::citext)`,
+          sql`${schema.referral.status} not in ('rejected', 'expired')`,
+        ),
+      )
+      .limit(1);
+    if (live) throw loyaltyError('REFERRAL_ALREADY_REFERRED', field);
+    if (program.new_customers_only) {
+      const orders = await service(
+        handlers,
+        orderList,
+        { first: 5, filter: JSON.stringify({ customer_id: { eq: cus(refereeId) } }) },
+        { ...context, principal: { ...context.principal, permissions: new Set() } },
+      );
+      if (orders.items.some((order) => order.status !== 'cancelled')) {
+        throw loyaltyError('REFERRAL_NOT_ELIGIBLE', field);
+      }
+    }
+    const now = new Date();
+    const { score, signals } = input.skipFraud
+      ? { score: 0, signals: [] }
+      : await fraudScore(program, { id: referrer.id, email: referrer.email }, referee.email, now);
+    const settings = program.fraud_settings;
+    const rejected = score >= settings.reject_threshold && settings.auto_reject;
+    const [invited] = await db
+      .select({ id: schema.referralInvitation.id })
+      .from(schema.referralInvitation)
+      .where(
+        and(
+          eq(schema.referralInvitation.customer_id, referrer.id),
+          eq(schema.referralInvitation.email_hash, emailHash(referee.email)),
+        ),
+      )
+      .limit(1);
+    const { type: actorType, id: actorId } = context.principal.actor;
+    const id = newId();
+    const [created] = await db
+      .insert(schema.referral)
+      .values({
+        id,
+        referral_program_id: program.id,
+        referral_code_id: code.id,
+        referrer_customer_id: referrer.id,
+        referee_customer_id: refereeId,
+        referee_email: referee.email,
+        referee_email_normalized: refereeEmail,
+        source: input.source !== 'admin' && invited ? 'email_invite' : input.source,
+        status: rejected ? 'rejected' : 'pending',
+        ...(rejected ? { rejected_reason: 'fraud' as const, rejected_at: now } : {}),
+        // Staff vouch for it: the first order does not hold it either (§8.12).
+        ...(input.skipFraud
+          ? {
+              review_decision: 'approved' as const,
+              reviewed_by_type: actorType,
+              reviewed_by_id: actorId,
+            }
+          : {}),
+        expires_at: new Date(now.getTime() + program.qualification_window_days * DAY_MS),
+        fraud_score: score,
+        fraud_signals: signals,
+        referrer_reward_snapshot: program.referrer_reward,
+        referee_reward_snapshot: program.referee_reward,
+        created_by_type: input.source === 'admin' ? actorType : 'customer',
+        created_by_id: input.source === 'admin' ? actorId : refereeId,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (!created) throw loyaltyError('REFERRAL_ALREADY_REFERRED', field);
+    await db
+      .update(schema.referralCode)
+      .set({ signup_count: sql`${schema.referralCode.signup_count} + 1` })
+      .where(eq(schema.referralCode.id, code.id));
+    await emit(context, 'referral.created', id, {
+      referral_id: rfl(id),
+      referrer_customer_id: cus(referrer.id),
+      referee_customer_id: cus(refereeId),
+      referee_email_masked: maskEmail(referee.email),
+      source: created.source,
+      code: code.code,
+      fraud_score: score,
+    });
+    let row = created;
+    if (rejected) {
+      await emit(context, 'referral.rejected', id, {
+        referral_id: rfl(id),
+        referrer_customer_id: cus(referrer.id),
+        referee_customer_id: cus(refereeId),
+        reason: 'fraud',
+        fraud_score: score,
+        fraud_signals: signals,
+      });
+    } else if (program.referee_reward_timing === 'on_signup') {
+      // BR-F20-63: the welcome reward right away.
+      const issued = await issueReward(
+        handlers,
+        { ...context, principal: { ...context.principal, actor: SYSTEM } },
+        created,
+        'referee',
+        program.referee_reward,
+        refereeId,
+        input.currency,
+        now,
+      );
+      const [updated] = await db
+        .update(schema.referral)
+        .set({ ...issuedColumns('referee', issued), referee_reward_issued_at: now })
+        .where(eq(schema.referral.id, id))
+        .returning();
+      if (updated) row = updated;
+    }
+    return row;
+  }
+
   type ProgramInput = Partial<z.output<typeof referralProgramUpdate.input>>;
 
   async function programValues(input: ProgramInput, context: OperationContext) {
@@ -984,6 +1331,7 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
       'code_length',
       'share_url_template',
       'share_message',
+      'allow_invites_by_email',
       'terms_url',
     ] as const;
     for (const key of keys) {
@@ -1099,7 +1447,7 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
 
     referralList: (async (input, context) => {
       const resolved = resolveList(input, {
-        sortable: ['created_at'],
+        sortable: ['created_at', 'fraud_score'],
         defaultSort: [{ field: 'created_at', direction: 'desc' }],
       });
       const referrer = input.referrer_customer_id
@@ -1116,16 +1464,28 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
       }
       const cursorQuery = {
         op: 'referral.list',
-        filter: { status: input.status ?? null, referrer, referee },
+        filter: {
+          status: input.status ?? null,
+          source: input.source ?? null,
+          score: input.min_fraud_score ?? null,
+          from: input.created_from ?? null,
+          to: input.created_to ?? null,
+          referrer,
+          referee,
+        },
         sort: resolved.sort,
       };
       const after = resolved.after
         ? context.cursors.verify(resolved.after, cursorQuery)
         : undefined;
-      const found = await db.execute<{ id: string; created_at: Date }>(sql`
-        select r.id, r.created_at from referral r
+      const found = await db.execute<{ id: string; created_at: Date; fraud_score: number }>(sql`
+        select r.id, r.created_at, r.fraud_score from referral r
         where true
           ${input.status ? sql`and r.status = ${input.status}` : sql``}
+          ${input.source ? sql`and r.source = ${input.source}` : sql``}
+          ${input.min_fraud_score === undefined ? sql`` : sql`and r.fraud_score >= ${input.min_fraud_score}`}
+          ${input.created_from ? sql`and r.created_at >= ${input.created_from}::timestamptz` : sql``}
+          ${input.created_to ? sql`and r.created_at < ${input.created_to}::timestamptz` : sql``}
           ${referrer ? sql`and r.referrer_customer_id = ${referrer}` : sql``}
           ${referee ? sql`and r.referee_customer_id = ${referee}` : sql``}
           ${after ? sql`and ${keysetWhere(resolved.sort, after, REFERRAL_SORT)}` : sql``}
@@ -1138,18 +1498,24 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
           ? []
           : await db.select().from(schema.referral).where(inArray(schema.referral.id, ids));
       const codes = await codesById(rows.map((row) => row.referral_code_id));
+      const people = await peopleOf(
+        context,
+        rows.flatMap((row) => [row.referrer_customer_id, row.referee_customer_id]),
+      );
       const byId = new Map(rows.map((row) => [row.id, row]));
       return {
         items: ids.flatMap((id) => {
           const row = byId.get(id);
-          return row ? [presentReferral(row, codes.get(row.referral_code_id) ?? '')] : [];
+          return row ? [presentReferral(row, codes.get(row.referral_code_id) ?? '', people)] : [];
         }),
         page_info: page.page_info,
       };
     }) satisfies OperationHandler<typeof referralList>,
 
-    referralGet: (async (input) =>
-      present(await findReferral(input.id))) satisfies OperationHandler<typeof referralGet>,
+    referralGet: (async (input, context) =>
+      present(await findReferral(input.id), context)) satisfies OperationHandler<
+      typeof referralGet
+    >,
 
     referralApprove: (async (input, context) => {
       const program = await requireProgram();
@@ -1180,7 +1546,7 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
         before,
         after: row,
       });
-      return present(row);
+      return present(row, context);
     }) satisfies OperationHandler<typeof referralApprove>,
 
     referralReject: (async (input, context) => {
@@ -1193,7 +1559,7 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
         before,
         {
           status: 'rejected',
-          rejected_reason: 'manual',
+          rejected_reason: input.reason ?? 'manual',
           review_decision: 'rejected',
           review_note: input.note ?? null,
           reviewed_by_type: context.principal.actor.type,
@@ -1208,7 +1574,17 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
         before,
         after: row,
       });
-      return present(row);
+      const codeId = input.revoke_referee_voucher ? row.referee_voucher_code_id : null;
+      const revoked = codeId !== null && (await voucherCodeUnused(codeId));
+      if (revoked) {
+        await service(
+          handlers,
+          voucherCodeUpdate,
+          { id: encodePublicId('vcc', codeId), is_active: false },
+          context,
+        );
+      }
+      return { ...(await present(row, context)), referee_voucher_revoked: revoked };
     }) satisfies OperationHandler<typeof referralReject>,
 
     codeList: (async (input, context) => {
@@ -1240,11 +1616,15 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
         ids.length === 0
           ? []
           : await db.select().from(schema.referralCode).where(inArray(schema.referralCode.id, ids));
+      const people = await peopleOf(
+        context,
+        rows.map((row) => row.customer_id),
+      );
       const byId = new Map(rows.map((row) => [row.id, row]));
       return {
         items: ids.flatMap((id) => {
           const row = byId.get(id);
-          return row ? [presentCode(row)] : [];
+          return row ? [presentCode(row, people)] : [];
         }),
         page_info: page.page_info,
       };
@@ -1252,10 +1632,7 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
 
     codeRegenerate: (async (input, context) => {
       const program = await requireProgram();
-      const customerId = decodePublicId('cus', input.customer_id);
-      if (!customerId) throw notFound('customer_id');
-      const found = await deps.customers.find(environmentOf(context).id, [customerId]);
-      if (!found.has(customerId)) throw notFound('customer_id');
+      const customerId = await registeredCustomer(input.customer_id, 'customer_id', context);
       await db
         .update(schema.referralCode)
         .set({ status: 'disabled', updated_at: new Date() })
@@ -1274,8 +1651,66 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
         resource: { type: 'referral_code', id: row.id, display: row.code },
         after: row,
       });
-      return presentCode(row);
+      return presentOneCode(row, context);
     }) satisfies OperationHandler<typeof referralCodeRegenerate>,
+
+    codeSetVanity: (async (input, context) => {
+      const program = await requireProgram();
+      const customerId = await registeredCustomer(input.customer_id, 'customer_id', context);
+      const code = input.code.toUpperCase();
+      const [taken] = await db
+        .select()
+        .from(schema.referralCode)
+        .where(sql`${schema.referralCode.code} = ${code}::citext`)
+        .limit(1);
+      if (
+        RESERVED.has(code) ||
+        (taken && taken.customer_id !== customerId) ||
+        (await voucherCodeExists(code))
+      ) {
+        throw loyaltyError('REFERRAL_CODE_TAKEN', 'code');
+      }
+      if (taken?.status === 'active') return presentOneCode(taken, context);
+      const now = new Date();
+      await db
+        .update(schema.referralCode)
+        .set({ status: 'disabled', updated_at: now })
+        .where(
+          and(
+            eq(schema.referralCode.referral_program_id, program.id),
+            eq(schema.referralCode.customer_id, customerId),
+            eq(schema.referralCode.status, 'active'),
+            eq(schema.referralCode.is_vanity, true),
+          ),
+        );
+      const [row] = taken
+        ? await db
+            .update(schema.referralCode)
+            .set({ status: 'active', is_vanity: true, updated_at: now })
+            .where(eq(schema.referralCode.id, taken.id))
+            .returning()
+        : await db
+            .insert(schema.referralCode)
+            .values({
+              id: newId(),
+              referral_program_id: program.id,
+              customer_id: customerId,
+              code,
+              is_vanity: true,
+              created_by_type: context.principal.actor.type,
+              created_by_id: context.principal.actor.id,
+            })
+            .onConflictDoNothing()
+            .returning();
+      if (!row) throw loyaltyError('REFERRAL_CODE_TAKEN', 'code');
+      await writeAudit(deps.audit, context, {
+        operation: context.operation,
+        action: taken ? 'update' : 'create',
+        resource: { type: 'referral_code', id: row.id, display: row.code },
+        after: row,
+      });
+      return presentOneCode(row, context);
+    }) satisfies OperationHandler<typeof referralCodeSetVanity>,
 
     codeDisable: (async (input, context) => {
       const id = decodePublicId('rfc', input.id);
@@ -1292,7 +1727,7 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
         resource: { type: 'referral_code', id: row.id, display: row.code },
         after: row,
       });
-      return presentCode(row);
+      return presentOneCode(row, context);
     }) satisfies OperationHandler<typeof referralCodeDisable>,
 
     storefrontMe: (async (input, context) => {
@@ -1305,17 +1740,26 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
         throw new ApiError({ code: 'UNAUTHENTICATED' });
       }
       const channel = await channelCurrency(environment.id, input.channel);
-      const code = await codeOf(program, customerId);
-      const base = (await deps.channels.storefrontUrl(channel.id)) ?? '';
-      const shareUrl = program.share_url_template
-        .replaceAll('{storefront_url}', base.replace(/\/$/, ''))
-        .replaceAll('{code}', encodeURIComponent(code.code));
+      const code = await sharedCode(program, customerId);
+      const shareUrl = await shareUrlOf(program, channel.id, code.code);
       const rows = await db
         .select()
         .from(schema.referral)
         .where(eq(schema.referral.referrer_customer_id, customerId))
         .orderBy(sql`${schema.referral.created_at} desc`)
         .limit(50);
+      const [counts] = await db
+        .select({
+          clicks: sql<number>`coalesce(sum(${schema.referralCode.click_count}), 0)::int`,
+          signups: sql<number>`coalesce(sum(${schema.referralCode.signup_count}), 0)::int`,
+          qualified: sql<number>`coalesce(sum(${schema.referralCode.qualified_count}), 0)::int`,
+          rewarded: sql<number>`coalesce(sum(${schema.referralCode.rewarded_count}), 0)::int`,
+        })
+        .from(schema.referralCode)
+        .where(eq(schema.referralCode.customer_id, customerId));
+      const left = program.allow_invites_by_email
+        ? await invitesLeft(customerId, new Date())
+        : null;
       const [earned] = await db
         .select({ points: sql<number>`coalesce(sum(l.points), 0)::int` })
         .from(sql`loyalty_points_ledger l`)
@@ -1330,18 +1774,19 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
         referrer_reward: rewardSummary(program.referrer_reward, channel.currency),
         referee_reward: rewardSummary(program.referee_reward, channel.currency),
         terms_url: program.terms_url,
+        invites: { enabled: left !== null, remaining_today: left ?? 0 },
         stats: {
-          clicks: code.click_count,
-          signups: rows.length,
-          qualified: rows.filter((row) => row.status === 'qualified' || row.status === 'rewarded')
-            .length,
-          rewarded: rows.filter((row) => row.status === 'rewarded').length,
+          clicks: counts?.clicks ?? 0,
+          signups: counts?.signups ?? 0,
+          qualified: counts?.qualified ?? 0,
+          rewarded: counts?.rewarded ?? 0,
           points_earned: earned?.points ?? 0,
         },
         referrals: rows.map((row) => ({
           masked_email: maskEmail(row.referee_email),
           status: row.status,
           created_at: row.created_at.toISOString(),
+          reward_code: row.referrer_voucher_code,
         })),
       };
     }) satisfies OperationHandler<typeof storefrontReferralMe>,
@@ -1382,126 +1827,147 @@ export function referralHandlers(deps: LoyaltyDependencies, handlers: OperationH
     }) satisfies OperationHandler<typeof storefrontReferralTrackClick>,
 
     storefrontApplyCode: (async (input, context) => {
-      const program = await activeProgram();
       const refereeId = shopper(context);
-      const environment = environmentOf(context);
-      const channel = await channelCurrency(environment.id, input.channel);
-      const code = await findActiveCode(program, input.code);
-      if (!code) throw loyaltyError('REFERRAL_CODE_INVALID', 'code');
-      const people = await deps.customers.find(environment.id, [code.customer_id, refereeId]);
-      const referrer = people.get(code.customer_id);
-      const referee = people.get(refereeId);
-      if (!referrer || !referee) throw loyaltyError('REFERRAL_CODE_INVALID', 'code');
-      const refereeEmail = normalizeEmail(referee.email);
-      // BR-F20-61: self-referral by id or normalized e-mail (AC-F20-27).
-      if (referrer.id === referee.id || normalizeEmail(referrer.email) === refereeEmail) {
-        throw loyaltyError('REFERRAL_SELF_REFERRAL', 'code');
-      }
-      // BR-F20-62: one live referral per friend.
-      const [live] = await db
-        .select({ id: schema.referral.id })
-        .from(schema.referral)
-        .where(
-          and(
-            sql`(${schema.referral.referee_customer_id} = ${refereeId} or ${schema.referral.referee_email_normalized} = ${refereeEmail}::citext)`,
-            sql`${schema.referral.status} not in ('rejected', 'expired')`,
-          ),
-        )
-        .limit(1);
-      if (live) throw loyaltyError('REFERRAL_ALREADY_REFERRED', 'code');
-      if (program.new_customers_only) {
-        const orders = await service(
-          handlers,
-          orderList,
-          { first: 5, filter: JSON.stringify({ customer_id: { eq: cus(refereeId) } }) },
-          { ...context, principal: { ...context.principal, permissions: new Set() } },
-        );
-        if (orders.items.some((order) => order.status !== 'cancelled')) {
-          throw loyaltyError('REFERRAL_NOT_ELIGIBLE', 'code');
-        }
-      }
-      const now = new Date();
-      const { score, signals } = await fraudScore(
-        program,
-        { id: referrer.id, email: referrer.email },
-        referee.email,
-        now,
-      );
-      const settings = program.fraud_settings;
-      const rejected = score >= settings.reject_threshold && settings.auto_reject;
-      const id = newId();
-      const [created] = await db
-        .insert(schema.referral)
-        .values({
-          id,
-          referral_program_id: program.id,
-          referral_code_id: code.id,
-          referrer_customer_id: referrer.id,
-          referee_customer_id: refereeId,
-          referee_email: referee.email,
-          referee_email_normalized: refereeEmail,
-          source: input.source ?? 'code_at_signup',
-          status: rejected ? 'rejected' : 'pending',
-          ...(rejected ? { rejected_reason: 'fraud' as const, rejected_at: now } : {}),
-          expires_at: new Date(now.getTime() + program.qualification_window_days * DAY_MS),
-          fraud_score: score,
-          fraud_signals: signals,
-          referrer_reward_snapshot: program.referrer_reward,
-          referee_reward_snapshot: program.referee_reward,
-          created_by_type: 'customer',
-          created_by_id: refereeId,
-        })
-        .returning();
-      if (!created) throw notFound('referral');
-      await db
-        .update(schema.referralCode)
-        .set({ signup_count: sql`${schema.referralCode.signup_count} + 1` })
-        .where(eq(schema.referralCode.id, code.id));
-      await emit(context, 'referral.created', id, {
-        referral_id: rfl(id),
-        referrer_customer_id: cus(referrer.id),
-        referee_customer_id: cus(refereeId),
-        referee_email_masked: maskEmail(referee.email),
-        source: created.source,
-        code: code.code,
-        fraud_score: score,
+      const channel = await channelCurrency(environmentOf(context).id, input.channel);
+      const row = await applyCode(context, {
+        code: input.code,
+        refereeId,
+        currency: channel.currency,
+        source: input.source ?? 'code_at_signup',
       });
-      let row = created;
-      if (rejected) {
-        await emit(context, 'referral.rejected', id, {
-          referral_id: rfl(id),
-          referrer_customer_id: cus(referrer.id),
-          referee_customer_id: cus(refereeId),
-          reason: 'fraud',
-          fraud_score: score,
-          fraud_signals: signals,
-        });
-      } else if (program.referee_reward_timing === 'on_signup') {
-        // BR-F20-63: the welcome reward right away.
-        const service = { ...context, principal: { ...context.principal, actor: SYSTEM } };
-        const issued = await issueReward(
-          handlers,
-          service,
-          created,
-          'referee',
-          program.referee_reward,
-          refereeId,
-          channel.currency,
-          now,
-        );
-        const [updated] = await db
-          .update(schema.referral)
-          .set({ ...issuedColumns('referee', issued), referee_reward_issued_at: now })
-          .where(eq(schema.referral.id, id))
-          .returning();
-        if (updated) row = updated;
-      }
       return {
         referral_id: rfl(row.id),
         status: row.status,
-        referee_reward: rewardSummary(program.referee_reward, channel.currency),
+        referee_reward: rewardSummary(
+          row.referee_reward_snapshot ?? { type: 'none' },
+          channel.currency,
+        ),
         referee_voucher_code: row.referee_voucher_code,
       };
     }) satisfies OperationHandler<typeof storefrontReferralApplyCode>,
+
+    storefrontInviteSend: (async (input, context) => {
+      const program = await activeProgram();
+      if (!program.allow_invites_by_email) throw loyaltyError('REFERRAL_PROGRAM_INACTIVE');
+      const customerId = shopper(context);
+      const environment = environmentOf(context);
+      if (input.message && LINK.test(input.message)) throw invalid('message', 'no_links');
+      const channel = await channelCurrency(environment.id, input.channel);
+      // The customer's row serialises their invitations, so the limits hold.
+      await db.execute(sql`select 1 from customer where id = ${customerId} for update`);
+      const found = await deps.customers.find(environment.id, [customerId]);
+      const referrer = found.get(customerId);
+      if (!referrer || referrer.is_guest_profile || referrer.status !== 'active') {
+        throw new ApiError({ code: 'UNAUTHENTICATED' });
+      }
+      const now = new Date();
+      const own = emailHash(referrer.email);
+      const emails = new Map(input.emails.map((email) => [emailHash(email), email.trim()]));
+      emails.delete(own);
+      const remaining = await invitesLeft(customerId, now);
+      if (emails.size > remaining) {
+        throw loyaltyError('REFERRAL_INVITE_LIMIT', 'emails', { remaining_today: remaining });
+      }
+      const code = await sharedCode(program, customerId);
+      const inviteUrl = await shareUrlOf(program, channel.id, code.code);
+      const recent =
+        emails.size === 0
+          ? []
+          : await db
+              .select({ hash: schema.referralInvitation.email_hash })
+              .from(schema.referralInvitation)
+              .where(
+                and(
+                  inArray(schema.referralInvitation.email_hash, [...emails.keys()]),
+                  sql`${schema.referralInvitation.created_at} > ${new Date(now.getTime() - 30 * DAY_MS)}`,
+                ),
+              );
+      const skip = new Set(recent.map((row) => row.hash));
+      const reward = rewardSummary(program.referee_reward, channel.currency);
+      for (const [hash, email] of emails) {
+        // Counted also when it is not sent again, so the answer tells nothing about the address.
+        const id = newId();
+        await db.insert(schema.referralInvitation).values({
+          id,
+          referral_program_id: program.id,
+          customer_id: customerId,
+          email_hash: hash,
+          created_at: now,
+        });
+        if (skip.has(hash)) continue;
+        await deps.invites.send(context, {
+          id,
+          email,
+          channelId: channel.id,
+          locale: localeOf(context) ?? null,
+          referrerName: referrer.first_name?.trim() ?? maskEmail(referrer.email) ?? '',
+          message: input.message ? input.message : null,
+          inviteUrl,
+          reward,
+        });
+      }
+      return { ok: true as const, remaining_today: remaining - emails.size };
+    }) satisfies OperationHandler<typeof storefrontReferralInviteSend>,
+
+    createManual: (async (input, context) => {
+      const program = await activeProgram();
+      const referrerId = await registeredCustomer(
+        input.referrer_customer_id,
+        'referrer_customer_id',
+        context,
+      );
+      const refereeId = await registeredCustomer(
+        input.referee_customer_id,
+        'referee_customer_id',
+        context,
+      );
+      const channel = input.channel_id
+        ? await channelCurrency(environmentOf(context).id, input.channel_id)
+        : null;
+      if (!channel && program.referee_reward.type === 'store_credit') {
+        throw invalid('channel_id', 'required');
+      }
+      const row = await createReferral(context, program, await codeOf(program, referrerId), {
+        refereeId,
+        currency: channel?.currency ?? null,
+        source: 'admin',
+        field: 'referee_customer_id',
+        skipFraud: input.skip_fraud ?? false,
+      });
+      await writeAudit(deps.audit, context, {
+        operation: context.operation,
+        action: 'create',
+        resource: { type: 'referral', id: row.id },
+        after: row,
+      });
+      return present(row, context);
+    }) satisfies OperationHandler<typeof referralCreateManual>,
+
+    /** F14 `SignupReferrals`: a refused code never fails the registration. */
+    signup: {
+      usable: async (code) => {
+        const program = await programOf();
+        return program?.status === 'active' && (await findActiveCode(program, code)) !== undefined;
+      },
+      apply: async (context, input) => {
+        const currencies = await deps.channels.currencies(environmentOf(context).id, [
+          input.channelId,
+        ]);
+        try {
+          await db.transaction(() =>
+            applyCode(context, {
+              code: input.code,
+              refereeId: input.customerId,
+              currency: currencies.get(input.channelId) ?? null,
+              source: 'code_at_signup',
+            }),
+          );
+          return true;
+        } catch (error) {
+          if (error instanceof ApiError) return false;
+          throw error;
+        }
+      },
+    } satisfies SignupReferrals,
   };
 }
