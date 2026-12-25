@@ -259,6 +259,7 @@ On main. Small leftovers are in the "as built" notes of the feature spec.
 
 - F20.1 Program & member core
 - F20.2 Ledger, lots & adjustments
+- F20.3 Purchase earning & reversal
 - F20.5 Expiry
 - F20.9 Checkout redemption
 - F20.10 Storefront member API
@@ -470,8 +471,7 @@ On main and usable, without the parts listed here.
 
 | Slice | Still missing |
 |---|---|
-| F20.3 Purchase earning & reversal | Guest claim (points for orders placed as a guest), first-order rule |
-| F20.4 Earn rules engine | Anniversary, social follow and custom event points (custom events need F19); caps, segments and category selectors on purchase rules |
+| F20.4 Earn rules engine | Custom event points and customer segments on rules (both need F19) |
 | F20.6 Tiers | Tier translations and icon |
 | F20.7 Tier benefits integrations | Early access at checkout (F15 check); signup bonus, free shipping per tier (read-only in Promotions) and the birthday gift are built |
 | F20.8 Rewards catalog & account redemption | Rewards applied in the checkout |

@@ -1,7 +1,16 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { PROGRAM, renderLoyalty as render, type Call } from './loyalty-fixture';
+import type { LoyaltyEarnRule } from '@commerce/contracts';
+import { draftFromRule, ruleBody } from '../src/features/loyalty';
+import {
+  json,
+  PAGE_INFO,
+  PROGRAM,
+  renderLoyalty as render,
+  RULE,
+  type Call,
+} from './loyalty-fixture';
 
 describe('loyalty dashboard (F20 §12)', () => {
   it('offers the setup templates when there is no program (F20.15)', async () => {
@@ -30,10 +39,12 @@ describe('loyalty dashboard (F20 §12)', () => {
     expect(await screen.findByTestId('loyalty-overview')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Activate' }));
     const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText(/Points for orders of the last/), '90');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Activate' }));
     await waitFor(() => {
       expect(calls.find((call) => call.url.includes('/activate'))?.body).toEqual({
         backfill_existing_customers: true,
+        backfill_historical_orders_days: 90,
       });
     });
     await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
@@ -143,6 +154,146 @@ describe('loyalty dashboard (F20 §12)', () => {
         cap_count_per_member: 5,
         cap_period: 'month',
       });
+    });
+  });
+
+  it('limits a bonus to a tier and the second order, and previews it on an order (§12.5)', async () => {
+    const calls: Call[] = [];
+    const order = {
+      id: 'ord_1',
+      number: '1042',
+      status: 'unfulfilled',
+      origin: 'checkout',
+      placed_at: '2026-12-20T10:00:00.000Z',
+      customer: { id: 'cus_1', name: 'Ana Kovač', email: null, is_guest: false },
+      channel: { id: 'chn_pl_prod', code: 'PL', slug: 'pl', color: null },
+      charge_status: 'full',
+      authorize_status: 'none',
+      refund_status: 'none',
+      shipment_status: 'none',
+      total: { amount: '100.00', currency: 'PLN' },
+      items_quantity: 1,
+      delivery_type: 'shipping',
+      shipping_method_name: null,
+      tags: [],
+      risk_level: 'low',
+      is_on_hold: false,
+      is_test: false,
+      promised_delivery_max_on: null,
+      external_reference: null,
+      metadata: {},
+      version: 1,
+      created_at: '2026-12-20T10:00:00.000Z',
+      updated_at: '2026-12-20T10:00:00.000Z',
+    };
+    render(
+      { ...PROGRAM, status: 'active' },
+      ['loyalty:read', 'loyalty:write', 'orders:read'],
+      calls,
+      {
+        outside: (url) =>
+          url.startsWith('/env/api/order')
+            ? json(200, { items: [order], page_info: PAGE_INFO })
+            : undefined,
+        handle: (url) =>
+          url === '/env/api/loyalty/earn-rules/preview'
+            ? json(200, {
+                order_id: 'ord_1',
+                currency: 'PLN',
+                basis_total: '100.00',
+                tier: null,
+                applies: true,
+                points: 130,
+                points_without_rule: 100,
+                entries: [
+                  {
+                    rule_id: 'ler_1',
+                    name: 'purchase',
+                    points: 100,
+                    is_previewed: false,
+                    caps_applied: [],
+                  },
+                  {
+                    rule_id: null,
+                    name: 'Second order',
+                    points: 30,
+                    is_previewed: true,
+                    caps_applied: [],
+                  },
+                ],
+              })
+            : undefined,
+      },
+    );
+    await screen.findByTestId('loyalty-overview');
+    await userEvent.click(screen.getByRole('tab', { name: 'Earn rules' }));
+    const list = await screen.findByTestId('loyalty-rules');
+    await userEvent.click(await within(list).findByRole('button', { name: 'New rule' }));
+    const form = await screen.findByTestId('loyalty-rule-form');
+    await userEvent.type(within(form).getByLabelText('Name'), 'Second order');
+    await userEvent.click(within(form).getByRole('combobox', { name: 'Award' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Fixed points' }));
+    await userEvent.type(within(form).getByLabelText('Points'), '30');
+    await userEvent.click(await within(form).findByRole('checkbox', { name: 'Base' }));
+    await userEvent.type(within(form).getByLabelText('Order number'), '2');
+    const preview = within(form).getByTestId('loyalty-rule-preview');
+    await userEvent.type(within(preview).getByRole('combobox', { name: 'Order' }), '1042');
+    await userEvent.click(await screen.findByRole('option', { name: /1042/ }));
+    expect(
+      await within(preview).findByText('130 points with this rule, 100 without it'),
+    ).toBeTruthy();
+    const conditions = { tier_ids: ['ltr_1'], order_number_in_lifetime: { op: 'eq', value: 2 } };
+    expect(
+      calls.find((call) => call.url === '/env/api/loyalty/earn-rules/preview')?.body,
+    ).toMatchObject({ order_id: 'ord_1', rule_type: 'purchase', points_fixed: 30, conditions });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(
+        calls.find((call) => call.url === '/env/api/loyalty/earn-rules' && call.body !== null)
+          ?.body,
+      ).toMatchObject({ points_fixed: 30, priority: 100, conditions });
+    });
+  });
+
+  it('keeps the conditions it does not show and builds the social follow action', () => {
+    const saved = {
+      ...RULE,
+      rule_type: 'purchase',
+      award_mode: 'multiplier',
+      multiplier: '2',
+      scope: 'line',
+      conditions: {
+        segment_ids: ['seg_1'],
+        min_order_amount: { EUR: '50.00', PLN: '100.00' },
+        products: { include: { variant_ids: ['var_1'], category_ids: ['cat_1'] } },
+      },
+    } as unknown as LoyaltyEarnRule;
+    const draft = { ...draftFromRule(saved, 'PLN'), minOrder: '' };
+    expect(ruleBody(draft, saved, 'PLN').conditions).toEqual(
+      expect.objectContaining({
+        segment_ids: ['seg_1'],
+        min_order_amount: { EUR: '50.00' },
+        products: { include: { variant_ids: ['var_1'], category_ids: ['cat_1'] } },
+      }),
+    );
+    const social = ruleBody(
+      {
+        ...draftFromRule(null, 'PLN'),
+        type: 'social_follow',
+        points: '15',
+        url: 'https://instagram.com/club',
+        capCount: '3',
+      },
+      null,
+      'PLN',
+    );
+    expect(social).toMatchObject({
+      award_mode: 'fixed',
+      points_fixed: 15,
+      cap_count_per_member: null,
+      cap_period: null,
+      conditions: { social: { network: 'instagram' } },
+      storefront_action: { network: 'instagram', url: 'https://instagram.com/club', cta: null },
     });
   });
 

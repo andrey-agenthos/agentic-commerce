@@ -330,7 +330,7 @@ describe('F20.9 points at checkout', () => {
     const half = {
       ...order,
       lines: order.lines.map((line) => ({ ...line, quantity_refunded: 1 })),
-    } as Order;
+    };
     expect(redemptionShare(order)(id)).toBe(0);
     expect(redemptionShare(half)(id)).toBe(0.5);
     const restore = (refundId: string, value: Order) =>
@@ -362,7 +362,7 @@ describe('F20.9 points at checkout', () => {
     const all = {
       ...order,
       lines: order.lines.map((line) => ({ ...line, quantity_refunded: 2 })),
-    } as Order;
+    };
     await restore('rfd_2', all);
     expect((await member())?.balance_available).toBe(2500);
     expect((await redemptions(checkout.id))[0]?.status).toBe('reversed');

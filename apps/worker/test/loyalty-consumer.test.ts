@@ -163,12 +163,12 @@ describe('loyalty birth date changes (F20.4 E11)', () => {
     await handle({
       ...customerEvent('customer.updated', person, { is_guest_profile: false, status: 'active' }),
       changes: { first_name: ['A', 'B'] },
-    } as EventEnvelope);
+    });
     expect(await changedAt()).toBeNull();
     await handle({
       ...customerEvent('customer.updated', person, { is_guest_profile: false, status: 'active' }),
       changes: { birth_date: [null, '1990-06-15'] },
-    } as EventEnvelope);
+    });
     expect(new Date(String(await changedAt())).toISOString()).toBe('2026-12-20T10:00:00.000Z');
   });
 });
@@ -192,8 +192,8 @@ describe('loyalty order work (F20.3)', () => {
     // Only an edit of the lines matters to the points (E9); each edit once.
     await handle(event('order.updated', { id: ord }));
     const edit = { ...event('order.updated', { id: ord }), changes: { lines: [[], []] } };
-    await handle(edit as EventEnvelope);
-    await handle(edit as EventEnvelope);
+    await handle(edit);
+    await handle(edit);
     const rows = await runInScope(
       scope,
       async () =>
@@ -341,7 +341,7 @@ describe('loyalty guest claims and sign-ins (F20.3, F20.5)', () => {
       handle({
         ...customerEvent('customer.signed_in', person, {}),
         data: { customer_id: encodePublicId('cus', person), method: 'password', impersonation },
-      } as EventEnvelope);
+      });
     await signedIn(false);
     expect(await lastActivity(person)).toBeNull();
     await runInScope(scope, () =>

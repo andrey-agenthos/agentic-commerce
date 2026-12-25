@@ -189,7 +189,7 @@ describe('F20.3 purchase points', () => {
     const price = refund({
       lines: [{ order_line_id: socks.id, quantity: 0, amount: '25.00', is_cancellation: false }],
     });
-    await apply('refunded', 'rfd_price', { ...paid, refunds: [price] } as Order);
+    await apply('refunded', 'rfd_price', { ...paid, refunds: [price] });
     expect((await member()).balance_pending).toBe(475);
     // One of four boots cancelled: the line total falls; the settlement refund is not counted again.
     const settlement = refund({ is_settlement: true, adjustment_amount: '100.00' });
@@ -200,7 +200,7 @@ describe('F20.3 purchase points', () => {
         { ...boots, quantity_cancelled: 1, total_price: { net: '300.00', gross: '300.00' } },
         socks,
       ],
-    } as Order;
+    };
     await apply('edited', 'evt_1', fewer);
     await apply('edited', 'evt_1', fewer);
     await apply('refunded', 'rfd_settlement', fewer);
