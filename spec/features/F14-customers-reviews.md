@@ -1490,7 +1490,8 @@ moderate_on_submit(r):
        ≥ 3 submissions from same IP in 10 min → 0.5; all-caps ratio > 0.7 and len > 20 → 0.2;
        repeated char run ≥ 8 → 0.2; body length < 3 and rating ∈ {1,5} and !verified → 0.1;
        author created < 10 min ago and !verified → 0.2
-  # 4. external moderation (optional sync hook review.moderate, timeout 5 s, fail-open → hold)
+  # 4. external moderation (optional sync hook review.moderate, timeout 5 s, fail-safe hold);
+  #    not called when step 5 already rejects on the built-in filters
   # 5. decision
   if spam_score >= reject_threshold → rejected (moderation_reason=spam)
   elif matched and profanity_action == reject → rejected (profanity)
@@ -2329,7 +2330,7 @@ Reached from the Customers sidebar ("Customer types", gear icon) and Configurati
 
 ### 12.10 Settings → Reviews
 
-Sections: General (enabled, guest reviews, require verified purchase, verification rules), Content (min/max body, require title, media & video limits), **Auto-publish** (mode radio; rules builder like groups with review fields; preview "Last 30 days: 82 % of reviews would be auto-published" via dry-run over recent reviews), Filters (profanity on/off, action, custom words & allow-list textareas one per line with counters, spam thresholds sliders, external moderation app select (apps implementing `review.moderate`)), Reports (auto-hide threshold), Editing (allow author edit, window), Review requests (enabled, delay days, fallback days, token TTL, max products; link built from the channel's `review_request` URL template; note "Messages are sent by Automations — open the 'Review request' journey" with deep link to F19 template journey), Structured data (enabled, min reviews, max reviews), Display (author name format, Bayesian prior weight).
+Sections: General (enabled, guest reviews, require verified purchase, verification rules), Content (min/max body, require title, media & video limits), **Auto-publish** (mode radio; rules builder like groups with review fields; preview "Last 30 days: 82 % of reviews would be auto-published" via dry-run over recent reviews), Filters (profanity on/off, action, custom words & allow-list textareas one per line with counters, spam thresholds sliders, external moderation switch (every installed app subscribed to `review.moderate` is asked)), Reports (auto-hide threshold), Editing (allow author edit, window), Review requests (enabled, delay days, fallback days, token TTL, max products; link built from the channel's `review_request` URL template; note "Messages are sent by Automations — open the 'Review request' journey" with deep link to F19 template journey), Structured data (enabled, min reviews, max reviews), Display (author name format, Bayesian prior weight).
 
 ---
 
@@ -2489,10 +2490,18 @@ Parallelization: after F14.3, slices F14.4/5/6/8/11/12 can proceed in parallel; 
   - The panel opens the review's audit history (F02 `ResourceHistory`, `audit_log.list_for_resource` with `product_review`); F02 maps `product_review` to `reviews:read`, so moderators see it without `org.audit_log:read`.
   - With this the Reviews link is in the sidebar (Customers), no longer `planned`.
 - **Not built:**
-  - the external `review.moderate` hook (step 4), which needs F28 app hooks; `auto_moderation.external` stays `null`;
   - server-side grouping of reports;
-  - per-media moderation (`review.media_moderate`): review media upload waits for F09 upload sessions (F14.12), so no review has media yet;
-  - the list of moderation apps (with the F28 hook).
+  - per-media moderation (`review.media_moderate`): review media upload waits for F09 upload sessions (F14.12), so no review has media yet.
+
+**External moderation (as built, F14.13).** `review.moderate` (03 C-11, F04 §9.6), called through the sync extension framework:
+
+- **Declaration.** Chain point, owner F14, 5 s, permission `reviews:read`. Response `{ verdict: publish|hold|reject, reason?: text ≤ 200, scores?: { name: number } }`. The reason is free text for staff, not an enum: the review's own `moderation_reason` is always `external_moderation`.
+- **Which app.** There is no app setting. With `external_moderation_enabled` every active sync endpoint subscribed to the point is asked, and the strictest verdict wins (reject, hold, publish).
+- **When.** When a shopper submits or edits a review, after the built-in filters. A review the filters reject is not sent out. An app never overrides the filters: `publish` only means that it has no objection.
+- **Failure.** A timeout, an invalid answer, an open circuit or no installed app holds the review (`pending`, `external_moderation`).
+- **Stored.** `auto_moderation.external = { verdict, reason, scores, error }`; `error` is `no_app` or the framework's failure reason. The queue explains it.
+- **Request.** `media` is empty until reviews can have media.
+- **Dry-run.** `review_settings.preview_auto_publish` does not call the apps; it reuses the stored verdict while the switch is on.
 
 **Auto-publish dry-run (as built, after F14.13).** `review_settings.preview_auto_publish`:
 

@@ -1,5 +1,6 @@
 import { decodePublicId } from '@commerce/contracts';
 import { db, newId, runInScope, schema, sql } from '@commerce/db';
+import { createSecretVault, SendError, type Sender } from '@commerce/events';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateToken } from '../src/api-keys/token.js';
 import { reviewStructuredData } from '../src/customers/review-structured-data.js';
@@ -41,6 +42,17 @@ let admin: string;
 let pk: string;
 let channel: { uuid: string; id: string };
 const products: Product[] = [];
+
+/** F14.13: the moderation apps, by URL; `timeout` is an app that does not answer. */
+const apps = new Map<string, Json | 'timeout'>();
+const asked: { url: string; data: Json }[] = [];
+const send: Sender = (request) => {
+  asked.push({ url: request.url.href, data: JSON.parse(request.body) as Json });
+  const answer = apps.get(request.url.href);
+  if (answer === undefined || answer === 'timeout')
+    return Promise.reject(new SendError('timeout', 'timed out'));
+  return Promise.resolve({ status: 200, headers: {}, body: JSON.stringify(answer) });
+};
 let categoryId: string;
 
 let ipCounter = 40;
@@ -198,8 +210,112 @@ async function publishable(): Promise<string> {
   return generated.token;
 }
 
+describe('external moderation (F14.13, review.moderate)', () => {
+  type Moderated = {
+    id: string;
+    status: string;
+    moderation_reason: string | null;
+    auto_moderation: { external: Json | null };
+  };
+  const install = async (name: string, answer: Json | 'timeout') => {
+    const url = `https://${name}.example.test/sync`;
+    apps.set(url, answer);
+    const endpoint = ok<{ id: string }>(
+      await post('/webhook-endpoint', {
+        name,
+        kind: 'sync',
+        target_url: url,
+        subscriptions: [{ event_type: 'review.moderate' }],
+      }),
+      201,
+    );
+    return { url, id: endpoint.id };
+  };
+  const review = async (body = 'Bicikl radi tiho i stabilno.') => {
+    const author = await shopper();
+    await buys(author, product(8));
+    const made = ok<Submitted>(
+      await submit(author.token, { product_id: product(8).id, rating: 5, body }),
+    );
+    return { ...ok<Moderated>(await get(`/review/${made.review.id}`)), token: author.token };
+  };
+
+  it('asks the apps after the filters, takes the strictest verdict and holds on failure', async () => {
+    expect((await review()).status).toBe('published');
+    expect(asked).toHaveLength(0);
+
+    const settings = ok<{ version: number }>(await get('/review-settings'));
+    ok(
+      await patch('/review-settings', {
+        external_moderation_enabled: true,
+        expected_version: settings.version,
+      }),
+    );
+    // Switched on without an app: nobody can answer, so staff decide.
+    const alone = await review('Drugi utisak o biciklu, sve radi.');
+    expect(alone).toMatchObject({ status: 'pending', moderation_reason: 'external_moderation' });
+    expect(alone.auto_moderation.external).toMatchObject({ verdict: 'hold', error: 'no_app' });
+
+    const calm = await install('calm', { verdict: 'publish', scores: { toxicity: 0.02 } });
+    const fine = await review('Treći utisak o biciklu, sve radi.');
+    expect(fine.status).toBe('published');
+    expect(fine.auto_moderation.external).toEqual({
+      verdict: 'publish',
+      reason: null,
+      scores: { toxicity: 0.02 },
+      error: null,
+    });
+    expect(JSON.stringify(asked.at(-1)?.data)).toContain(fine.id);
+
+    const strict = await install('strict', { verdict: 'reject', reason: 'Offensive' });
+    const refused = await review('Četvrti utisak o biciklu, sve radi.');
+    expect(refused).toMatchObject({ status: 'rejected', moderation_reason: 'external_moderation' });
+    expect(refused.auto_moderation.external).toMatchObject({ reason: 'Offensive' });
+
+    apps.set(strict.url, 'timeout');
+    const waiting = await review('Peti utisak o biciklu, sve radi.');
+    expect(waiting.status).toBe('pending');
+    expect(waiting.auto_moderation.external).toMatchObject({ verdict: 'hold', error: 'timeout' });
+
+    // The author's edit is moderated again.
+    apps.set(strict.url, { verdict: 'publish' });
+    const edited = ok<Submitted>(
+      await sf(
+        `/reviews/${waiting.id}`,
+        { body: 'Peti utisak, dopunjen poslije mjesec dana.' },
+        { token: waiting.token, method: 'PATCH' },
+      ),
+    );
+    expect(edited.status).toBe('published');
+    expect(asked.filter((call) => call.url === calm.url)).toHaveLength(4);
+
+    // A review the filters already reject is not sent out.
+    const before = asked.length;
+    const spam = await review(
+      'http://a.example http://b.example http://c.example pišite na x@example.com 061 222 333 444',
+    );
+    expect(spam.status).not.toBe('published');
+    if (spam.status === 'rejected') expect(asked).toHaveLength(before);
+
+    const now = ok<{ version: number }>(await get('/review-settings'));
+    ok(
+      await patch('/review-settings', {
+        external_moderation_enabled: false,
+        expected_version: now.version,
+      }),
+    );
+  });
+});
+
 beforeAll(async () => {
-  app = await startCatalogApp({ slug: 'reviews' });
+  app = await startCatalogApp({
+    slug: 'reviews',
+    webhooks: {
+      vault: createSecretVault('test-key'),
+      send,
+      resolve: () => Promise.resolve(['203.0.113.20']),
+    },
+  });
   await app.inEnvironment(() =>
     provisionStoreSettings(
       { storeName: 'Olymp Sport', timezone: 'Europe/Sarajevo', regionCode: 'eu-central' },
@@ -229,6 +345,8 @@ beforeAll(async () => {
     'reviews:moderate',
     'reviews:delete',
     'reviews:configure',
+    'webhooks:read',
+    'webhooks:write',
   ]);
   pk = await publishable();
   const type = ok<{ id: string }>(
@@ -237,7 +355,17 @@ beforeAll(async () => {
   );
   const category = ok<{ id: string }>(await post('/category', { name: uniqueName('Gym') }), 201);
   categoryId = category.id;
-  for (const name of ['Bench', 'Rack', 'Rope', 'Mat', 'Ball', 'Band', 'Kettlebell', 'Rower']) {
+  for (const name of [
+    'Bench',
+    'Rack',
+    'Rope',
+    'Mat',
+    'Ball',
+    'Band',
+    'Kettlebell',
+    'Rower',
+    'Bike',
+  ]) {
     products.push(
       ok<Product>(
         await post('/product', {

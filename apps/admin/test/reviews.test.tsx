@@ -177,7 +177,12 @@ const SETTINGS = {
 
 type Call = { url: string; method: string; body: unknown };
 
-function render(path: string, permissions: string[] = ALL_PERMISSIONS, calls: Call[] = []) {
+function render(
+  path: string,
+  permissions: string[] = ALL_PERMISSIONS,
+  calls: Call[] = [],
+  autoModeration: Record<string, unknown> = {},
+) {
   return renderDashboard(`${BASE}/reviews${path}`, {
     permissions,
     handle: (url, init) => {
@@ -223,6 +228,7 @@ function render(path: string, permissions: string[] = ALL_PERMISSIONS, calls: Ca
       if (url.startsWith(`${API}/review/rev_1`)) {
         return json(200, {
           ...REVIEW,
+          auto_moderation: { ...REVIEW.auto_moderation, ...autoModeration },
           reports: [REPORT],
           order: { id: 'ord_1', number: '1042' },
           author_stats: { reviews: 3, published: 1 },
@@ -256,6 +262,26 @@ describe('reviews dashboard (F14 §12.6–12.10)', () => {
       expect(call?.url).toBe(`${API}/review/rev_1/moderate`);
       expect(call?.body).toEqual({ action: 'approve' });
     });
+  });
+
+  it.each([
+    [
+      { verdict: 'reject', reason: 'Offensive', scores: {}, error: null },
+      'Moderation app: reject (Offensive)',
+    ],
+    [{ verdict: 'hold', reason: null, scores: {}, error: null }, 'Moderation app: hold for review'],
+    [
+      { verdict: 'hold', reason: null, scores: {}, error: 'no_app' },
+      'Held: no moderation app is installed. Install one or turn off the external moderation app in Settings.',
+    ],
+    [
+      { verdict: 'hold', reason: null, scores: {}, error: 'timeout' },
+      'Held: the moderation app did not answer.',
+    ],
+  ])('explains the moderation app %o (§8.13)', async (external, text) => {
+    render('', ALL_PERMISSIONS, [], { external });
+    const explanation = await screen.findByTestId('review-explanation');
+    expect(within(explanation).getByText(text)).toBeTruthy();
   });
 
   it('moderates from the keyboard: A approves, J opens the next review (§12.6)', async () => {

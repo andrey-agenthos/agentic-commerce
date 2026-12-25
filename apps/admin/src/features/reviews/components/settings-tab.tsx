@@ -302,6 +302,7 @@ function SettingsForm({
             {number('spam_reject_threshold', 0.05)}
           </div>
           {toggle('external_moderation_enabled')}
+          <p className="text-muted-fg text-xs">{t(m.settings.externalHint)}</p>
         </Section>
 
         <Section title={t(m.settings.section.reports)}>

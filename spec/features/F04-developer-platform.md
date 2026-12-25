@@ -2056,7 +2056,7 @@ Extension points declared by other modules (registered in the same registry; con
 | `gift_card.external_balance` / `gift_card.external_debit` | F13 §9.9 | exclusive per code prefix | per F13 (fail-closed for debit) |
 | `customer.validate_registration` | F14 §9.10 | chain | per F14 |
 | `customer.authenticate_external` | F14 §9.10 | exclusive | per F14 (fail-closed: sign-in fails) |
-| `review.moderate` | F14 §9.10 | exclusive | per F14 (falls back to built-in moderation) |
+| `review.moderate` | F14 §9.10, §16 | chain (strictest verdict) | fail-safe: the review waits for staff |
 | `search.rerank_results` | F22 §9.4 | exclusive | fail-open (engine order) |
 | `carrier.describe` / `carrier.validate_credentials` | F17 §9.8 (carriers of type `custom_app`) | exclusive per app | fail-closed (`CARRIER_UNAVAILABLE`), 10 s |
 | `carrier.search_pickup_points` / `carrier.sync_pickup_points` | F17 §8.13, §9.8 (carriers of type `custom_app`) | exclusive per app | search fail-open (cache only), 5 s; sync fail-closed, 20 s |

@@ -122,3 +122,35 @@ describe('always_hold_if_author_flagged (F14.13)', () => {
     expect(result.status).toBe('published');
   });
 });
+
+describe('the external verdict (F14.13 §8.13 step 5)', () => {
+  const external = (verdict: 'publish' | 'hold' | 'reject') => ({
+    verdict,
+    reason: null,
+    scores: {},
+    error: null,
+  });
+
+  it('rejects or holds a review the rules would publish', () => {
+    expect(moderate(review({ external: external('publish') }), settings).status).toBe('published');
+    expect(moderate(review({ external: external('hold') }), settings)).toMatchObject({
+      status: 'pending',
+      reason: 'external_moderation',
+    });
+    expect(moderate(review({ external: external('reject') }), settings)).toMatchObject({
+      status: 'rejected',
+      reason: 'external_moderation',
+    });
+  });
+
+  it('never publishes what the filters hold, and keeps their reason', () => {
+    const held = moderate(review({ recentFromIp: 2, external: external('publish') }), settings);
+    expect(held).toMatchObject({ status: 'pending', reason: 'spam' });
+  });
+
+  it('rejects also when nothing is published automatically, and holds then without a reason', () => {
+    const manual = { ...settings, auto_publish_mode: 'never' as const };
+    expect(moderate(review({ external: external('reject') }), manual).status).toBe('rejected');
+    expect(moderate(review({ external: external('hold') }), manual).reason).toBeNull();
+  });
+});

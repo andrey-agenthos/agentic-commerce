@@ -19,6 +19,7 @@ import { resolveContentDependencies } from './content/ports.js';
 import { EngineProductStock } from './content/product-stock.js';
 import { CustomersModule } from './customers/customers.module.js';
 import { AppInvoiceProviders } from './extensions/invoices.js';
+import { AppReviewModeration } from './extensions/review-moderation.js';
 import { AppRiskExtensions } from './extensions/order-risk.js';
 import { OrderFromCheckout } from './orders/from-checkout.js';
 import { OrdersModule } from './orders/orders.module.js';
@@ -406,6 +407,8 @@ export class AppModule implements OnApplicationShutdown {
               }),
               CustomersModule.forRoot({
                 orders: new OrderHistoryOfF18(),
+                // F14.13: moderation apps answer `review.moderate` through the extension framework.
+                reviewModeration: new AppReviewModeration(extensionClient),
                 ...customers,
                 // F14.12: verified purchases come from F18 order lines.
                 reviewPurchases: customers?.reviewPurchases ?? new F18ReviewPurchases(),

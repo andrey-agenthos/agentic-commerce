@@ -138,7 +138,18 @@ export const reviewsMessages = {
     spamSignals: m('explain.spam_signals', 'Spam score {score}: {signals}'),
     failed: m('explain.failed', 'Held because: {field} {op} not met'),
     failedRating: m('explain.failed_rating', 'Held because: rating {actual} is not {op} {value}'),
-    external: m('explain.external', 'External moderation: {verdict}'),
+    external: m('explain.external', 'Moderation app: {verdict}'),
+    externalReason: m('explain.external_reason', 'Moderation app: {verdict} ({reason})'),
+    externalNoApp: m(
+      'explain.external_no_app',
+      'Held: no moderation app is installed. Install one or turn off the external moderation app in Settings.',
+    ),
+    externalFailed: m('explain.external_failed', 'Held: the moderation app did not answer.'),
+    verdict: {
+      publish: m('explain.verdict.publish', 'publish'),
+      hold: m('explain.verdict.hold', 'hold for review'),
+      reject: m('explain.verdict.reject', 'reject'),
+    },
     authorFlagged: m(
       'explain.author_flagged',
       'Held because: an earlier review of this author was rejected as spam, fake or profanity',
@@ -230,6 +241,10 @@ export const reviewsMessages = {
     openReview: m('reports.open_review', 'Open review'),
   },
   settings: {
+    externalHint: m(
+      'settings.external_hint',
+      'Each new or edited review is also checked by the installed moderation apps. While no app answers, reviews wait in the queue.',
+    ),
     save: m('settings.save', 'Save settings'),
     saved: m('settings.saved', 'The review settings were saved.'),
     conflict: m(

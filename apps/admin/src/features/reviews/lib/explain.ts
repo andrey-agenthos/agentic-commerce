@@ -27,6 +27,18 @@ function opLabel(t: Translate, op: string): string {
   return message ? t(message) : op;
 }
 
+/** §8.13 step 4: what the moderation app answered, or why the review is held without an answer. */
+function externalLine(t: Translate, external: Record<string, unknown>): Explanation {
+  if (external['error'] === 'no_app') return { message: m.explain.externalNoApp };
+  if (typeof external['error'] === 'string') return { message: m.explain.externalFailed };
+  const code = String(external['verdict']);
+  const label = (m.explain.verdict as Record<string, MessageDescriptor | undefined>)[code];
+  const verdict = label ? t(label) : code;
+  return typeof external['reason'] === 'string'
+    ? { message: m.explain.externalReason, params: { verdict, reason: external['reason'] } }
+    : { message: m.explain.external, params: { verdict } };
+}
+
 const valueText = (value: unknown): string =>
   Array.isArray(value) ? value.map(String).join(', ') : String(value);
 
@@ -93,7 +105,7 @@ export function explainModeration(
 
   const external = record(auto['external']);
   if (external !== null && typeof external['verdict'] === 'string') {
-    lines.push({ message: m.explain.external, params: { verdict: external['verdict'] } });
+    lines.push(externalLine(t, external));
   }
   return lines;
 }

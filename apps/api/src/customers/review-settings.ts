@@ -10,7 +10,12 @@ import { db, eq, schema, sql } from '@commerce/db';
 import { diffFields, emit, environmentOf, invalid, writeAudit } from '../attributes/support.js';
 import type { OperationHandler } from '../gateway/handlers.js';
 import type { CustomerDependencies } from './ports.js';
-import { decide, profanityMatches, type ModerationSettings } from './review-moderation.js';
+import {
+  decide,
+  profanityMatches,
+  type ExternalVerdict,
+  type ModerationSettings,
+} from './review-moderation.js';
 
 // F14 §5.20 review settings (slice F14.12): one row per environment, written on the first update;
 // until then the column defaults apply.
@@ -262,6 +267,10 @@ export function reviewSettingsHandlers(deps: CustomerDependencies) {
               source: row.source,
             },
             authorFlagged: stored.author_flagged === true,
+            // The dry-run does not call the apps again: it reuses their verdict on submit.
+            external: current.external_moderation_enabled
+              ? (stored.external?.verdict ?? null)
+              : null,
           },
           settings,
         );
@@ -296,6 +305,7 @@ type PreviewRow = {
     spam_score?: number;
     signals?: string[];
     author_flagged?: boolean;
+    external?: ExternalVerdict | null;
     decision?: 'published' | 'pending' | 'rejected';
   } | null;
   original: { title: string | null; body: string | null } | null;

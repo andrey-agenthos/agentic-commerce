@@ -1,3 +1,4 @@
+import type { ExternalVerdict } from './review-moderation.js';
 // Ports of F14 reviews (slice F14.12). F18 owns orders and F07 owns products: reviews read them
 // through these, never from their tables. Adapters: apps/api/src/orders/review-purchases.ts,
 // apps/api/src/products/review-links.ts.
@@ -86,3 +87,30 @@ export type ReviewCatalogDisplays = {
   products: Map<string, { name: string; slug: string; thumbnailAssetId: string | null }>;
   variants: Map<string, { name: string | null }>;
 };
+
+/** What the moderation apps are told about a review (F14 §9.10 `review.moderate`). */
+export type ModeratedReview = {
+  id: string;
+  product_id: string;
+  rating: number;
+  title: string | null;
+  body: string | null;
+  locale: string;
+};
+
+/**
+ * The `review.moderate` sync extension (F04.11). Fail-safe: an app that fails, or no installed
+ * app at all, answers `hold`, so the review waits for staff.
+ */
+export interface ReviewModerationApps {
+  verdict(
+    review: ModeratedReview,
+    autoModeration: Record<string, unknown>,
+  ): Promise<ExternalVerdict>;
+}
+
+export class NoReviewModerationApps implements ReviewModerationApps {
+  verdict(): Promise<ExternalVerdict> {
+    return Promise.resolve({ verdict: 'hold', reason: null, scores: {}, error: 'no_app' });
+  }
+}

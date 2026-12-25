@@ -4,7 +4,7 @@ import { builtinProfanity, fold, wordVariants } from './review-profanity.js';
 // F14 §8.13 moderation on submit: normalization, the profanity match against the built-in
 // dictionary of the review's locale and the merchant's word lists (leetspeak read as letters,
 // F14.13), the spam score, the "hold a flagged author" rule and the publish decision.
-// Not here: the external `review.moderate` hook, which needs the F28 app hooks.
+// The external `review.moderate` verdict comes in as input (`ReviewModerationApps`).
 
 export type ReviewStatus = 'pending' | 'published' | 'rejected';
 export type ModerationReason =
@@ -36,6 +36,15 @@ export type ReviewFacts = {
   contains_url: boolean;
 };
 
+/** §8.13 step 4: the strictest answer of the moderation apps, stored in `auto_moderation.external`. */
+export type ExternalVerdict = {
+  verdict: 'publish' | 'hold' | 'reject';
+  reason: string | null;
+  scores: Record<string, number>;
+  /** Why the review is held without an app's verdict: `no_app` or the failure of the call. */
+  error: string | null;
+};
+
 export type ModerationInput = {
   title: string | null;
   body: string | null;
@@ -46,6 +55,8 @@ export type ModerationInput = {
   isGuest: boolean;
   hasMedia: boolean;
   authorPublishedCount: number;
+  /** The verdict of the moderation apps; absent when they were not asked. */
+  external?: ExternalVerdict | null;
   /** Another review of the environment with the same content hash in the last 30 days. */
   duplicate: boolean;
   /** Other reviews submitted from the same IP in the last 10 minutes (F14.13). */
@@ -197,6 +208,7 @@ export type DecisionInput = {
   spam: { score: number; signals: readonly string[] };
   facts: Omit<ReviewFacts, 'profanity_matched' | 'spam_score' | 'contains_url'>;
   authorFlagged: boolean;
+  external?: ExternalVerdict['verdict'] | null;
 };
 
 export type Decision = {
@@ -227,12 +239,16 @@ export function decide(input: DecisionInput, settings: ModerationSettings): Deci
     [status, reason] = ['rejected', 'spam'];
   } else if (has && settings.profanity_action === 'reject') {
     [status, reason] = ['rejected', 'profanity'];
+  } else if (input.external === 'reject') {
+    [status, reason] = ['rejected', 'external_moderation'];
   } else if (settings.auto_publish_mode === 'never') {
     status = 'pending';
   } else if (has && settings.profanity_action === 'hold') {
     [status, reason] = ['pending', 'profanity'];
   } else if (settings.spam_filter_enabled && spam.score >= settings.spam_hold_threshold) {
     [status, reason] = ['pending', 'spam'];
+  } else if (input.external === 'hold') {
+    [status, reason] = ['pending', 'external_moderation'];
   } else if (rules?.always_hold_if_author_flagged === true && input.authorFlagged) {
     [status, reason] = ['pending', 'other'];
   } else if (settings.auto_publish_mode === 'always') {
@@ -283,6 +299,7 @@ export function moderate(input: ModerationInput, settings: ModerationSettings): 
         source: input.source,
       },
       authorFlagged: input.authorFlagged === true,
+      external: input.external?.verdict ?? null,
     },
     settings,
   );
@@ -300,7 +317,7 @@ export function moderate(input: ModerationInput, settings: ModerationSettings): 
       spam_score: spam.score,
       signals: spam.signals,
       author_flagged: input.authorFlagged === true,
-      external: null,
+      external: input.external ?? null,
       decision: status,
       rules_evaluated: evaluated,
     },
