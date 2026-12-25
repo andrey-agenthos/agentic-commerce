@@ -500,23 +500,24 @@ Index: `ix_customer_note (environment_id, customer_id, created_at DESC)`.
 | -------------------- | ----------- | ---- | --------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | ＋ standard columns  |             |      |           |                                                                                                    |                                                                                                                                            |
 | `type`               | text        | N    |           | enum(export\|erasure)                                                                              | Account deletion = erasure with `source = customer`                                                                                        |
-| `status`             | text        | N    | 'pending' | enum(pending_verification\|pending\|scheduled\|processing\|completed\|failed\|cancelled\|rejected) | §7.4                                                                                                                                       |
+| `status` | text | N | 'pending' | enum(pending\|scheduled\|processing\|completed\|failed\|cancelled\|rejected) | §7.4 |
 | `source`             | text        | N    |           | enum(customer\|staff\|api)                                                                         |                                                                                                                                            |
 | `customer_id`        | uuid        | Y    |           | FK → `customer.id`                                                                                 | NULL when subject is an email without a customer row                                                                                       |
-| `subject_email`      | citext      | N    |           |                                                                                                    | Snapshot at request time (needed after erasure; replaced by hash after completion of erasure)                                              |
+| `subject_email` | citext | Y | | | Snapshot at request time; NULL once an erasure of the person completed (the hash stays) |
 | `subject_email_hash` | text        | Y    |           | sha256                                                                                             | Kept after erasure for proof                                                                                                               |
 | `legal_basis_note`   | text        | Y    |           | ≤ 2 000; required for staff/api source                                                             | e.g. ticket reference                                                                                                                      |
 | `scheduled_for`      | timestamptz | Y    |           |                                                                                                    | Erasure grace period end                                                                                                                   |
 | `started_at`         | timestamptz | Y    |           |                                                                                                    |                                                                                                                                            |
 | `completed_at`       | timestamptz | Y    |           |                                                                                                    |                                                                                                                                            |
-| `sections`           | jsonb       | N    | '[]'      |                                                                                                    | Per-module progress `[{"module":"F18","status":"completed","records":12,"retained":3,"note":"invoices retained (legal obligation, 10y)"}]` |
+| `sections` | jsonb | N | '[]' | | Progress per section, in the order they ran: `[{"section":"orders","module":"F18","status":"completed","attempts":1,"records":12,"retained":3,"retained_reason":"accounting"}]`; `retained_reason` is `accounting` or `consent_proof` |
+| `options` | jsonb | N | '{}' | | Erasure: `{ force?, erase_review_content? }` |
 | `export_asset_id`    | uuid        | Y    |           | FK → `asset.id`                                                                                    | Private ZIP in F09                                                                                                                         |
 | `export_expires_at`  | timestamptz | Y    |           |                                                                                                    | Link validity                                                                                                                              |
 | `download_count`     | integer     | N    | 0         |                                                                                                    |                                                                                                                                            |
-| `failure_reason`     | text        | Y    |           |                                                                                                    |                                                                                                                                            |
+| `failure_reason` | text | Y | | | `section:<name>`, `file_not_stored`, `file_not_ready` or `not_finished`; never the text of an error, which could carry personal data |
 | `rejection_reason`   | text        | Y    |           | ≤ 1 000                                                                                            |                                                                                                                                            |
 
-Indexes: `ix_gdpr_status (environment_id, status, scheduled_for)`; `ix_gdpr_customer (environment_id, customer_id)`.
+Indexes: `ix_gdpr_status (environment_id, status, scheduled_for)`; `ix_gdpr_customer (environment_id, customer_id)`; at most one open request (pending, scheduled, processing) per type and customer, and per type and email for requests without a customer.
 
 ### 5.12 `wishlist` (`wsl`)
 
@@ -725,7 +726,7 @@ _(F14.3)_ The row is written on the first `customer_account_settings.update`; un
 | `anonymous_wishlist_ttl_days`             | smallint     | N    | 90                        | 1–365                                                                              |                                                                                                                                                                                                                                                                        |
 | `price_drop_threshold_percent`            | numeric(7,4) | N    | 5.0000                    | 0.5–90                                                                             | Minimum drop vs added/last-alerted price                                                                                                                                                                                                                               |
 | `price_drop_cooldown_days`                | smallint     | N    | 7                         | 1–90                                                                               | Per item                                                                                                                                                                                                                                                               |
-| `gdpr_export_link_ttl_days`               | smallint     | N    | 7                         | 1–30                                                                               |                                                                                                                                                                                                                                                                        |
+| `gdpr_export_link_ttl_days`               | smallint     | N    | 7                         | 1–7                                                                                | How long the file and its links live; F09 signs links for 7 days at most |
 | `financial_retention_years`               | smallint     | N    | 10                        | 0–15                                                                               | Retention of invoices/financial order data during erasure                                                                                                                                                                                                              |
 | `stats_reporting_currency`                | char(3)      | Y    |                           | FK → currency                                                                      | Overrides F05 reporting currency for LTV                                                                                                                                                                                                                               |
 | `updated_at`                              | timestamptz  | N    | now()                     |                                                                                    |                                                                                                                                                                                                                                                                        |
@@ -949,7 +950,7 @@ erDiagram
 - **BR-F14-26** A customer must keep at least one sign-in method; unlinking the last identity/passkey without password fails with `LAST_SIGN_IN_METHOD`.
 - **BR-F14-27** Passkeys: registration requires an authenticated session younger than 10 minutes (re-auth); `sign_count` decreasing (non-zero) ⇒ reject and flag credential (`PASSKEY_CLONED`).
 - **BR-F14-28** Email change requires recent auth (≤ 10 min) or password; confirmation token goes to the **new** email; the old email receives a notification (event `customer.email_changed` with `previous_email`); the new email must be unique.
-- **BR-F14-29** Account deletion by the shopper: requires confirmation token; on confirmation → status `deleted`, sessions revoked, `gdpr_request(type=erasure, scheduled_for = now + account_deletion_grace_days)`. Shopper cannot log in during grace; staff can `customer.restore` (cancels the erasure).
+- **BR-F14-29** Account deletion by the shopper: requires confirmation token; on confirmation → status `deleted`, sessions revoked, `gdpr_request(type=erasure, scheduled_for = now + account_deletion_grace_days)`. Every deletion opens one, also `customer.delete` by staff. Shopper cannot log in during grace; staff can `customer.restore` (cancels the erasure).
 
 ### 6.3 Impersonation
 
@@ -1058,20 +1059,21 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    [*] --> pending_verification : customer request (email link to confirm, for unauthenticated channel)
-    [*] --> pending : staff/api request · authenticated customer export
-    pending_verification --> pending : confirmed
-    pending_verification --> cancelled : token expired (72 h)
-    pending --> scheduled : erasure with grace period
-    pending --> processing : export / immediate erasure
-    scheduled --> processing : scheduled_for reached
+    [*] --> pending : export (staff, API, signed-in customer)
+    [*] --> scheduled : erasure (scheduled_for = now + grace, or now when immediate)
+    pending --> processing : job, within a minute
+    scheduled --> processing : scheduled_for reached and no open orders (E16)
+    pending --> cancelled : staff cancel
     scheduled --> cancelled : customer.restore / staff cancel
     pending --> rejected : staff rejects (reason)
+    scheduled --> rejected : staff rejects (reason)
     processing --> completed : all sections completed
-    processing --> failed : any section failed after 5 retries
-    failed --> processing : staff retry
+    processing --> failed : a section failed 5 times, or the export file could not be stored
+    failed --> processing : staff retry (completed sections are not run again)
     completed --> [*]
 ```
+
+A guest cannot ask by themselves yet: that needs a confirmation by email (`pending_verification`, 72 h) and a storefront page for it. Staff create the request with `subject_email` instead.
 
 ### 7.5 Review
 
@@ -1581,19 +1583,36 @@ execute review_request(order, fulfillment):
 
 ### 8.16 GDPR export bundle
 
+Every module that holds personal data implements one **personal data section** (`apps/api/src/customers/privacy/personal-data.ts`): a name, `export(subject)`, `erase(subject, run)` and, for orders, `openOrders(subject)`. `app.module.ts` lists them; the order is the order an erasure runs in. A new table with personal data joins the section of its module, or brings a new one.
+
+The subject is `{ customer_id, email }`. The email finds what the person left as a guest (rows without a customer). It is left out when another live customer uses the address by now.
+
+| Section | Module | In the file |
+| --- | --- | --- |
+| `shipments` | F17 | labels: carrier, tracking number, recipient |
+| `downloads` | F07 | digital download links |
+| `orders` | F18 | orders, lines, fulfillments, returns, refunds, invoices (data, no PDF) |
+| `checkouts` | F15 | carts and checkouts |
+| `payments` | F16 | transactions: method, amounts, dates |
+| `gift_cards_and_credit` | F13 | gift cards, store credit ledger, voucher and promotion uses |
+| `loyalty` | F20 | points ledger, referrals |
+| `messages` | F19 | consents, messages sent (no bodies), audiences |
+| `back_in_stock` | F10 | notify-me requests |
+| `searches` | F22 | searches made signed in |
+| `tax_exemptions` | F12 | exemptions |
+| `reviews`, `wishlists`, `profile` | F14 | reviews; wishlists; profile, addresses, visible groups, sessions, activity |
+
 ```
 export(request):
-  sections = registry of gdpr exporters ordered: F14 profile, F14 addresses, F14 groups, F14 wishlists, F14 reviews, F14 timeline,
-             F14 sessions (device label, ip, created, last used), F18 orders (+lines, fulfillments, returns, refunds, invoices metadata),
-             F15 open checkouts, F16 payment transactions (method brand/last4, amounts, dates) & saved methods (brand/last4/expiry),
-             F13 gift cards issued/used, store credit ledger, voucher redemptions, F20 loyalty member & ledger, referrals,
-             F19 consents, message log (sent/opened/clicked, no bodies), tracked events (last 24 months), segment memberships,
-             F10 back-in-stock subscriptions
-  for s in sections: s.export(customer_id, email) → files in /<module>/<name>.json (+ .csv for tabular)
-  zip with README.txt (explains files) + manifest.json {request_id, generated_at, environment, sections:[{name, records}]}
-  store as F09 private asset (no extra encryption; access only via short-lived signed URLs); export_expires_at = now + ttl
-  status completed; emit customer.gdpr_export_completed {download_url (signed, ttl)}
+  for s in sections: files = s.export(subject)       # one transaction per section
+  zip = README.txt (in the customer's language) + manifest.json {request_id, generated_at, environment, sections:[{name, records, files}]}
+        + <section>/<file>.json, and <section>/<file>.csv when the file has records
+  store as an F09 private asset; when F09 has checked the file: export_expires_at = now + ttl, status completed,
+  emit customer.gdpr_export_completed {download_url (signed, ttl), expires_at}   # only for a customer
+  after export_expires_at the file is deleted; the request stays
 ```
+
+CSV files are UTF-8 with a byte order mark; a text that starts like a formula gets a leading apostrophe. The file may have up to 10 MB (F09's limit for a direct upload); a larger one fails with `file_not_stored`.
 
 F19 sends the download notification (transactional, always sent regardless of marketing consent).
 
@@ -1601,31 +1620,32 @@ F19 sends the download notification (transactional, always sent regardless of ma
 
 ```
 erase(request):
-  c = customer
-  token = 'erased-' + base62(random 8)
-  # F14 own data
-  c.email = token + '@invalid.invalid'; first_name = last_name = phone = birth_date = gender = company_name = vat_id = note = NULL
-  c.tags = '{}'; c.metadata = {}; c.private_metadata = {}; external_reference = NULL
-  delete customer_address, customer_login, customer_credential, customer_identity, customer_session, customer_token, customer_note (hard),
-         wishlist (+items), customer_group_member, review_vote (customer's), review_report (customer's)
-  product_review by c: author_name = 'Anonymous', author_email = NULL, author_location = NULL, customer_id kept? → set NULL,
-         author_erased = true, submitted_ip = NULL, submitted_user_agent = NULL; review content kept unless request.erase_review_content
-         (staff option) → body/title replaced by NULL and status rejected; review_media of erased reviews: kept if approved (no PII) unless erase_review_content
-  customer_event.data: strip keys {email, previous_email, new_email, ip, phone, name}; ip_address = NULL
-  c.status = erased; c.erased_at = now(); c.deleted_at = coalesce(deleted_at, now())
-  # other modules (via registered erasers, each idempotent):
-  F18: sales_order email → anonymized token; billing/shipping address snapshots: names, street, phone, company, vat_id → '[erased]';
-       city, postal_code, country, country_area kept ONLY when order has invoices issued within financial_retention_years,
-       else postal_code truncated to first 2 chars and city → '[erased]'; customer_note on order → '[erased]';
-       order_invoice files: retained (legal obligation), listed in sections[].retained with reason
-  F15: delete active checkouts of customer/email
-  F16: customer_payment_method delete + request PSP detach; transactions keep psp references & amounts, drop payer name/email in method_details
-  F13: gift cards issued_to → NULL (balances kept); store credit ledger kept (financial), account owner anonymized
-  F19: messaging_consent → keep proof rows with email hash; delete tracked_event, visitor link, segment memberships, journey enrollments; add suppression entry (hash)
-  F20: loyalty member anonymized, points ledger kept for accounting with member id
-  F10: stock_notification_request deleted
+  # every section in the order of §8.16, each in its own transaction and safe to run again;
+  # a failing section stops the run (a later one may remove the email it looks for) and is tried again next minute
+  F17: label recipient reduced to country and city; email and phone NULL
+  F07: IP of the last download NULL
+  F18: the anonymization of F18 §8.19 (`order.anonymize`), also for the guest orders of the email; return comments, pickup names
+       and the address an invoice was sent to NULL. Issued invoices stay as they are: retained `accounting`
+  F15: checkouts lose customer, contact, addresses, notes and visitor; active ones expire
+  F16: transactions lose the payer's IP, risk details, name, email and address; amounts and references stay: retained `accounting`
+  F13: gift cards lose owner, recipient, sender and message (balance stays); assigned codes and emails on uses NULL;
+       store credit ledger: retained `accounting`
+  F20: emails of referred friends NULL, invitations deleted, chosen referral codes replaced, ledger notes NULL; points ledger: retained `accounting`
+  F19: messages, events, visitor links, audiences and what automations remembered go; consents: retained `consent_proof`; suppression entry (hash)
+  F10: notify-me requests deleted
+  F22: BR-F22-049
+  F12: note of an exemption NULL; the exemption stays: retained `accounting`
+  F14 reviews: author_name = 'Anonymous', email, location, IP, user agent, customer NULL, author_erased = true; the text stays unless
+       `erase_review_content` → title/body NULL, status rejected, summary recounted; votes and reports deleted
+  F14 wishlists: deleted
+  F14 profile, last: email = 'erased-' + random + '@invalid.invalid'; names, phone, birth date, gender, company, VAT id, note, tags,
+       metadata, external_reference NULL or empty; addresses, logins, sessions, tokens, notes, group memberships deleted;
+       customer_event.data without {email, previous_email, new_email, ip, phone, name}, ip_address NULL;
+       status = erased, erased_at = now()
   F02: audit_log_entry untouched (legitimate interest; contains customer ids only)
-  gdpr_request.subject_email = NULL, subject_email_hash = sha256(original lower email) → proof
+  # then
+  pending exports of the person are cancelled and their files deleted (E17)
+  subject_email = NULL, subject_email_hash = sha256(lower email) on all requests of the person → proof
   emit customer.erased {customer_id, request_id} (no PII)
 ```
 
@@ -1842,8 +1862,8 @@ Conventions per 01 §11: cursor pagination, `expected_version`, `Idempotency-Key
 | `customer_group.members`                         | id, filter (as customer.list)                                                                                     | page of Customer                                             | `customers:read`                                             | —                                                               | —                                                                                                                                 |
 | `customer_group.preview_rules`                   | rules                                                                                                             | `{ matching_count, sample: Customer[10] }` (dry run, ≤ 30 s) | `customers:read`                                             | —                                                               | INVALID_RULE, TIMEOUT                                                                                                             |
 | `customer_group.recompute`                       | id                                                                                                                | Group (`recompute_status: queued`)                           | `customers:write`                                            | —                                                               | NOT_RULE_BASED                                                                                                                    |
-| `gdpr_request.list` / `.get`                     | filter type, status                                                                                               | GdprRequest                                                  | `customers:read`                                             | —                                                               | —                                                                                                                                 |
-| `gdpr_request.create`                            | type, customer_id or subject_email, legal_basis_note, `immediate` (erasure without grace), `erase_review_content` | GdprRequest                                                  | export: `customers:export`; erasure: `customers:erase`       | `customer.gdpr_export_requested` / `customer.erasure_requested` | REQUIRED, STATE_TRANSITION (already erased)                                                                                       |
+| `gdpr_request.list` / `.get`                     | filter type, status, source, customer_id, dates; search by email                                                                                               | GdprRequest                                                  | `customers:read`                                             | —                                                               | —                                                                                                                                 |
+| `gdpr_request.create`                            | type, customer_id or subject_email, legal_basis_note, `immediate` (erasure without grace), `force` (E16), `erase_review_content` | GdprRequest                                                  | export: `customers:export`; erasure: `customers:erase`       | `customer.gdpr_export_requested` / `customer.erasure_requested` | REQUIRED, STATE_TRANSITION (already erased, already requested), ACTIVE_ORDERS                                                                                       |
 | `gdpr_request.cancel`                            | id                                                                                                                | GdprRequest                                                  | `customers:erase`                                            | —                                                               | STATE_TRANSITION                                                                                                                  |
 | `gdpr_request.reject`                            | id, reason                                                                                                        | GdprRequest                                                  | `customers:erase`                                            | —                                                               | STATE_TRANSITION                                                                                                                  |
 | `gdpr_request.retry`                             | id                                                                                                                | GdprRequest                                                  | `customers:erase`                                            | —                                                               | STATE_TRANSITION                                                                                                                  |
@@ -1951,7 +1971,8 @@ Storefront clients send the token with each request, alongside the publishable k
 | `customer.checkouts_list` 🔒                                                    | channel                                                                                                                                                  | active checkouts (F15)                                                                                                                                                                                                         | —                                | —                                                  |
 | `customer.reviews_list` 🔒                                                      | status (own)                                                                                                                                             | own reviews incl. pending/rejected with reason                                                                                                                                                                                 | —                                | —                                                  |
 | `customer.reviewable_products` 🔒                                               | first/after                                                                                                                                              | `[{ product, variant, order_line_id, ordered_at, review_id? }]` from verified purchases                                                                                                                                        | —                                | —                                                  |
-| `customer.gdpr_export_request` 🔒                                               | channel                                                                                                                                                  | GdprRequest (status pending)                                                                                                                                                                                                   | `customer.gdpr_export_requested` | RATE_LIMITED (1 per 24 h), IMPERSONATION_FORBIDDEN |
+| `customer.gdpr_export_get` 🔒 | | `{ export }`: the newest export of the shopper, or null | — | IMPERSONATION_FORBIDDEN |
+| `customer.gdpr_export_request` 🔒                                               |                                                                                                                                                          | `{ id, status, requested_at, completed_at, is_downloadable, expires_at }`                                                                                                                                                                                                   | `customer.gdpr_export_requested` | RATE_LIMITED (1 per 24 h), IMPERSONATION_FORBIDDEN |
 | `customer.gdpr_export_download` 🔒                                              | request id                                                                                                                                               | `{ url, expires_at }`                                                                                                                                                                                                          | —                                | EXPIRED                                            |
 | `customer.consents_get` / `customer.consents_update` 🔒                         | channel/topic decisions                                                                                                                                  | delegated to F19 preference ops                                                                                                                                                                                                | F19 events                       | —                                                  |
 | `customer.sessions_list` / `customer.session_revoke` 🔒                         | session id                                                                                                                                               | sessions (current flagged)                                                                                                                                                                                                     | `customer.signed_out`            | IMPERSONATION_FORBIDDEN                            |
@@ -2281,9 +2302,9 @@ List columns: Name (color dot), Kind (Static / Rule-based), Members (count; rule
 - Usage tab: price lists (F12), promotions/vouchers (F13), tax exemptions (F12), loyalty/automation references (F19 segments referencing `member_of_group`).
 - Empty state (no groups): "Group customers to give them special prices, promotions or tax treatment." + Create group.
 
-### 12.5 GDPR requests (`/customers/privacy`)
+### 12.5 GDPR requests (`/customers/gdpr-requests`)
 
-Columns: Request ID, Type (Export/Erasure), Subject (email or "erased subject #hash8"), Source, Status, Scheduled for, Created, Completed. Filters: type, status, date. Row → detail drawer: timeline of status, per-module sections with records/retained/notes, download (export, if not expired), Cancel (scheduled), Retry (failed), Reject (pending; reason). Top banner when any request is older than 25 days and not completed: "GDPR requests must be fulfilled within one month."
+Columns: Request ID, Type (Export/Erasure), Subject (email or "erased subject #hash8"), Source, Status, Scheduled for, Created, Completed. Filters: type, status, date. "New request" asks for the type and an email (a customer or a guest) in a dialog. Row → detail drawer: status and dates, per-module sections with records and what was retained and why, download (export, if not expired), Cancel and Reject with a reason (pending or scheduled), Retry (failed), and a note while a due erasure waits for open orders. Top banner when any request is older than 25 days and not completed: "GDPR requests must be fulfilled within one month."
 
 ### 12.6 Reviews moderation queue (`/reviews?tab=queue`)
 
@@ -2353,9 +2374,9 @@ Sections: General (enabled, guest reviews, require verified purchase, verificati
 | E13 | Merge source has loyalty points pending                            | F20 moves lots including pending status                                                                                                                                                                                     |
 | E14 | Rule-based group references deleted tag/channel                    | Condition evaluates false; group flagged `last_recompute_error = "stale reference: channel chn_…"`; dashboard warning                                                                                                       |
 | E15 | Group recompute moves 50 000 customers out of a price-list group   | Events batched; F12/F13 caches invalidated by `customer.group_membership_changed`; checkouts re-price lazily via `price_hash` (group ids part of hash)                                                                      |
-| E16 | Erasure requested while orders are unpaid/unfulfilled              | Erasure **blocked** with `ACTIVE_ORDERS` unless `force` (staff) — open orders need contact data; grace period waits; customer-initiated deletion with open orders → scheduled after last open order completes (max 90 days) |
+| E16 | Erasure requested while orders are unpaid/unfulfilled              | Erasure **blocked** with `ACTIVE_ORDERS` unless `force` (staff) — open orders (unconfirmed, unfulfilled, partially fulfilled) need contact data. A deletion never blocks; when it is due while orders are open, it waits until the last one completes (max 90 days) |
 | E17 | Erasure of customer with pending GDPR export                       | Export cancelled; bundle deleted                                                                                                                                                                                            |
-| E18 | Export bundle > 2 GB                                               | Split into parts (`export_part_N.zip`), manifest lists parts                                                                                                                                                                |
+| E18 | Export bundle > 10 MB                                               | Request fails with `file_not_stored`; splitting into parts is not built                                                                                                                                                                |
 | E19 | Product deleted that has reviews                                   | Soft delete: reviews hidden; hard delete (purge after 30 d) cascades reviews & summary                                                                                                                                      |
 | E20 | Variant deleted referenced by review/wishlist                      | `variant_id` set NULL; review keeps product; wishlist item becomes product-level                                                                                                                                            |
 | E21 | Review body contains email/phone                                   | Spam signal + `personal_info` reason; held                                                                                                                                                                                  |
@@ -2408,7 +2429,7 @@ Sections: General (enabled, guest reviews, require verified purchase, verificati
 - **AC-F14-10** Given a rule-based group `orders_count ≥ 5`, When a customer's 5th order is placed, Then within 60 s the customer is a member and `customer.group_membership_changed {added_group_ids: [g]}` is emitted.
 - **AC-F14-11** Given a static group referenced by an F12 price list, When `customer_group.delete` is called without force, Then `DEPENDENCY` is returned.
 - **AC-F14-12** Given customers A (source) and B (target) both with reviews of product P (A published verified, B pending), When merged, Then A's review is re-pointed to B and kept, B's pending review is soft-deleted, product summary count unchanged, A has status `merged`, `customer.merged` emitted.
-- **AC-F14-13** Given an erasure request completes, Then customer email matches `erased-…@invalid.invalid`, addresses/credentials/sessions are deleted, orders keep totals and SKUs with names `[erased]`, invoices are listed under `retained`, and `customer.erased` contains no PII.
+- **AC-F14-13** Given an erasure request completes, Then customer email matches `erased-…@invalid.invalid`, addresses/credentials/sessions are deleted, orders keep totals and SKUs without the person (F18 §8.19), invoices are listed under `retained`, and `customer.erased` contains no PII.
 - **AC-F14-14** Given an export request, When completed, Then the ZIP contains `manifest.json`, profile, addresses, orders, reviews, wishlists, consents, loyalty and messages sections, and the download URL expires after `gdpr_export_link_ttl_days`.
 - **AC-F14-15** Given an anonymous wishlist with 3 items (1 overlapping), When the shopper signs in passing `anonymous_wishlist_token`, Then the default wishlist contains the union (overlap counted once), the anonymous list is deleted and `wishlist.merged` emitted.
 - **AC-F14-16** Given a wishlist item added at 200.00 PLN and threshold 5 %, When the variant price changes to 189.00, Then `wishlist.item_price_dropped {drop_percent: 5.5}` is emitted once; a further change to 188.00 within 7 days emits nothing.
@@ -2456,6 +2477,14 @@ Parallelization: after F14.3, slices F14.4/5/6/8/11/12 can proceed in parallel; 
 
 **F14.12 build notes (migration `0096_storefront_features`).** Tables `product_review`, `review_media`, `review_reply`, `review_vote`, `review_report`, `product_rating_summary`, `review_settings` as §5.14–5.18, §5.20–5.21 (`rev_`/`rrp_` public ids; the dashboard full-text index waits for the F14.13 review list UI). Storefront: `review.list_for_product`, `review.get_summary`, `review.submit`, `storefront_review.update`, `storefront_review.delete` (the §9.8 author edit and delete, renamed because the Admin `review.update`/`review.delete` hold those names), `review.vote`, `review.report`; Admin: every §9.4 review operation except `review.media_moderate`. Verified purchase (§8.12) goes through the `ReviewPurchases` port, F18's adapter `apps/api/src/orders/review-purchases.ts`; products and F07's `product.set_rating_cache` through `ReviewCatalog` (`apps/api/src/products/review-links.ts`, which writes only when the average or count changed; the coalesced `product.updated` is F07's to add). The §8.13 decision runs in full with what F14.12 has: the merchant's custom and allow word lists (accents and case folded), the spam signals a review carries itself (links, email/phone, duplicate content in 30 days, capitals, repeated characters, empty extremes); the built-in per-locale dictionaries, leetspeak variants, the IP-rate and account-age signals, `always_hold_if_author_flagged` and the external `review.moderate` hook come with F14.13. The §8.14 summary is updated in the transaction of every transition; the environment mean is computed from the summaries (4.0 below 50 reviews) instead of a nightly cache, `product.rating_summary_updated` is emitted on every change (no 60 s throttle yet), and drift is corrected by `product_rating_summary.recompute` until the nightly job exists. The structured data fragment is `reviewStructuredData(environment, product, locale)` in `apps/api/src/customers/review-structured-data.ts`, for F07/F21's JSON-LD. Not yet: review media and `review.media_upload_create` (F09 upload sessions), captcha for guests, review request tokens and `review.token_info` (F14.14). A reply without `author_display_name` signs with the store name from F05's settings (`storeDisplayName`, C-27); the " team" suffix of §5.16 is shopper-facing text and waits for F26 server-side message rendering. Votes and reports of a shopper who is not signed in are keyed by a daily hash of IP and user agent until F19 visitor ids exist.
 
+
+**F14.10 build notes (migration `0132_gdpr_request`).**
+
+- Built: `gdpr_request` with the operations of §9.3 and §9.6, the job `customers.privacy` (every minute, one transaction per request), the sections of §8.16 in every module that holds personal data, the page of §12.5 and the Privacy card on the customer page (requests, Request export, Erase). The migration opens a scheduled erasure for every customer deleted before it.
+- The worker consumers `search_privacy` (F22) and `inventory_privacy` (F10) are gone: their work is a section now. F19 still accepts `customer.deleted` with `erased`; nothing sends it, `customer.erased` is the event.
+- `gdpr_request.create` accepts a customer whose deletion already waits: `immediate` brings that request forward.
+- An error in a section never reaches the request or the logs with its text, only its kind.
+- Not built: requests by a guest in the shop (`pending_verification`, §7.4), exports over 10 MB (E18), the staff alert `customer.gdpr_request` (nothing raises staff alerts of this module yet; the page warns about requests older than 25 days), saved payment methods (F16.8 has no table yet), the message after an erasure (the address is gone by then), the count badge in the sidebar (no badge source is connected yet, F25).
 
 **F14.13 build notes (moderation and filters, as built).**
 

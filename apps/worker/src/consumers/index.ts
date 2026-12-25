@@ -11,11 +11,11 @@ import { journeyConsumer } from './journeys.js';
 import { loyaltyEnrollmentConsumer } from './loyalty.js';
 import { merchandisingConsumer } from './merchandising.js';
 import { channelPriceRuleConsumer } from './price-rules.js';
-import { inventoryAvailabilityConsumer, inventoryPrivacyConsumer } from './inventory.js';
+import { inventoryAvailabilityConsumer } from './inventory.js';
 import { storefrontLayoutCleanupConsumer } from './layouts.js';
 import { redirectSlugChangeConsumer } from './redirects.js';
 import { reviewRequestConsumer } from './reviews.js';
-import { searchIndexingConsumer, searchPrivacyConsumer } from './search.js';
+import { searchIndexingConsumer } from './search.js';
 import { webhookConsumer } from './webhooks.js';
 import { wishlistPriceDropConsumer } from './wishlists.js';
 
@@ -35,7 +35,6 @@ export const consumers: ConsumerDefinition[] = [
   // F10.5: variant changes queue an availability recompute.
   inventoryAvailabilityConsumer,
   // F10.12: an erased customer's back-in-stock requests are deleted.
-  inventoryPrivacyConsumer,
   // F27.3: purged target entities delete their layouts; purged assets flag layouts.
   storefrontLayoutCleanupConsumer,
   // F21.6: a changed slug of a public product, collection or brand gets a 301 from its old path.
@@ -60,7 +59,6 @@ export const consumers: ConsumerDefinition[] = [
   // F22.4 §8.11: catalogue changes become search index tasks.
   searchIndexingConsumer,
   // F22.10: an erased customer's searches lose the person.
-  searchPrivacyConsumer,
   // F19.14: events that start, stop or convert automations.
   journeyConsumer,
   // F19.20: order events that count an order for an email or correct the count.

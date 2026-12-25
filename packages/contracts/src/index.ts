@@ -268,6 +268,7 @@ export * from './operations/customer-auth.js';
 export * from './operations/customer-stats.js';
 export * from './operations/customer-groups.js';
 export * from './operations/customer-account.js';
+export * from './operations/gdpr.js';
 export * from './operations/wishlists.js';
 export { CUSTOMER_ERRORS, customerError, type CustomerErrorCode } from './customer-errors.js';
 export { SEARCH_ERRORS, searchError, type SearchErrorCode } from './search-errors.js';

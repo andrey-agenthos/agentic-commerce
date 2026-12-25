@@ -396,6 +396,26 @@ export const CUSTOMER_ERRORS = {
       ui_element: 'message',
     }),
   },
+  ACTIVE_ORDERS: {
+    status: 409,
+    message: defineMessage({
+      key: 'errors.ACTIVE_ORDERS',
+      source: 'This person still has open orders. Finish or cancel them first.',
+      description:
+        'Message of the customers error code ACTIVE_ORDERS, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
+  EXPIRED: {
+    status: 410,
+    message: defineMessage({
+      key: 'errors.EXPIRED',
+      source: 'The download period is over. Ask for a new export.',
+      description:
+        'Message of the customers error code EXPIRED, shown to shoppers, developers and in the dashboard when a request fails.',
+      ui_element: 'message',
+    }),
+  },
 } as const satisfies Record<string, { status: number; message: MessageDescriptor }>;
 
 export type CustomerErrorCode = keyof typeof CUSTOMER_ERRORS;

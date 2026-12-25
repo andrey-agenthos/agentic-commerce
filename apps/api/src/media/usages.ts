@@ -45,6 +45,7 @@ export const USAGE_ENTITIES: Record<string, UsageEntity> = {
   product_review: { owner: 'F14', detachable: true },
   loyalty_reward: { owner: 'F20', detachable: true },
   loyalty_tier: { owner: 'F20', detachable: true },
+  gdpr_request: { owner: 'F14', detachable: false, privateOnly: true },
   order_invoice: { owner: 'F18', detachable: false, privateOnly: true },
   shipment_label: { owner: 'F17', detachable: false, privateOnly: true },
   import_job: { owner: 'F23', detachable: false, privateOnly: true },

@@ -34,6 +34,7 @@ export const DEFAULT_ACCOUNT_SETTINGS: Omit<
   allowed_redirect_urls: [],
   account_deletion_path: '/account/delete/confirm',
   account_deletion_grace_days: 14,
+  gdpr_export_link_ttl_days: 7,
   max_wishlists_per_customer: 20,
   anonymous_wishlist_ttl_days: 90,
   price_drop_threshold_percent: '5.0000',
@@ -70,6 +71,7 @@ export function presentAccountSettings(settings: AccountSettings): CustomerAccou
     allowed_redirect_urls: settings.allowed_redirect_urls,
     account_deletion_path: settings.account_deletion_path,
     account_deletion_grace_days: settings.account_deletion_grace_days,
+    gdpr_export_link_ttl_days: settings.gdpr_export_link_ttl_days,
     version: settings.version,
     updated_at: settings.updated_at ? new Date(settings.updated_at).toISOString() : null,
   };

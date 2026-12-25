@@ -116,7 +116,6 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
     node('wishlists', '/wishlists', 'customers:read', { planned: true }),
     node('gdpr_requests', '/customers/gdpr-requests', 'customers:read', {
       badgeSource: 'gdpr_requests_open',
-      planned: true,
     }),
     node('customer_types', '/customers/types', 'customers:read', { setup: true, planned: true }),
   ]),

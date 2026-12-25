@@ -1,6 +1,7 @@
 import { encodePublicId } from '@commerce/contracts';
 import { db, eq, schema, sql } from '@commerce/db';
 import type { EventContext } from '../attributes/support.js';
+import { belongsTo, type DataSubject } from '../customers/privacy/personal-data.js';
 import { recordEvent } from './support.js';
 
 /**
@@ -28,6 +29,12 @@ export const shipmentFulfillments = sql`(
     shipping_method_name, shipped_at, delivered_at, created_at, updated_at
   from order_fulfillment
   where status <> 'cancelled' and delivery_type not in ('collection_point', 'digital', 'none'))`;
+
+/** The order ids, and the order line ids, of a person, for the F14 §8.17 sections of F17 and F07. */
+export const ordersOfPerson = (subject: DataSubject) => sql`(
+  select id from sales_order where ${belongsTo(subject, sql`customer_id`, sql`customer_email`)})`;
+export const orderLinesOfPerson = (subject: DataSubject) => sql`(
+  select id from order_line where order_id in ${ordersOfPerson(subject)})`;
 
 /**
  * F18 §5.10 order timeline entries that carrier tracking reports (F17.11 BR-F17-42):

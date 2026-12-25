@@ -193,6 +193,10 @@ export const customersMessages = {
     note_deleted: m('event.note_deleted', 'Note deleted'),
     tag_added: m('event.tag_added', 'Tag added'),
     tag_removed: m('event.tag_removed', 'Tag removed'),
+    gdpr_export_requested: m('event.gdpr_export_requested', 'Data export requested'),
+    gdpr_export_completed: m('event.gdpr_export_completed', 'Data export ready'),
+    gdpr_erasure_requested: m('event.gdpr_erasure_requested', 'Data erasure requested'),
+    gdpr_erasure_completed: m('event.gdpr_erasure_completed', 'Personal data erased'),
     other: m('event.other', 'Account activity'),
   },
 } as const;

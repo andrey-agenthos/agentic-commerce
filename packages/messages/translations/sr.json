@@ -1123,5 +1123,9 @@
   "storefront.invoice.seller": "Prodavac",
   "storefront.invoice.shipping": "Dostava",
   "storefront.invoice.total": "Ukupno",
-  "storefront.invoice.vat_id": "PDV broj: {value}"
+  "storefront.invoice.vat_id": "PDV broj: {value}",
+  "storefront.data_export.intro": "Ova datoteka sadrži lične podatke koje čuvamo o vama.",
+  "storefront.data_export.folders": "Svaka fascikla je jedna vrsta podataka, na primer vaše porudžbine ili vaše adrese. Datoteke .csv otvarate u programu za tabele, a .json datoteke sadrže iste podatke za druge programe.",
+  "storefront.data_export.manifest": "manifest.json navodi svaki deo i broj zapisa u njemu.",
+  "storefront.data_export.private": "Čuvajte ovu datoteku: ko je ima, može da pročita vaše podatke."
 }

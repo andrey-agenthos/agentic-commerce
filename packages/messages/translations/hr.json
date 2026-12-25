@@ -1123,5 +1123,9 @@
   "storefront.invoice.seller": "Prodavatelj",
   "storefront.invoice.shipping": "Dostava",
   "storefront.invoice.total": "Ukupno",
-  "storefront.invoice.vat_id": "PDV broj: {value}"
+  "storefront.invoice.vat_id": "PDV broj: {value}",
+  "storefront.data_export.intro": "Ova datoteka sadrži osobne podatke koje čuvamo o vama.",
+  "storefront.data_export.folders": "Svaka mapa je jedna vrsta podataka, na primjer vaše narudžbe ili vaše adrese. Datoteke .csv otvarate u programu za tablice, a .json datoteke sadrže iste podatke za druge programe.",
+  "storefront.data_export.manifest": "manifest.json navodi svaki dio i broj zapisa u njemu.",
+  "storefront.data_export.private": "Čuvajte ovu datoteku: tko je ima, može pročitati vaše podatke."
 }

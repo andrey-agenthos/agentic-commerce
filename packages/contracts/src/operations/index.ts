@@ -130,6 +130,8 @@ import './customer-groups.js';
 export * from './customer-groups.js';
 import './customer-account.js';
 export * from './customer-account.js';
+import './gdpr.js';
+export * from './gdpr.js';
 import './wishlists.js';
 export * from './wishlists.js';
 import './warehouse.js';

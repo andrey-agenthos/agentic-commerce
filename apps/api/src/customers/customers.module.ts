@@ -1,4 +1,14 @@
 import {
+  customerGdprExportDownload,
+  customerGdprExportGet,
+  customerGdprExportRequest,
+  gdprRequestCancel,
+  gdprRequestCreate,
+  gdprRequestDownloadUrl,
+  gdprRequestGet,
+  gdprRequestList,
+  gdprRequestReject,
+  gdprRequestRetry,
   customerAccountSettingsGet,
   customerAccountSettingsUpdate,
   customerConfirmAccount,
@@ -112,12 +122,17 @@ import {
   Inject,
   Logger,
   Module,
+  Optional,
   type DynamicModule,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
   type OnModuleInit,
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
+import { SERVER_MESSAGES } from '../i18n/i18n.module.js';
+import type { ServerMessages } from '../i18n/server-messages.js';
+import { gdprHandlers } from './privacy/gdpr.handlers.js';
+import { PRIVACY_JOB, privacyJob } from './privacy/gdpr.job.js';
 import { LateBoundMarketingOptIn, MarketingOptInService } from '../automations/marketing-opt-in.js';
 import { AUDIT_WRITER } from '../audit/ports.js';
 import { OperationHandlers } from '../gateway/handlers.js';
@@ -159,12 +174,15 @@ export class CustomersModule
   #rfm: RunningJobs | undefined;
   #groups: RunningJobs | undefined;
   #reviewRequests: RunningJobs | undefined;
+  #privacy: RunningJobs | undefined;
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
     @Inject(CUSTOMER_DEPENDENCIES) private readonly deps: CustomerDependencies,
     @Inject(CUSTOMER_OPTIONS) private readonly options: CustomersModuleOptions,
     @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
+    // Absent only in test applications without I18nModule: texts then stay English.
+    @Optional() @Inject(SERVER_MESSAGES) private readonly messages?: ServerMessages,
   ) {}
 
   static forRoot(options: CustomersModuleOptions = {}): DynamicModule {
@@ -302,6 +320,18 @@ export class CustomersModule
     this.handlers.implement(storefrontCustomerSessionRevoke, me.sessionRevoke);
     this.handlers.implement(customerDeletionRequest, me.deletionRequest);
     this.handlers.implement(customerDeletionConfirm, me.deletionConfirm);
+    // F14.10 data requests.
+    const p = gdprHandlers(this.deps, this.handlers);
+    this.handlers.implement(gdprRequestList, p.list);
+    this.handlers.implement(gdprRequestGet, p.get);
+    this.handlers.implement(gdprRequestCreate, p.create);
+    this.handlers.implement(gdprRequestCancel, p.cancel);
+    this.handlers.implement(gdprRequestReject, p.reject);
+    this.handlers.implement(gdprRequestRetry, p.retry);
+    this.handlers.implement(gdprRequestDownloadUrl, p.downloadUrl);
+    this.handlers.implement(customerGdprExportGet, p.exportGet);
+    this.handlers.implement(customerGdprExportRequest, p.exportRequest);
+    this.handlers.implement(customerGdprExportDownload, p.exportDownload);
     const g = groupHandlers(this.deps);
     this.handlers.implement(customerGroupList, g.list);
     this.handlers.implement(customerGroupGet, g.get);
@@ -335,6 +365,16 @@ export class CustomersModule
       connection,
       onError,
     });
+    // F14.10 §7.4: data exports and erasures.
+    this.#privacy = startJobProcessor(PRIVACY_JOB, () => this.runDataRequests(), {
+      connection,
+      onError,
+    });
+  }
+
+  /** F14.10: one run of the privacy job (also called by tests). */
+  runDataRequests(now?: Date): Promise<number> {
+    return privacyJob(this.deps, this.handlers, this.messages).tick(now);
   }
 
   /** F14.14: one run of the review request job (also called by tests). */
@@ -346,5 +386,6 @@ export class CustomersModule
     await this.#rfm?.stop();
     await this.#groups?.stop();
     await this.#reviewRequests?.stop();
+    await this.#privacy?.stop();
   }
 }

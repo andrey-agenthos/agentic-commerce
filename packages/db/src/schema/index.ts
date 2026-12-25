@@ -61,6 +61,7 @@ export * from './merchandising.js';
 export * from './search.js';
 export * from './search-engine.js';
 export * from './reviews.js';
+export * from './gdpr.js';
 export * from './hosted-checkout.js';
 export * from './journeys.js';
 export * from './segments.js';

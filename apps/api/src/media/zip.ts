@@ -1,4 +1,4 @@
-import { inflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib';
 
 /**
  * F09.8 §8.1.7 / BR-F09-36: a small ZIP reader over the central directory (stored and deflate
@@ -183,4 +183,49 @@ export function parseCsv(text: string): Record<string, string>[] {
   if (!header) return [];
   const keys = header.map((key) => key.trim().replace(/^\uFEFF/, ''));
   return body.map((line) => Object.fromEntries(keys.map((key, i) => [key, line[i]?.trim() ?? ''])));
+}
+
+/** 1980-01-01 00:00, the first MS-DOS date: the files carry no time of their own. */
+const DOS_DATE = 0x0021;
+/** Bit 11: the names are UTF-8. */
+const UTF8_NAMES = 0x0800;
+
+/** A deflated ZIP of files held in memory (F14 data exports; no ZIP64, so below 4 GiB). */
+export function writeZip(files: readonly { path: string; bytes: Uint8Array }[]): Buffer {
+  const parts: Buffer[] = [];
+  const directory: Buffer[] = [];
+  let offset = 0;
+  for (const file of files) {
+    const name = Buffer.from(file.path, 'utf8');
+    const data = deflateRawSync(file.bytes);
+    // The fields the local and the central header share, from `version needed` to `extra length`.
+    const common = Buffer.alloc(26);
+    common.writeUInt16LE(20, 0);
+    common.writeUInt16LE(UTF8_NAMES, 2);
+    common.writeUInt16LE(8, 4);
+    common.writeUInt16LE(DOS_DATE, 8);
+    common.writeUInt32LE(crc32(file.bytes), 10);
+    common.writeUInt32LE(data.byteLength, 14);
+    common.writeUInt32LE(file.bytes.byteLength, 18);
+    common.writeUInt16LE(name.byteLength, 22);
+    const local = Buffer.alloc(4);
+    local.writeUInt32LE(LOCAL, 0);
+    const central = Buffer.alloc(6);
+    central.writeUInt32LE(CENTRAL, 0);
+    central.writeUInt16LE(20, 4);
+    // Comment length, disk, internal and external attributes (all 0), then the local offset.
+    const tail = Buffer.alloc(14);
+    tail.writeUInt32LE(offset, 10);
+    parts.push(local, common, name, data);
+    directory.push(central, common, tail, name);
+    offset += local.byteLength + common.byteLength + name.byteLength + data.byteLength;
+  }
+  const index = Buffer.concat(directory);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(EOCD, 0);
+  end.writeUInt16LE(files.length, 8);
+  end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(index.byteLength, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...parts, index, end]);
 }

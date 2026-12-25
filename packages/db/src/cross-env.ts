@@ -142,6 +142,8 @@ export const CROSS_ENV_REASONS = {
     "F18.11: the return deadline job lists the environments with approved returns near or past their ship-by date (§7.3), then reminds or cancels each inside its environment's scope.",
   order_auto_fulfill_scan:
     "F18.7: the auto-fulfill job lists the environments with paid orders not on hold that still hold digital or service units to fulfil (§8.10), then fulfils each order inside its environment's scope.",
+  gdpr_request_scan:
+    "F14.10 §7.4: the privacy job lists the environments with data requests to run or export files past their download period, then processes them inside each environment's scope.",
   order_risk_scan:
     "F18.15: the risk job lists the environments with orders placed in the last day that were not assessed yet (§8.15), then assesses each order inside its environment's scope.",
   broadcast_tick:
