@@ -111,12 +111,21 @@ async function present(row: OrderRow, full: boolean, now: Date): Promise<Storefr
       bundle_parent_line_id: line.bundle_parent_line_id,
     })),
     totals: order.totals,
+    discounts: order.discounts
+      .filter((discount) => discount.scope === 'order' && Number(discount.amount) > 0)
+      .map((discount) => ({
+        name: discount.translated_name ?? discount.name,
+        source: discount.source,
+        amount: discount.amount,
+      })),
     payment: {
       charge_status: order.payment.charge_status,
       refund_status: order.payment.refund_status,
       total_charged: order.payment.total_charged,
       total_refunded: order.payment.total_refunded,
       amount_due: order.payment.amount_due,
+      gift_card_tender: order.payment.gift_card_tender,
+      store_credit_tender: order.payment.store_credit_tender,
       payment_method_summary: order.payment.payment_method_summary,
       payment_due_at: order.payment.payment_due_at,
     },

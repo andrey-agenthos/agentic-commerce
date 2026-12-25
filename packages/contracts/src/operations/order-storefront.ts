@@ -62,12 +62,20 @@ export const StorefrontOrderSchema = z.object({
     }),
   ),
   totals: OrderTotalsSchema,
+  /**
+   * The order-level discounts by name (promotions, codes, loyalty points), each once. Line offers
+   * and catalogue sales are already in the line prices; shipping discounts in the shipping price.
+   */
+  discounts: z.array(z.object({ name: z.string(), source: z.string(), amount: Decimal })),
   payment: z.object({
     charge_status: z.enum(ORDER_CHARGE_STATUS_VALUES),
     refund_status: z.enum(ORDER_REFUND_STATUS_VALUES),
     total_charged: Decimal,
     total_refunded: Decimal,
     amount_due: Decimal,
+    /** Paid with gift cards (F13.12) and store credit (F13.14); the rest is `amount_due`. */
+    gift_card_tender: Decimal,
+    store_credit_tender: Decimal,
     payment_method_summary: z.string().nullable(),
     payment_due_at: z.string().nullable(),
   }),

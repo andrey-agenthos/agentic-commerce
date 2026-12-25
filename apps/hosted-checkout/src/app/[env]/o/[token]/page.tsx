@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { storefront } from '../../../../lib/api';
 import { apiUrlFor, keyFor, readConfig } from '../../../../lib/config';
 import { m } from '../../../../lib/messages';
+import { tendersOf } from '../../../../lib/summary';
 import { money, translator } from '../../../../lib/translate';
 import { uiMessages } from '../../../../lib/ui-messages';
 
@@ -50,6 +51,10 @@ export default async function OrderPage({
   const order = found.data;
   const locale = order.customer_locale;
   const fmt = (amount: string) => money(amount, order.currency, locale);
+  const tenders = tendersOf({
+    gift_card_applied: order.payment.gift_card_tender,
+    store_credit_applied: order.payment.store_credit_tender,
+  });
   return (
     <div className="hc-center">
       <h1>{t.t(m.thank_you)}</h1>
@@ -68,6 +73,27 @@ export default async function OrderPage({
           <span>{t.t(m.total)}</span>
           <span>{fmt(order.totals.total.gross)}</span>
         </div>
+        {/* What gift cards and store credit paid, then what is left (cash on delivery, transfer). */}
+        {tenders.showAmountDue ? (
+          <>
+            {tenders.giftCards > 0 && (
+              <div className="hc-line">
+                <span>{t.t(m.gift_card)}</span>
+                <span>{fmt(String(-tenders.giftCards))}</span>
+              </div>
+            )}
+            {tenders.storeCredit > 0 && (
+              <div className="hc-line">
+                <span>{t.t(m.store_credit_applied)}</span>
+                <span>{fmt(String(-tenders.storeCredit))}</span>
+              </div>
+            )}
+            <div className="hc-total">
+              <span>{t.t(m.amount_due)}</span>
+              <span>{fmt(order.payment.amount_due)}</span>
+            </div>
+          </>
+        ) : null}
       </div>
     </div>
   );

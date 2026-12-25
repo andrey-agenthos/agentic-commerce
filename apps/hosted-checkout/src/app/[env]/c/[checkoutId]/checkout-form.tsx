@@ -14,7 +14,14 @@ import { Input } from '../../../../shared/ui/input';
 import { Select } from '../../../../shared/ui/select';
 import { m } from '../../../../lib/messages';
 import type { DeclineReason } from '../../../../lib/payment';
-import { errorText, money, translator, type UiMessages } from '../../../../lib/translate';
+import {
+  countryNames,
+  errorText,
+  money,
+  problemText,
+  translator,
+  type UiMessages,
+} from '../../../../lib/translate';
 import {
   chooseDelivery,
   pay,
@@ -78,12 +85,7 @@ const PROBLEM_MESSAGES: Record<FieldProblem, (typeof m)[keyof typeof m]> = {
 
 /** Country names in the page's locale, the channel's English name when the runtime has none. */
 function countryOptions(countries: Props['countries'], locale: string | null) {
-  let names: Intl.DisplayNames | null = null;
-  try {
-    names = new Intl.DisplayNames([locale ?? 'en'], { type: 'region' });
-  } catch {
-    names = null;
-  }
+  const names = countryNames(locale);
   return countries.map((country) => ({
     value: country.code,
     label: names?.of(country.code) ?? country.name,
@@ -429,9 +431,7 @@ export function CheckoutForm(props: Props) {
           {blockingProblems.length > 0 ? (
             <ul className="hc-muted hc-problems" aria-label={t.t(m.still_needed)}>
               {blockingProblems.map((p) => (
-                <li key={`${p.code}:${p.line_id ?? ''}`}>
-                  {errorText(t, p.code, p.message, p.details)}
-                </li>
+                <li key={`${p.code}:${p.line_id ?? ''}`}>{problemText(t, p)}</li>
               ))}
             </ul>
           ) : null}

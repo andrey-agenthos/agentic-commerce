@@ -154,7 +154,7 @@ export default async function CheckoutPage({
           skipped={skipped}
           deliveryOptions={delivery?.ok ? delivery.data.options : []}
           paymentOptions={payment.ok ? payment.data.items : []}
-          locale={caller.context?.locale ?? c.locale}
+          locale={ui.locale}
           ui={ui}
           countries={channel.ok ? channel.data.countries : []}
           defaultCountry={channel.ok ? channel.data.default_country : null}

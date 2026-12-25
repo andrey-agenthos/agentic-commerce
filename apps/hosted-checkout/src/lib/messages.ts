@@ -1,4 +1,4 @@
-import { defineMessage } from '@commerce/messages';
+import { defineMessage, type MessageDescriptor } from '@commerce/messages';
 
 // F26 namespace `hosted_checkout` (F30 BR-F30-33, §8.9). English sources; catalogs come with F26.
 
@@ -610,3 +610,186 @@ export const m = {
     ui_element: 'message',
   }),
 } as const;
+
+/**
+ * Checkout problems as the page shows them (F15 §8.6 codes): the API sends English
+ * (`checkout.problem.*` is a dashboard namespace), so the page carries its own shopper texts.
+ */
+export const problemMessages: Readonly<Record<string, MessageDescriptor>> = {
+  EMPTY_CHECKOUT: defineMessage({
+    key: 'hosted_checkout.problem.EMPTY_CHECKOUT',
+    source: 'Your cart is empty.',
+    description: 'Checkout problem EMPTY_CHECKOUT on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  EMAIL_REQUIRED: defineMessage({
+    key: 'hosted_checkout.problem.EMAIL_REQUIRED',
+    source: 'Enter an email address to continue.',
+    description: 'Checkout problem EMAIL_REQUIRED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  VARIANT_NOT_AVAILABLE: defineMessage({
+    key: 'hosted_checkout.problem.VARIANT_NOT_AVAILABLE',
+    source: 'This product is no longer available.',
+    description: 'Checkout problem VARIANT_NOT_AVAILABLE on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  VARIANT_DELETED: defineMessage({
+    key: 'hosted_checkout.problem.VARIANT_DELETED',
+    source: 'This product was removed from the store.',
+    description: 'Checkout problem VARIANT_DELETED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  QUANTITY_LIMIT_EXCEEDED: defineMessage({
+    key: 'hosted_checkout.problem.QUANTITY_LIMIT_EXCEEDED',
+    source: 'This quantity is above the limit for this product.',
+    description: 'Checkout problem QUANTITY_LIMIT_EXCEEDED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  PRICE_UNAVAILABLE: defineMessage({
+    key: 'hosted_checkout.problem.PRICE_UNAVAILABLE',
+    source: 'The price of this product cannot be determined right now.',
+    description: 'Checkout problem PRICE_UNAVAILABLE on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  PRICE_CHANGED: defineMessage({
+    key: 'hosted_checkout.problem.PRICE_CHANGED',
+    source: 'The price of this product has changed since you added it.',
+    description: 'Checkout problem PRICE_CHANGED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  SHIPPING_ADDRESS_REQUIRED: defineMessage({
+    key: 'hosted_checkout.problem.SHIPPING_ADDRESS_REQUIRED',
+    source: 'Enter a shipping address.',
+    description: 'Checkout problem SHIPPING_ADDRESS_REQUIRED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  SHIPPING_ADDRESS_INCOMPLETE: defineMessage({
+    key: 'hosted_checkout.problem.SHIPPING_ADDRESS_INCOMPLETE',
+    source: 'Complete the shipping address.',
+    description: 'Checkout problem SHIPPING_ADDRESS_INCOMPLETE on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  BILLING_ADDRESS_REQUIRED: defineMessage({
+    key: 'hosted_checkout.problem.BILLING_ADDRESS_REQUIRED',
+    source: 'Enter a billing address.',
+    description: 'Checkout problem BILLING_ADDRESS_REQUIRED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  PHONE_REQUIRED: defineMessage({
+    key: 'hosted_checkout.problem.PHONE_REQUIRED',
+    source: 'Enter a phone number.',
+    description: 'Checkout problem PHONE_REQUIRED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  COUNTRY_NOT_SERVED: defineMessage({
+    key: 'hosted_checkout.problem.COUNTRY_NOT_SERVED',
+    source: 'We do not ship to this country.',
+    description: 'Checkout problem COUNTRY_NOT_SERVED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  ADDRESS_INVALID: defineMessage({
+    key: 'hosted_checkout.problem.ADDRESS_INVALID',
+    source: 'Check the address: some fields do not look right for its country.',
+    description: 'Checkout problem ADDRESS_INVALID on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  CUSTOMER_DISABLED: defineMessage({
+    key: 'hosted_checkout.problem.CUSTOMER_DISABLED',
+    source: 'This order cannot be completed. Please contact support.',
+    description: 'Checkout problem CUSTOMER_DISABLED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  LOGIN_REQUIRED: defineMessage({
+    key: 'hosted_checkout.problem.LOGIN_REQUIRED',
+    source: 'Sign in to complete your order.',
+    description: 'Checkout problem LOGIN_REQUIRED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  TAX_CALCULATION_FAILED: defineMessage({
+    key: 'hosted_checkout.problem.TAX_CALCULATION_FAILED',
+    source: 'Taxes cannot be calculated right now. Please try again.',
+    description: 'Checkout problem TAX_CALCULATION_FAILED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  TAX_ESTIMATED: defineMessage({
+    key: 'hosted_checkout.problem.TAX_ESTIMATED',
+    source: 'Taxes are estimated until you enter an address.',
+    description: 'Checkout problem TAX_ESTIMATED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  VOUCHER_INVALIDATED: defineMessage({
+    key: 'hosted_checkout.problem.VOUCHER_INVALIDATED',
+    source: 'A discount code no longer applies to your cart.',
+    description: 'Checkout problem VOUCHER_INVALIDATED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  GIFT_CARD_INVALIDATED: defineMessage({
+    key: 'hosted_checkout.problem.GIFT_CARD_INVALIDATED',
+    source: 'A gift card can no longer be used, so the amount to pay went up.',
+    description: 'Checkout problem GIFT_CARD_INVALIDATED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  STORE_CREDIT_UNAVAILABLE: defineMessage({
+    key: 'hosted_checkout.problem.STORE_CREDIT_UNAVAILABLE',
+    source: 'Your store credit cannot be used right now.',
+    description: 'Checkout problem STORE_CREDIT_UNAVAILABLE on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  DELIVERY_METHOD_REQUIRED: defineMessage({
+    key: 'hosted_checkout.problem.DELIVERY_METHOD_REQUIRED',
+    source: 'Choose a delivery method.',
+    description: 'Checkout problem DELIVERY_METHOD_REQUIRED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  DELIVERY_METHOD_INVALID: defineMessage({
+    key: 'hosted_checkout.problem.DELIVERY_METHOD_INVALID',
+    source: 'The chosen delivery method is no longer available. Please choose another one.',
+    description: 'Checkout problem DELIVERY_METHOD_INVALID on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  INSUFFICIENT_STOCK: defineMessage({
+    key: 'hosted_checkout.problem.INSUFFICIENT_STOCK',
+    source: 'Not enough in stock for this quantity.',
+    description: 'Checkout problem INSUFFICIENT_STOCK on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  PREORDER_LIMIT_REACHED: defineMessage({
+    key: 'hosted_checkout.problem.PREORDER_LIMIT_REACHED',
+    source: 'Not enough left to pre-order for this quantity.',
+    description: 'Checkout problem PREORDER_LIMIT_REACHED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  NOT_DELIVERABLE: defineMessage({
+    key: 'hosted_checkout.problem.NOT_DELIVERABLE',
+    source: 'This product cannot be delivered to this address.',
+    description: 'Checkout problem NOT_DELIVERABLE on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  MINIMUM_ORDER_AMOUNT_NOT_REACHED: defineMessage({
+    key: 'hosted_checkout.problem.MINIMUM_ORDER_AMOUNT_NOT_REACHED',
+    source: 'Add more items to reach the minimum order amount.',
+    description:
+      'Checkout problem MINIMUM_ORDER_AMOUNT_NOT_REACHED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  MAXIMUM_ORDER_AMOUNT_EXCEEDED: defineMessage({
+    key: 'hosted_checkout.problem.MAXIMUM_ORDER_AMOUNT_EXCEEDED',
+    source: 'Your order is above the maximum order amount. Remove some items.',
+    description:
+      'Checkout problem MAXIMUM_ORDER_AMOUNT_EXCEEDED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  TERMS_NOT_ACCEPTED: defineMessage({
+    key: 'hosted_checkout.problem.TERMS_NOT_ACCEPTED',
+    source: 'Please accept the terms and conditions.',
+    description: 'Checkout problem TERMS_NOT_ACCEPTED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+  PO_NUMBER_REQUIRED: defineMessage({
+    key: 'hosted_checkout.problem.PO_NUMBER_REQUIRED',
+    source: 'Enter your purchase order number.',
+    description: 'Checkout problem PO_NUMBER_REQUIRED on the hosted checkout (F15 §8.6).',
+    ui_element: 'message',
+  }),
+};
