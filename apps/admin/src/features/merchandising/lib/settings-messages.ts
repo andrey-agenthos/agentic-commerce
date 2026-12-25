@@ -16,6 +16,7 @@ export const settingsMessages = {
     weights: m('section.weights', 'Blend weights'),
     copurchase: m('section.copurchase', 'Co-purchase'),
     coview: m('section.coview', 'Co-view'),
+    feedback: m('section.feedback', 'Learning from reviews'),
     nudges: m('section.nudges', 'Cart nudges'),
     cache: m('section.cache', 'Recommendation cache'),
     labels: m('section.labels', 'Reason labels'),
@@ -32,6 +33,10 @@ export const settingsMessages = {
     coview: m(
       'section.coview.help',
       'Products viewed in the same session, mined with co-purchase. Needs storefront tracking.',
+    ),
+    feedback: m(
+      'section.feedback.help',
+      'When most suggestions between two categories are rejected, new ones wait for review instead of going live.',
     ),
     nudges: m(
       'section.nudges.help',
@@ -55,6 +60,8 @@ export const settingsMessages = {
     coview: m('weight.coview', 'Co-view'),
   },
   fields: {
+    adaptive_thresholds: m('field.adaptive_thresholds', 'Hold back what is mostly rejected'),
+    min_decisions: m('field.min_decisions', 'Decisions needed for a category pair'),
     window_days: m('field.window_days', 'Window'),
     recent_window_days: m('field.recent_window_days', 'Recent window'),
     half_life_days: m('field.half_life_days', 'Half-life'),

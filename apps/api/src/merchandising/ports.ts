@@ -48,6 +48,8 @@ export interface MerchandisingProducts {
     categoryIds: readonly string[],
     limit: number,
   ): Promise<string[]>;
+  /** Products whose primary category is `categoryId` or one below it, deleted ones left out. */
+  inCategoryTree(environmentId: string, categoryId: string): Promise<string[]>;
   /**
    * F11.6 §8.5.2 `same_kind`: the leaf (primary) category and product type of the non-deleted
    * products among `ids`; a product that is missing is deleted.

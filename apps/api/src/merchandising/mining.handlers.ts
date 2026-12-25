@@ -136,14 +136,19 @@ export function miningHandlers(deps: MerchandisingDependencies) {
       const coview = await pairStat('co_view', source, target);
       const cocart = await pairStat('co_cart', source, target);
       const viewThenBuy = await pairStat('view_then_buy', source, target);
+      const rules = await db.execute<{ rule_id: string }>(sql`
+        select distinct rule_id from product_relation
+        where environment_id = ${environment.id} and source_product_id = ${source}
+          and target_product_id = ${target} and rule_id is not null
+        order by rule_id`);
       return {
         copurchase: copurchase ? presentStat(copurchase) : null,
         coview: coview ? presentStat(coview) : null,
         cocart: cocart ? presentStat(cocart) : null,
         view_then_buy: viewThenBuy ? presentStat(viewThenBuy) : null,
         classification: copurchase?.classification ?? coview?.classification ?? null,
-        // Rules (F11.4), embeddings (F11.10) and the LLM judge (F11.11) add theirs.
-        rules_matching: [],
+        rules_matching: rules.rows.map((row) => encodePublicId('rlr', row.rule_id)),
+        // Embeddings (F11.10) and the LLM judge (F11.11) add theirs.
         embedding_cosine: null,
         llm: null,
       };

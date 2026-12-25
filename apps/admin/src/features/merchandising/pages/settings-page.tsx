@@ -31,7 +31,7 @@ import { settingsMessages as m } from '../lib/settings-messages';
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
 
 type Settings = EffectiveMerchandisingSettings;
-type NumberSection = 'copurchase' | 'coview' | 'cart_nudges';
+type NumberSection = 'copurchase' | 'coview' | 'feedback' | 'cart_nudges';
 type FieldKey = keyof typeof m.fields;
 
 /** One setting of a section: a whole number, a decimal, a switch or a choice. */
@@ -177,6 +177,15 @@ const NUMBER_SECTIONS: {
     ],
   },
   {
+    section: 'feedback',
+    title: m.sections.feedback,
+    description: m.sectionHelp.feedback,
+    rows: [
+      [{ kind: 'switch', key: 'adaptive_thresholds', label: 'adaptive_thresholds' }],
+      [{ kind: 'int', key: 'min_decisions', label: 'min_decisions', min: 5, max: 200 }],
+    ],
+  },
+  {
     section: 'cart_nudges',
     title: m.sections.nudges,
     description: m.sectionHelp.nudges,
@@ -202,6 +211,7 @@ type Values = {
   origin_weights: Record<string, string>;
   copurchase: Text;
   coview: Text;
+  feedback: Text;
   cart_nudges: Text;
   default_cache_ttl_seconds: string;
   /** reason code → locale → label ('' = none). */
@@ -221,6 +231,7 @@ function toValues(settings: Settings, locales: readonly string[]): Values {
     origin_weights: asText(settings.origin_weights) as Record<string, string>,
     copurchase: asText(settings.copurchase),
     coview: asText(settings.coview),
+    feedback: asText(settings.feedback),
     cart_nudges: asText(settings.cart_nudges),
     default_cache_ttl_seconds: String(settings.default_cache_ttl_seconds),
     reason_labels: Object.fromEntries(
@@ -266,6 +277,7 @@ export function settingsPatch(values: Values, settings: Settings): Record<string
     origin_weights: fromText(values.origin_weights, settings.origin_weights),
     copurchase: fromText(values.copurchase, settings.copurchase),
     coview: fromText(values.coview, settings.coview),
+    feedback: fromText(values.feedback, settings.feedback),
     cart_nudges: fromText(values.cart_nudges, settings.cart_nudges),
     default_cache_ttl_seconds: Number(values.default_cache_ttl_seconds),
     reason_labels: labels,

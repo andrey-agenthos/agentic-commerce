@@ -39,6 +39,7 @@ import {
   relationListForProduct,
   relationReject,
   relationReorder,
+  relationReviewStats,
   relationRuleActivate,
   relationRuleCreate,
   relationRuleDelete,
@@ -124,6 +125,7 @@ export class MerchandisingModule
     this.handlers.implement(relationApprove, r.approve);
     this.handlers.implement(relationReject, r.reject);
     this.handlers.implement(relationUnreject, r.unreject);
+    this.handlers.implement(relationReviewStats, r.reviewStats);
     const rules = ruleHandlers(this.deps);
     this.handlers.implement(relationRuleList, rules.list);
     this.handlers.implement(relationRuleGet, rules.get);

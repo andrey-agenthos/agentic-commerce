@@ -83,7 +83,7 @@ export const relationEvidence = registry.define({
   kind: 'read_action',
   title: 'Evidence of a product pair',
   summary:
-    'What the mining jobs know about source → target: the co-purchase, co-view, co-cart and view-then-buy statistics of the long window and the classification. Rules, embeddings and LLM evidence come with their slices (null until then).',
+    'What the mining jobs know about source → target: the co-purchase, co-view, co-cart and view-then-buy statistics of the long window and the classification. `rules_matching` lists the relation rules that made an edge of the pair. Embeddings and LLM evidence come with their slices (null until then).',
   input: z.object({ source_product_id: Ref, target_product_id: Ref }),
   output: z.object({
     copurchase: CopurchaseStatSchema.nullable(),

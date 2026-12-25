@@ -20,6 +20,15 @@ import type { MerchandisingDependencies } from './ports.js';
 
 type Row = schema.MerchandisingSettingsRow;
 
+/** The two §8.7.1 values in use; other stored keys belong to the AI slices. */
+export function feedbackOf(stored: Record<string, unknown> | undefined) {
+  const { adaptive_thresholds, min_decisions } = withDefaults(
+    DEFAULT_MERCHANDISING_SETTINGS.feedback,
+    stored,
+  );
+  return { adaptive_thresholds, min_decisions };
+}
+
 /** The stored row with the defaults filled in, section by section and key by key. */
 export function effectiveSettings(row: Row | undefined): EffectiveMerchandisingSettings {
   const d = DEFAULT_MERCHANDISING_SETTINGS;
@@ -28,6 +37,7 @@ export function effectiveSettings(row: Row | undefined): EffectiveMerchandisingS
     origin_weights: withDefaults(d.origin_weights, row?.origin_weights),
     copurchase: withDefaults(d.copurchase, row?.copurchase),
     coview: withDefaults(d.coview, row?.coview),
+    feedback: feedbackOf(row?.feedback),
     cart_nudges: withDefaults(d.cart_nudges, row?.cart_nudges),
     default_cache_ttl_seconds: row?.default_cache_ttl_seconds ?? d.default_cache_ttl_seconds,
   };
