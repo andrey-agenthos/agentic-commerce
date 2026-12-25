@@ -27,6 +27,7 @@ import { ruleMessages as m } from '../lib/rule-messages';
 import type { RulesSearch } from '../lib/rule-search';
 import { ActivateDialog, DeleteDialog, PauseDialog, useRuleActions } from './rule-dialogs';
 import { JOB_TONE } from './jobs-tab';
+import { NewRuleButton } from './new-rule-button';
 
 export const RULE_TONE: Record<RelationRule['status'], StatusTone> = {
   draft: 'neutral',
@@ -135,11 +136,7 @@ export function RulesTab({
             body={t(m.list.emptyBody)}
             actions={
               permissions.write ? (
-                <Button variant="primary" asChild>
-                  <Link to="/$orgSlug/$storeSlug/$envSlug/merchandising/rules/new" params={params}>
-                    {t(m.create)}
-                  </Link>
-                </Button>
+                <NewRuleButton params={params}>{t(m.create)}</NewRuleButton>
               ) : undefined
             }
           />
@@ -154,7 +151,7 @@ export function RulesTab({
                 <th className="py-1 font-normal">{t(m.list.column.type)}</th>
                 <th className="py-1 font-normal">{t(m.list.column.status)}</th>
                 <th className="py-1 font-normal">{t(m.list.column.output)}</th>
-                <th className="py-1 text-right font-normal">{t(m.list.column.edges)}</th>
+                <th className="py-1 pr-6 text-right font-normal">{t(m.list.column.edges)}</th>
                 <th className="py-1 font-normal">{t(m.list.column.lastRun)}</th>
                 <th className="py-1 text-right font-normal">{t(m.list.column.priority)}</th>
                 <th className="py-1 font-normal">
@@ -187,7 +184,7 @@ export function RulesTab({
                     </StatusBadge>
                   </td>
                   <td className="py-1.5">{t(m.output[rule.output_status])}</td>
-                  <td className="num py-1.5 text-right">{format.number(rule.edge_count)}</td>
+                  <td className="num py-1.5 pr-6 text-right">{format.number(rule.edge_count)}</td>
                   <td className="py-1.5">
                     {rule.last_run === null ? (
                       <span className="text-muted-fg">{t(m.list.never)}</span>

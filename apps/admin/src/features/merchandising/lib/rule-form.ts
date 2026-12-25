@@ -57,6 +57,8 @@ export type ConditionDraft = {
   max: string;
   collections: PickerOption[];
   rows: MapRow[];
+  /** `next_value`: value slugs from the lowest to the highest, separated by commas. */
+  values: string;
   /** `not_same_leaf_category` kept with `disabled: true` (BR-F11-14). */
   disabled: boolean;
 };
@@ -112,6 +114,7 @@ export function emptyCondition(kind: MatchConditionKind): ConditionDraft {
     max: kind === 'price_ratio' ? '0.5' : '',
     collections: [],
     rows: kind === 'attribute_compatible' || kind === 'size_compatible' ? [emptyRow()] : [],
+    values: '',
     disabled: false,
   };
 }
@@ -194,8 +197,12 @@ function conditionFromBody(condition: MatchCondition): ConditionDraft {
       return { ...draft, attribute: condition.attribute };
     case 'not_same_leaf_category':
       return { ...draft, disabled: condition.disabled ?? false };
+    case 'next_value':
+      return { ...draft, attribute: condition.attribute, values: condition.values.join(', ') };
     case 'same_brand':
     case 'different_brand':
+    case 'same_leaf_category':
+    case 'same_product_type':
       return draft;
   }
 }
@@ -291,6 +298,17 @@ function conditionToBody(draft: ConditionDraft, weighted: boolean): MatchConditi
       return { kind: draft.kind, ...common };
     case 'different_brand':
       return { kind: draft.kind, ...common };
+    case 'same_leaf_category':
+      return { kind: draft.kind, ...common };
+    case 'same_product_type':
+      return { kind: draft.kind, ...common };
+    case 'next_value':
+      return {
+        kind: draft.kind,
+        attribute: draft.attribute.trim(),
+        values: listOf(draft.values),
+        ...common,
+      };
     case 'same_collection':
       return {
         kind: draft.kind,
@@ -383,8 +401,20 @@ export function draftIssues(
     ) {
       issues.push({ message: i.attributeMissing, params: { index } });
     }
-    if (condition.kind === 'same_attribute_group_value' && condition.attribute.trim() === '') {
+    if (
+      (condition.kind === 'same_attribute_group_value' || condition.kind === 'next_value') &&
+      condition.attribute.trim() === ''
+    ) {
       issues.push({ message: i.attributeMissing, params: { index } });
+    }
+    if (condition.kind === 'next_value') {
+      const values = listOf(condition.values);
+      if (values.length < 2 || new Set(values).size !== values.length) {
+        issues.push({ message: i.nextValues, params: { index } });
+      }
+      if (draft.relation_type !== 'upsell' || draft.bidirectional) {
+        issues.push({ message: i.nextValueType });
+      }
     }
     if (condition.kind === 'numeric_compare') {
       if (condition.target_attribute.trim() === '') {

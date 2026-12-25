@@ -12,6 +12,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { EntityPicker, type PickerOption } from '../../../shared/inputs';
+import { allOf } from '../../../shared/list';
 import { useCreateEntity } from './create-entity';
 
 export type PickerEntity =
@@ -41,7 +42,7 @@ export async function entityOptions(
   };
   const withFilter = (extra: Record<string, unknown> = {}) => {
     const where = { ...filter, ...extra };
-    return Object.keys(where).length > 0 ? { ...base, filter: where } : base;
+    return Object.keys(where).length > 0 ? { ...base, filter: allOf(where) } : base;
   };
   const named = async (page: Promise<{ items: { id: string; name: string }[] }>) =>
     (await page).items.map((item) => ({ id: item.id, label: item.name }));

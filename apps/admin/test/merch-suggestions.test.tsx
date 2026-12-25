@@ -1,7 +1,9 @@
+import { parsePredicate } from '@commerce/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { suggestionFilter } from '../src/features/merchandising';
+import { allOf } from '../src/shared/list';
 import { renderDashboard } from './dashboard-fixture';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
@@ -95,6 +97,16 @@ describe('suggestions inbox (F11.12, §12.3)', () => {
       origin: { eq: 'rule' },
       relation_type: { eq: 'accessory' },
     });
+  });
+
+  it('sends several conditions in a form the API accepts', () => {
+    const conditions = suggestionFilter({ source: 'rules', min_score: 0.5 });
+    expect(allOf(conditions)).toEqual({
+      and: [{ status: { eq: 'suggested' } }, { origin: { eq: 'rule' } }, { score: { gte: 0.5 } }],
+    });
+    expect(() => parsePredicate(allOf(conditions))).not.toThrow();
+    expect(allOf({ status: { eq: 'draft' } })).toEqual({ status: { eq: 'draft' } });
+    expect(allOf({})).toBeUndefined();
   });
 
   it('approves the selected suggestions in one call', async () => {

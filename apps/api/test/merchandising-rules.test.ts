@@ -521,3 +521,130 @@ describe('relation_rule materialization (§8.3.2)', () => {
     expect((await get(`/relation-rule/${rule.id}`)).status).toBe(404);
   });
 });
+
+describe('product and variant upgrades (§8.3.1)', () => {
+  const inCategory = () => ({ field: 'category', op: 'in_tree', value: [category['laptops']] });
+  let laptopType: string;
+  let sizeId: string;
+  const size: Record<string, string> = {};
+
+  beforeAll(async () => {
+    category['laptops'] = ok<{ id: string }>(
+      await post('/category', { name: uniqueName('laptops') }),
+      201,
+    ).id;
+    sizeId = ok<{ id: string }>(
+      await post('/attribute', { name: 'Storage', slug: 'storage', input_type: 'dropdown' }),
+      201,
+    ).id;
+    for (const name of ['256', '512', '1024']) {
+      size[name] = ok<{ id: string }>(
+        await post('/attribute-value', { attribute: sizeId, name }),
+        201,
+      ).id;
+    }
+    laptopType = ok<{ id: string }>(
+      await post('/product-type', {
+        name: uniqueName('Laptop'),
+        has_variants: true,
+        variant_attributes: [
+          { attribute: sizeId, is_variant_selection: true },
+          { attribute: colorId, is_variant_selection: true },
+        ],
+      }),
+      201,
+    ).id;
+  });
+
+  const laptop = (name: string, price: string, options: [string, string][] = [['256', 'black']]) =>
+    makeProduct({
+      name,
+      type: laptopType,
+      category: category['laptops'] as string,
+      price,
+      variants: options.map(([storage, colorName]) => [
+        { attribute: sizeId, dropdown: { value: size[storage] } },
+        { attribute: colorId, dropdown: { value: color[colorName] } },
+      ]),
+    });
+
+  it('links a product to a dearer one of its category and type, and picks up a new target', async () => {
+    const basic = await laptop('Laptop basic', '1000.00');
+    const plus = await laptop('Laptop plus', '1400.00');
+    await laptop('Laptop max', '4000.00');
+    const created = ok<Rule>(
+      await post('/relation-rule', {
+        name: uniqueName('Better laptop'),
+        template_key: 'product_upgrade',
+        relation_type: 'upsell',
+        source_selector: inCategory(),
+        target_selector: inCategory(),
+        match_conditions: [
+          { kind: 'same_leaf_category', required: true },
+          { kind: 'same_product_type', required: true },
+          { kind: 'price_ratio', min: 1.1, max: 1.8, required: true },
+        ],
+      }),
+      201,
+    );
+    ok(await post(`/relation-rule/${created.id}/activate`));
+    await drain();
+    const targets = async () =>
+      (await edgesOf(basic, 'upsell')).map((edge) => edge.target_product.id).sort();
+    expect(await targets()).toEqual([plus.id]);
+
+    // A new product reaches the sources it is a target of without a full run.
+    const pro = await laptop('Laptop pro', '1500.00');
+    await app.inEnvironment(() => queueProductChanges([decodePublicId('prd', pro.id) as string]));
+    const runs = await drain();
+    expect(runs.every((run) => run.trigger === 'product_change')).toBe(true);
+    expect(await targets()).toEqual([plus.id, pro.id].sort());
+    ok(await post(`/relation-rule/${created.id}/pause`, { remove_edges: true }));
+  });
+
+  it('links each variant to the next value up, in the same color', async () => {
+    const product = await laptop('Laptop sizes', '900.00', [
+      ['256', 'black'],
+      ['256', 'white'],
+      ['1024', 'white'],
+      ['1024', 'black'],
+      ['512', 'black'],
+    ]);
+    const [black256, white256, white1024, black1024, black512] = product.variants.map(
+      (variant) => variant.id,
+    );
+    const body = {
+      name: uniqueName('More storage'),
+      template_key: 'variant_upgrade',
+      relation_type: 'upsell',
+      source_selector: inCategory(),
+      target_selector: inCategory(),
+      match_conditions: [
+        { kind: 'next_value', attribute: 'storage', values: ['256', '512', '1024'] },
+        { kind: 'attribute_equal', source_attribute: 'color', target_attribute: 'color' },
+      ],
+    };
+    expect(
+      code(await post('/relation-rule', { ...body, relation_type: 'complementary' }))?.field,
+    ).toBe('relation_type');
+    expect(code(await post('/relation-rule', { ...body, bidirectional: true }))?.field).toBe(
+      'bidirectional',
+    );
+    const created = ok<Rule>(await post('/relation-rule', body), 201);
+    ok(await post(`/relation-rule/${created.id}/activate`));
+    await drain();
+    const steps = (await edgesOf(product, 'upsell')).map(
+      (edge) => `${edge.source_variant_id ?? ''} ${edge.target_variant_id ?? ''}`,
+    );
+    expect(steps.sort()).toEqual(
+      [
+        [black256, black512],
+        [black512, black1024],
+        [white256, white1024],
+      ]
+        .map((pair) => pair.join(' '))
+        .sort(),
+    );
+    ok(await del(`/relation-rule/${created.id}`));
+  });
+});

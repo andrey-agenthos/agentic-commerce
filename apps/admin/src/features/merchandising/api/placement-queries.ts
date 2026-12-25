@@ -13,6 +13,7 @@ import {
 import { infiniteQueryOptions, queryOptions, useQueryClient } from '@tanstack/react-query';
 import { useT } from '../../../shared/i18n';
 import type { PickerOption } from '../../../shared/inputs';
+import { allOf } from '../../../shared/list';
 import { useToast } from '../../../shared/ui';
 import { placementMessages as m } from '../lib/placement-messages';
 import type { PlacementsSearch } from '../lib/placement-search';
@@ -30,15 +31,16 @@ export function placementsQuery(
     queryKey: [placementList.name, environmentId, filters] as const,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => {
-      const filter: Record<string, { eq: string }> = {};
-      if (filters.surface !== undefined) filter.surface = { eq: filters.surface };
-      if (filters.status !== undefined) filter.status = { eq: filters.status };
+      const filter = allOf({
+        ...(filters.surface === undefined ? {} : { surface: { eq: filters.surface } }),
+        ...(filters.status === undefined ? {} : { status: { eq: filters.status } }),
+      });
       return callOperation(
         { ...client, environmentId },
         placementList,
         {
           first: 100,
-          ...(Object.keys(filter).length === 0 ? {} : { filter }),
+          ...(filter === undefined ? {} : { filter }),
           ...(pageParam === undefined ? {} : { after: pageParam }),
         },
         { signal },

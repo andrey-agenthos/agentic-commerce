@@ -6,15 +6,17 @@ import {
   relationRuleList,
 } from '@commerce/contracts';
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
+import { allOf } from '../../../shared/list';
 import type { RuleFilters, JobFilters } from '../lib/rule-search';
 
-type Filter = Record<string, { eq: string }>;
-function filterOf(entries: Record<string, string | undefined>): Filter | undefined {
-  const filter: Filter = {};
-  for (const [field, value] of Object.entries(entries)) {
-    if (value !== undefined) filter[field] = { eq: value };
-  }
-  return Object.keys(filter).length === 0 ? undefined : filter;
+function filterOf(entries: Record<string, string | undefined>) {
+  return allOf(
+    Object.fromEntries(
+      Object.entries(entries).flatMap(([field, value]) =>
+        value === undefined ? [] : [[field, { eq: value }]],
+      ),
+    ),
+  );
 }
 
 /** `relation_rule.list` (§12.4), highest priority first, with the status / type / template filters. */
