@@ -259,12 +259,21 @@ export const seoSettingsPreviewTitle = registry.define({
   kind: 'read_action',
   title: 'Preview an SEO title',
   summary:
-    'The SEO title and description of an entity in a channel and locale (§8.5), with the stored templates or the given `template`.',
+    'The SEO title and description of an entity in a channel and locale (§8.5), with the stored templates or the given `template`. A page is previewed whatever its status, and `draft` replaces its texts by ones that are not saved yet.',
   input: z.object({
     entity: SeoEntityRefSchema,
     channel_id: z.string().min(1).max(100),
     locale: z.string().min(2).max(35).optional(),
     template: z.string().max(255).optional(),
+    /** Pages only. An empty text or null counts as not filled in. */
+    draft: z
+      .object({
+        title: z.string().max(255).optional(),
+        excerpt: z.string().max(500).nullable().optional(),
+        seo_title: z.string().max(70).nullable().optional(),
+        seo_description: z.string().max(300).nullable().optional(),
+      })
+      .optional(),
   }),
   output: z.object({
     title: z.string(),

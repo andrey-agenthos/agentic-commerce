@@ -1,5 +1,6 @@
 import {
   ApiError,
+  decodePublicId,
   encodePublicId,
   storefrontProductGet,
   storefrontShopGet,
@@ -98,6 +99,19 @@ export function plain(document: unknown): string | null {
   return text === '' ? null : text;
 }
 
+const isObject = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The keys of `over` win; objects are merged, lists replaced. */
+function deepMerge(base: Json, over: Json): Json {
+  const out = { ...base };
+  for (const [key, value] of Object.entries(over)) {
+    const held = out[key];
+    out[key] = isObject(held) && isObject(value) ? deepMerge(held, value) : value;
+  }
+  return out;
+}
+
 /** The question and answer pairs of the `faq` blocks of a rich-text document. */
 function faqItems(document: unknown): { question: string; answer: string }[] {
   const blocks = (document as { blocks?: unknown } | null)?.blocks;
@@ -141,6 +155,8 @@ type Loader = {
     input: { id?: string; slug?: string; channel: string; locale: string },
     context: OperationContext,
   ) => Promise<StorefrontPage>;
+  /** The page whatever its status, for the dashboard. */
+  anyPage: Loader['page'];
 };
 
 type Request = {
@@ -412,12 +428,16 @@ async function loadSubject(loader: Loader, request: Request): Promise<Subject> {
       );
       const environment = environmentOf(scope.context);
       const [type] = await db
-        .select({ structured: schema.pageType.structured_data_type })
-        .from(schema.pageType)
+        .select({
+          structured: schema.pageType.structured_data_type,
+          overrides: schema.page.structured_data_overrides,
+        })
+        .from(schema.page)
+        .innerJoin(schema.pageType, eq(schema.pageType.id, schema.page.page_type_id))
         .where(
           and(
-            eq(schema.pageType.environment_id, environment.id),
-            eq(schema.pageType.slug, page.page_type.slug),
+            eq(schema.page.environment_id, environment.id),
+            eq(schema.page.id, decodePublicId('pag', page.id) ?? ''),
           ),
         )
         .limit(1);
@@ -463,6 +483,9 @@ async function loadSubject(loader: Loader, request: Request): Promise<Subject> {
             ...roleProperties(structured, page, author),
           });
         }
+        // §8.8: what the merchant wrote wins over the generated properties of the page.
+        const main = ld.pop();
+        if (main) ld.push(deepMerge(main, type?.overrides ?? {}));
       }
       return {
         ...base,
@@ -561,6 +584,24 @@ export function titleOf(
     settings.default_meta_description['default'] ??
     null;
   return { title: title || storeName, description };
+}
+
+/** The subject with the texts of the editor in place of the saved ones. */
+function withDraft(
+  subject: Subject,
+  draft: NonNullable<z.output<typeof seoSettingsPreviewTitle.input>['draft']>,
+): Subject {
+  const given = (value: string | null | undefined, held: string | null) =>
+    value === undefined ? held : value?.trim() || null;
+  const name = given(draft.title, subject.name) ?? '';
+  return {
+    ...subject,
+    name,
+    vars: { ...subject.vars, title: name },
+    customTitle: given(draft.seo_title, subject.customTitle),
+    customDescription: given(draft.seo_description, subject.customDescription),
+    text: given(draft.excerpt, null) ?? subject.text,
+  };
 }
 
 export function seoMetaHandlers(loader: Loader) {
@@ -794,7 +835,8 @@ export function seoMetaHandlers(loader: Loader) {
       loadSeoSettings(environment.id).then(presentSeoSettings),
       invoke(loader.handlers, storefrontShopGet, { channel: scope.channel, locale }, context),
     ]);
-    const subject = await loadSubject(loader, {
+    const isPage = input.entity.type === 'page';
+    const subject = await loadSubject(isPage ? { ...loader, page: loader.anyPage } : loader, {
       type: input.entity.type,
       id: input.entity.id,
       scope,
@@ -802,7 +844,7 @@ export function seoMetaHandlers(loader: Loader) {
       settings,
     });
     const out = titleOf(
-      subject,
+      isPage && input.draft ? withDraft(subject, input.draft) : subject,
       settings,
       locale,
       shop?.store_name ?? channel.slug,

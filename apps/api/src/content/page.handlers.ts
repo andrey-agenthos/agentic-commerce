@@ -8,14 +8,17 @@ import {
   type ListSpec,
   type Page,
   type contentDraftPage,
+  type pageBulkArchive,
   type pageBulkDelete,
   type pageBulkPublish,
+  type pageBulkSetChannels,
   type pageBulkUnpublish,
   type pageCreate,
   type pageDelete,
   type pageGet,
   type pageList,
   type pagePublish,
+  type pageReorder,
   type pageRestore,
   type pageTranslate,
   type pageUnpublish,
@@ -58,6 +61,7 @@ import {
   ptp,
   RESERVED_ROOT_SEGMENTS,
   slugChain,
+  withSeoIssues,
 } from './pages.js';
 import { checkRequired, heldBy, refreshPageReferences } from './page-attributes.js';
 import type { ContentDependencies } from './ports.js';
@@ -81,6 +85,7 @@ export const PAGE_CHANGE_FIELDS = [
   'channel_visibility',
   'channel_ids',
   'parent_page_id',
+  'sort',
   'seo_title',
   'seo_description',
   'noindex',
@@ -528,14 +533,18 @@ export function pageHandlers(deps: ContentDependencies) {
 
   /** Keeps `path_ids` of the descendants in step after a move. */
   async function moveChildren(parent: PageRow) {
+    const path = [...parent.path_ids, parent.id];
     const children = await db
       .select()
       .from(schema.page)
       .where(eq(schema.page.parent_page_id, parent.id));
+    if (children.length > 0 && path.length >= MAX_PAGE_DEPTH) {
+      throw contentError('PAGE_DEPTH_EXCEEDED', 'parent_page_id');
+    }
     for (const child of children) {
       const [moved] = await db
         .update(schema.page)
-        .set({ path_ids: [...parent.path_ids, parent.id] })
+        .set({ path_ids: path })
         .where(eq(schema.page.id, child.id))
         .returning();
       if (moved) await moveChildren(moved);
@@ -569,7 +578,10 @@ export function pageHandlers(deps: ContentDependencies) {
     get: (async (input, context) => {
       const environment = environmentOf(context);
       const row = await findPage(environment.id, input.id, { trashed: 'include' });
-      const [page] = await presentPages(deps.attributes, [row]);
+      const [page] = await withSeoIssues(
+        environment.id,
+        await presentPages(deps.attributes, [row]),
+      );
       if (!page) throw new ApiError({ code: 'INTERNAL' });
       return page;
     }) satisfies OperationHandler<typeof pageGet>,
@@ -637,7 +649,7 @@ export function pageHandlers(deps: ContentDependencies) {
         deleted_at: row.deleted_at === null ? null : new Date(row.deleted_at),
       }));
       return {
-        items: await presentPages(deps.attributes, rows),
+        items: await withSeoIssues(environment.id, await presentPages(deps.attributes, rows)),
         page_info: page.page_info,
         ...(total === undefined ? {} : { total_count: total }),
       };
@@ -917,6 +929,35 @@ export function pageHandlers(deps: ContentDependencies) {
       eachId(input.ids, (id) => handlers.unpublish({ id }, context))) satisfies OperationHandler<
       typeof pageBulkUnpublish
     >,
+
+    bulkArchive: ((input, context) =>
+      eachId(input.ids, (id) =>
+        handlers.update({ id, status: 'archived' }, context),
+      )) satisfies OperationHandler<typeof pageBulkArchive>,
+
+    bulkSetChannels: (({ ids, ...channels }, context) =>
+      eachId(ids, (id) =>
+        handlers.update({ id, ...channels }, context),
+      )) satisfies OperationHandler<typeof pageBulkSetChannels>,
+
+    reorder: (async ({ moves }, context) => {
+      for (const [index, move] of moves.entries()) {
+        try {
+          await handlers.update(move, context);
+        } catch (error) {
+          if (!(error instanceof ApiError)) throw error;
+          throw new ApiError(
+            error.items.map(({ code, field, message, details }) => ({
+              code,
+              field: `moves[${String(index)}].${field ?? 'id'}`,
+              message,
+              ...(details === undefined ? {} : { details }),
+            })),
+          );
+        }
+      }
+      return { moved: moves.length };
+    }) satisfies OperationHandler<typeof pageReorder>,
 
     bulkDelete: (async (input, context) => {
       // Child pages go first, so a parent selected with all its children has none left.
