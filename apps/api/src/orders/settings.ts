@@ -26,6 +26,15 @@ type Row = schema.ChannelOrderSettingsRow;
 type Insert = typeof schema.channelOrderSettings.$inferInsert;
 type UpdateInput = Parameters<OperationHandler<typeof channelOrderSettingsUpdate>>[0];
 
+/** The environment's default content locale (F05), for records no shopper gave a language. */
+export async function defaultLocale(): Promise<string | undefined> {
+  const [row] = await db
+    .select({ locale: schema.environmentLocale.locale })
+    .from(schema.environmentLocale)
+    .where(eq(schema.environmentLocale.is_default, true));
+  return row?.locale;
+}
+
 export const ORDER_SETTINGS_FIELDS = [
   'auto_confirm_orders',
   'auto_confirm_requires_payment',

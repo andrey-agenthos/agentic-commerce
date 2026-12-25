@@ -59,7 +59,7 @@ import {
   type ComputedRefund,
   type RefundFields,
 } from './refunds.js';
-import { loadOrderSettings } from './settings.js';
+import { defaultLocale, loadOrderSettings } from './settings.js';
 import { recomputeStatus } from './status.js';
 import {
   emitOrder,
@@ -163,12 +163,8 @@ const SEED_NAMES: Readonly<Record<string, Readonly<Record<'bs' | 'hr' | 'sr', st
 export async function ensureReturnReasons(): Promise<void> {
   const [any] = await db.select({ id: schema.returnReason.id }).from(schema.returnReason).limit(1);
   if (any) return;
-  const [defaults] = await db
-    .select({ locale: schema.environmentLocale.locale })
-    .from(schema.environmentLocale)
-    .where(eq(schema.environmentLocale.is_default, true));
   /** The name in the content default language when it is one of ours, else in English. */
-  const base = defaults?.locale.split('-')[0] ?? 'en';
+  const base = (await defaultLocale())?.split('-')[0] ?? 'en';
   const namesOf = (seed: { code: string; name: string }): Record<string, string> => ({
     en: seed.name,
     ...SEED_NAMES[seed.code],

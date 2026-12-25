@@ -77,7 +77,15 @@ export type PricingDocument = {
   voucherCodes: readonly string[];
   manualDiscounts: readonly ManualDiscountInput[];
   /** The chosen F17 option (`option_id`, raw method id) and an optional staff price for it. */
-  delivery: { optionId: string; methodId: string | null; priceOverride: string | null } | null;
+  delivery: {
+    optionId: string;
+    methodId: string | null;
+    priceOverride: string | null;
+    /** `<provider>:<external_id>` for an option that needs a pickup point (BR-F17-28). */
+    pickupPointId?: string | null;
+  } | null;
+  /** For an option that needs a phone (BR-F17-18). */
+  phone?: string | null;
   /** False: no F13 promotions, codes or staff discounts at all (F18.12 exchange orders, §8.13). */
   promotions?: boolean;
   metadata: Record<string, unknown>;
@@ -347,7 +355,11 @@ export async function calculateDocument(
         const { option, snapshot } = await deps.delivery.validate(
           ctx,
           { lines: shippableLines(priced, doc), subtotal: discountedSubtotal },
-          { optionId: doc.delivery.optionId },
+          {
+            optionId: doc.delivery.optionId,
+            ...(doc.delivery.pickupPointId ? { pickupPointId: doc.delivery.pickupPointId } : {}),
+            ...(doc.phone ? { phone: doc.phone } : {}),
+          },
         );
         const overridden = doc.delivery.priceOverride !== null;
         shippingPrice = roundMinor(

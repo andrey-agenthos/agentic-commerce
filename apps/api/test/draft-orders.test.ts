@@ -3,6 +3,7 @@ import { db, eq, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DbEnvironmentLocales } from '../src/channels/db-ports.js';
 import { resolveOrderDependencies } from '../src/orders/ports.js';
+import { defaultLocale } from '../src/orders/settings.js';
 import { unpaidOrders } from '../src/orders/unpaid.js';
 import { provisionStoreSettings } from '../src/store-settings/provisioning.js';
 import { startCatalogApp, uniqueName, type CatalogApp, type Json } from './support/catalog-app.js';
@@ -47,6 +48,7 @@ let pl: { uuid: string; id: string };
 let productType: string;
 let warehouseId: string;
 let methodId: string;
+let zoneId: string;
 const now = new Date();
 let sequence = 0;
 
@@ -211,6 +213,7 @@ beforeAll(async () => {
     }),
     201,
   );
+  zoneId = zone.id;
   methodId = ok<{ id: string }>(
     await app.call(writer, 'POST', '/shipping-method', {
       shipping_zone_id: zone.id,
@@ -423,6 +426,122 @@ describe('F18.4 draft orders', () => {
       await app.call(staff, 'POST', `/draft-order/${draft.id}/complete`, { allow_oversell: true }),
     );
     expect(order.status).toBe('unfulfilled');
+  });
+
+  it('delivers to a pickup point: point and phone are checked and kept on the order', async () => {
+    const shoe = await variant('100.00');
+    const locker = ok<{ id: string }>(
+      await app.call(writer, 'POST', '/shipping-method', {
+        shipping_zone_id: zoneId,
+        name: uniqueName('Locker'),
+        rate_type: 'flat',
+        fulfillment_type: 'pickup_point',
+        pickup_point_provider: 'inpost',
+        pickup_point_types: ['locker'],
+        requires_phone: true,
+        channel_listings: [{ channel_id: pl.id, price: '9.00' }],
+      }),
+      201,
+    ).id;
+    const point = (external_id: string, type: 'locker' | 'shop') => ({
+      environment_id: app.env.id,
+      provider: 'inpost',
+      external_id,
+      name: external_id,
+      type,
+      address: { city: 'Warszawa', postal_code: '00-950', country: 'PL' },
+      latitude: '52.229700',
+      longitude: '21.012200',
+      is_24_7: true,
+    });
+    await app.inEnvironment(() =>
+      db.insert(schema.pickupPoint).values([point('WAW1', 'locker'), point('WAW2', 'shop')]),
+    );
+    const draft = ok(
+      await create({
+        customer_email: 'anna@example.com',
+        billing_address: ADDRESS,
+        shipping_address: ADDRESS,
+        lines: [{ variant_id: shoe, quantity: 1 }],
+      }),
+      201,
+    );
+    const { options } = ok<{ options: { id: string; requires_pickup_point: boolean }[] }>(
+      await app.call(staff, 'POST', `/draft-order/${draft.id}/delivery-options`),
+    );
+    expect(options.find((option) => option.id === locker)?.requires_pickup_point).toBe(true);
+
+    const choose = (body: Json) =>
+      app.call(staff, 'POST', `/draft-order/${draft.id}/delivery`, {
+        option_id: locker,
+        ...body,
+      });
+    const first = (result: Result) =>
+      (result.body['errors'] as { code: string; field?: string }[] | undefined)?.[0];
+    expect(first(await choose({ pickup_point_id: 'inpost:WAW1' }))).toMatchObject({
+      code: 'PHONE_REQUIRED',
+      field: 'customer_phone',
+    });
+    ok(
+      await app.call(staff, 'PATCH', `/draft-order/${draft.id}`, {
+        customer_phone: '+48600100200',
+      }),
+    );
+    expect(first(await choose({}))).toMatchObject({
+      code: 'PICKUP_POINT_REQUIRED',
+      field: 'pickup_point_id',
+    });
+    expect(first(await choose({ pickup_point_id: 'inpost:WAW2' }))?.code).toBe(
+      'PICKUP_POINT_INCOMPATIBLE',
+    );
+    const chosen = ok(await choose({ pickup_point_id: 'inpost:WAW1' }));
+    expect(chosen.draft.warnings).toEqual([]);
+    expect(chosen.totals.total.gross).toBe('109.00');
+
+    const placed = ok(await app.call(staff, 'POST', `/draft-order/${draft.id}/complete`, {}));
+    const [row] = await app.inEnvironment(() =>
+      db
+        .select()
+        .from(schema.salesOrder)
+        .where(eq(schema.salesOrder.id, decodePublicId('ord', placed.id) ?? '')),
+    );
+    expect(row).toMatchObject({
+      delivery_type: 'pickup_point',
+      delivery_snapshot: { pickup_point_external_id: 'WAW1' },
+    });
+  });
+
+  it('keeps staff notes on the draft and on the order, without an event for the draft', async () => {
+    const shoe = await variant('100.00');
+    const draft = ok(
+      await create({
+        customer_email: 'anna@example.com',
+        billing_address: ADDRESS,
+        shipping_address: ADDRESS,
+        lines: [{ variant_id: shoe, quantity: 1 }],
+        delivery: { option_id: methodId },
+      }),
+      201,
+    );
+    // The language of the store, when nobody chose one.
+    expect(draft['customer_locale']).toBe(await app.inEnvironment(() => defaultLocale()));
+
+    const note = (key: string) =>
+      app.call(key, 'POST', `/order/${draft.id}/notes`, { message: 'Call before delivery' });
+    // Someone who only works on orders does not see drafts.
+    const orders = await app.seedKey(['orders:read', 'orders:write']);
+    expect((await note(orders)).status).toBe(404);
+    expect((await app.call(orders, 'GET', `/order/${draft.id}/timeline`)).status).toBe(404);
+
+    ok(await note(staff), 201);
+    expect(await eventsFor('order.note_added', draft.id)).toHaveLength(0);
+    const messages = async () =>
+      ok<{ items: { type: string; message: string | null }[] }>(
+        await app.call(staff, 'GET', `/order/${draft.id}/timeline?types=note_added`),
+      ).items.map((entry) => entry.message);
+    expect(await messages()).toEqual(['Call before delivery']);
+    ok(await app.call(staff, 'POST', `/draft-order/${draft.id}/complete`, {}));
+    expect(await messages()).toEqual(['Call before delivery']);
   });
 
   it('deletes a draft, and the expiry job deletes drafts past their expiry (BR-F18-26)', async () => {

@@ -7,6 +7,7 @@ import {
   orderUpdated,
   type orderEditBegin,
   type orderEditCommit,
+  type orderEditDeliveryOptions,
   type orderEditDiscard,
   type orderEditGet,
   type OrderEditOperation,
@@ -25,6 +26,7 @@ import {
   assertOpen,
   assertPermission,
   computeEdit,
+  priceEdit,
   findEdit,
   KEEP,
   keptDiscountOf,
@@ -215,6 +217,20 @@ export function editHandlers(deps: OrderDependencies) {
         .where(eq(schema.orderEdit.id, edit.id));
       return preview;
     }) satisfies OperationHandler<typeof orderEditPreview>,
+
+    deliveryOptions: (async (input, context) => {
+      const edit = await findEdit(input.edit_id);
+      await assertOpen(edit, deps.now());
+      const order = await orderOf(context, edit);
+      const { document, result } = await priceEdit(deps, context, order, {
+        ...edit,
+        ...(input.operations
+          ? { operations: input.operations as unknown as Record<string, unknown>[] }
+          : {}),
+      });
+      if (!document.shippingAddress) return { options: [] };
+      return { options: await deps.draftPricing.deliveryOptions(document, result) };
+    }) satisfies OperationHandler<typeof orderEditDeliveryOptions>,
 
     discard: (async (input, context) => {
       const edit = await findEdit(input.edit_id, { lock: true });
@@ -497,6 +513,10 @@ export function editHandlers(deps: OrderDependencies) {
       const methodId = delivery?.snapshot.shipping_method_id
         ? (decodePublicId('shm', delivery.snapshot.shipping_method_id) ?? null)
         : null;
+      const collectionPointId =
+        delivery?.option.type === 'collection_point' && delivery.snapshot.pickup_warehouse_id
+          ? (decodePublicId('wh', delivery.snapshot.pickup_warehouse_id) ?? null)
+          : null;
       const [updated] = await db
         .update(schema.salesOrder)
         .set({
@@ -535,6 +555,7 @@ export function editHandlers(deps: OrderDependencies) {
                 shipping_method_id: methodId,
                 shipping_method_name: delivery.option.name.slice(0, 255),
                 shipping_tax_class_id: delivery.taxClassId,
+                collection_point_warehouse_id: collectionPointId,
                 delivery_snapshot: delivery.snapshot,
               }
             : {}),
@@ -583,8 +604,8 @@ export function editHandlers(deps: OrderDependencies) {
                   },
                 }
               : {}),
-            ...(order.collection_point_warehouse_id
-              ? { pickupWarehouseId: order.collection_point_warehouse_id }
+            ...(updated.collection_point_warehouse_id
+              ? { pickupWarehouseId: updated.collection_point_warehouse_id }
               : {}),
             lines: fresh.flatMap((line) =>
               allocate.has(line.id) && line.variant_id

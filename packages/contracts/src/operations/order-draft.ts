@@ -60,6 +60,8 @@ const ManualDiscountInput = z.object({
 const DeliveryInput = z.object({
   /** An F17 option id from `draft_order.delivery_options` (shipping, local delivery, collection point). */
   option_id: Reference,
+  /** `<provider>:<external_id>` of `pickup_point.search`, for an option that needs one. */
+  pickup_point_id: Reference.optional(),
   price_override: Money.optional(),
   reason: Reason.optional(),
 });
@@ -296,7 +298,7 @@ export const draftOrderDeliveryOptions = registry.define({
   kind: 'action',
   title: 'List delivery options for a draft order',
   summary:
-    'The delivery options F17 offers for the draft’s shipping address, shippable lines and discounted subtotal (as `checkout.delivery_options` lists them). Empty without a shipping address.',
+    'The delivery options F17 offers for the draft’s shipping address, shippable lines and discounted subtotal (as `checkout.delivery_options` lists them); one with `requires_pickup_point` is chosen with a point of `pickup_point.search`. Empty without a shipping address.',
   input: z.object({ id: Reference }),
   output: z.object({ options: z.array(DeliveryOptionSchema) }),
   permissions: ['draft_orders:read'],
@@ -309,9 +311,10 @@ export const draftOrderSetDelivery = registry.define({
   kind: 'action',
   title: 'Choose the delivery of a draft order',
   summary:
-    'Chooses a delivery option for the draft (OPTION_NO_LONGER_AVAILABLE when F17 does not offer it for the address and lines; pickup-point options are not offered for drafts). A staff price needs `reason` and `draft_orders:override_price`. `option_id: null` removes the delivery.',
+    'Chooses a delivery option for the draft (OPTION_NO_LONGER_AVAILABLE when F17 does not offer it for the address and lines). An option with `requires_pickup_point` needs `pickup_point_id` (PICKUP_POINT_REQUIRED, PICKUP_POINT_INCOMPATIBLE), one with `requires_phone` a phone on the draft or its shipping address (PHONE_REQUIRED). A staff price needs `reason` and `draft_orders:override_price`. `option_id: null` removes the delivery.',
   input: DraftReference.extend({
     option_id: Reference.nullable(),
+    pickup_point_id: Reference.optional(),
     price_override: Money.optional(),
     reason: Reason.optional(),
   }),
