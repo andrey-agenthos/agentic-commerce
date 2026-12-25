@@ -337,6 +337,27 @@ describe('reviews dashboard (F14 §12.6–12.10)', () => {
     });
   });
 
+  it('rejects the selected reviews in bulk with a note and the authors notified', async () => {
+    const calls: Call[] = [];
+    render('', ALL_PERMISSIONS, calls);
+    await screen.findByTestId('review-queue');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select review rev_1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Reject selected' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText('Note for staff (optional)'), 'Reklama');
+    await userEvent.click(within(dialog).getByRole('checkbox'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
+    await waitFor(() => {
+      expect(calls.find((entry) => entry.url.includes('/bulk-moderate'))?.body).toEqual({
+        ids: ['rev_1'],
+        action: 'reject',
+        reason: 'spam',
+        note: 'Reklama',
+        notify_author: true,
+      });
+    });
+  });
+
   it('hides the moderation actions without reviews:moderate', async () => {
     render('', ['reviews:read']);
     await screen.findByTestId('review-explanation');

@@ -1488,7 +1488,11 @@ export function reviewHandlers(deps: CustomerDependencies) {
           // A savepoint per review: one refusal does not undo the others.
           await db.transaction(async () => {
             const row = await findReview(environmentId, ref, { lock: true });
-            await moderateOne(context, row, input.action, settings, { reason: input.reason });
+            await moderateOne(context, row, input.action, settings, {
+              reason: input.reason,
+              note: input.note,
+              notify: input.notify_author ?? false,
+            });
           });
           updated += 1;
         } catch (error) {
