@@ -35,6 +35,8 @@ export const navItemMessages: Readonly<Record<string, MessageDescriptor>> = {
   media: message('shell.nav.media', 'Media library'),
   inventory: message('shell.nav.inventory', 'Inventory'),
   inventory_movements: message('shell.nav.inventory_movements', 'Stock movements'),
+  inventory_transfers: message('shell.nav.inventory_transfers', 'Transfers'),
+  inventory_stocktakes: message('shell.nav.inventory_stocktakes', 'Stocktakes'),
   inventory_notify_me: message('shell.nav.inventory_notify_me', 'Notify-me requests'),
   price_lists: message('shell.nav.price_lists', 'Price lists'),
   channel_pricing: message('shell.nav.channel_pricing', 'Channel pricing'),

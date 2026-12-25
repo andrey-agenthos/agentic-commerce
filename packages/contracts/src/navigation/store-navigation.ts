@@ -96,6 +96,8 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
       badgeSource: 'inventory_low_stock',
       children: [
         node('inventory_movements', '/inventory/movements', 'inventory:read'),
+        node('inventory_transfers', '/inventory/transfers', 'inventory:read'),
+        node('inventory_stocktakes', '/inventory/stocktakes', 'inventory:read'),
         node('inventory_notify_me', '/inventory/notify-me', 'inventory:read'),
       ],
     }),
