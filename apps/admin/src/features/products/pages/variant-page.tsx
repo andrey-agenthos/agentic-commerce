@@ -19,6 +19,7 @@ import { productQuery, variantQuery } from '../api/queries';
 import { AttributeFields, AttributesFallback } from '../components/editor/attributes-card';
 import { attributeContext, canReadAttributes } from '../lib/attribute-context';
 import { CheckboxField, SelectField, TextField } from '../components/editor/fields';
+import { usePriceManaged } from '../../merchandising';
 import { PriceTable } from '../components/editor/price-table';
 import { VariantMediaCard } from '../components/variants/variant-media-card';
 import { useStoreContext } from '../hooks/use-channels';
@@ -173,6 +174,7 @@ function VariantEditor({ productId, variant }: { productId: string; variant: Var
   const store = useStoreContext(client);
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const { data: product } = useSuspenseQuery(productQuery(api, environmentId, productId));
+  const priceManaged = usePriceManaged(client, product);
   const canWrite = can(dashboard.permissions, 'products:write');
   const canReadCost = can(dashboard.permissions, 'products:read_cost');
   const [deleting, setDeleting] = useState(false);
@@ -323,6 +325,7 @@ function VariantEditor({ productId, variant }: { productId: string; variant: Var
                 canReadCost={canReadCost}
                 listings={variant.channel_listings}
                 locale={store.locale}
+                managed={priceManaged}
               />
             </Card>
             <Card

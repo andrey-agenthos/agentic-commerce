@@ -122,6 +122,18 @@ export const bundleMessages = {
     source: m('groups.source', 'Options'),
     sourceVariants: m('groups.source.variants', 'Chosen products'),
     sourceProduct: m('groups.source.product_variants', 'All variants of one product'),
+    sourceSelector: m('groups.source.selector', 'Products that match conditions'),
+    selector: m('groups.selector', 'Conditions'),
+    selectorEmpty: m('groups.selector_empty', 'Add a condition to say which products are options.'),
+    selectorHelp: m(
+      'groups.selector_help',
+      'New products that match become options on their own, up to {max}. Bundles, gift cards and unpublished products never do.',
+    ),
+    translations: m('groups.translations', 'Translations'),
+    noTranslations: m(
+      'groups.no_translations',
+      'No translations. The group shows in the default language.',
+    ),
     options: m('groups.options', 'Products to choose from'),
     product: m('groups.product', 'Product'),
     min: m('groups.min', 'At least'),

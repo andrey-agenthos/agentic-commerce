@@ -402,6 +402,10 @@ export const editorMessages = {
     discountedNote: m('pricing_extra.discounted_note', 'Set by promotions, read-only.'),
     singleVariant: m('pricing_extra.single_variant', 'Inventory'),
     sellable: m('pricing_extra.sellable', 'Available for purchase'),
+    managed: m(
+      'pricing_extra.managed',
+      'The price follows the items of the bundle. Change it in the bundle settings.',
+    ),
   },
   mediaExtra: {
     editing: m('media_extra.editing', 'Details of {name}'),

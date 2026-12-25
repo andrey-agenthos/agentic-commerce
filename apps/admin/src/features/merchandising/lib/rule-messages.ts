@@ -242,6 +242,8 @@ export const ruleMessages = {
       skipped_rejected: m('jobs.stat.skipped_rejected', 'Skipped, rejected before'),
       skipped_manual: m('jobs.stat.skipped_manual', 'Skipped, edited by hand'),
       truncated_sources: m('jobs.stat.truncated_sources', 'Sources not processed'),
+      bundles: m('jobs.stat.bundles', 'Bundles checked'),
+      prices_updated: m('jobs.stat.prices_updated', 'Prices updated'),
     },
     type: {
       rule_materialization: m('jobs.type.rule_materialization', 'Rule run'),

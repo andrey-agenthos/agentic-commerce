@@ -1,3 +1,4 @@
+import { decodePublicId } from '@commerce/contracts';
 import type { CatalogueVariant } from './ports.js';
 
 // F11.16 cart nudges and upsell flavors, the pure part: the nearest threshold (§8.11.3), the
@@ -99,18 +100,50 @@ function valueText(attribute: CatalogueVariant['attributes'][number] | undefined
 }
 
 /**
+ * §8.9.2 what may be compared: the storefront attributes of the two product types (true for a key
+ * specification) and the attributes the edge's relation rule matches on (slug or raw id).
+ */
+export type Comparable = {
+  attributes: ReadonlyMap<string, boolean>;
+  ruleKeys: ReadonlySet<string>;
+};
+
+/** The attributes the conditions of a relation rule read: slugs, and ids as raw ids. */
+export function conditionAttributes(
+  conditions: readonly Readonly<Record<string, unknown>>[],
+): string[] {
+  return conditions.flatMap((condition) =>
+    [condition['attribute'], condition['source_attribute'], condition['target_attribute']]
+      .filter((key) => typeof key === 'string')
+      .map((key) => decodePublicId('atr', key) ?? key),
+  );
+}
+
+/**
  * §8.9.2 the attributes of an upgrade against the anchor (≤ `limit`): those both products have,
- * the differing ones first, then those only one has, each group by attribute slug. F06 has no
- * "comparable" flag yet, so every attribute of the two (display or anchor) variants counts.
+ * the differing ones first, then those only one has, each group by attribute slug. Key
+ * specifications and the rule's attributes count; when the two variants have none of them, every
+ * storefront attribute does. An attribute hidden from the storefront never appears.
  */
 export function compareAttributes(
   anchor: CatalogueVariant | undefined,
   target: CatalogueVariant | undefined,
+  comparable: Comparable,
   limit = 6,
 ): { attribute: string; anchor_value: string | null; target_value: string | null }[] {
   if (anchor === undefined || target === undefined) return [];
-  const own = new Map(anchor.attributes.map((entry) => [entry.attribute_slug, entry]));
-  const theirs = new Map(target.attributes.map((entry) => [entry.attribute_slug, entry]));
+  type Entry = CatalogueVariant['attributes'][number];
+  const visible = (entry: Entry) => comparable.attributes.has(entry.attribute_id);
+  const chosen = (entry: Entry) =>
+    visible(entry) &&
+    (comparable.attributes.get(entry.attribute_id) === true ||
+      comparable.ruleKeys.has(entry.attribute_slug) ||
+      comparable.ruleKeys.has(entry.attribute_id));
+  const counts = [...anchor.attributes, ...target.attributes].some(chosen) ? chosen : visible;
+  const bySlug = (variant: CatalogueVariant) =>
+    new Map(variant.attributes.filter(counts).map((entry) => [entry.attribute_slug, entry]));
+  const own = bySlug(anchor);
+  const theirs = bySlug(target);
   const slugs = [...new Set([...own.keys(), ...theirs.keys()])].sort();
   const rows = slugs.map((slug) => ({
     attribute: slug,

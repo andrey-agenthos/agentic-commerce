@@ -225,6 +225,97 @@ describe('relation rule runs from product changes (F11.4)', () => {
   });
 });
 
+describe('managed bundle prices (F11.14 `bundle_price_sync`)', () => {
+  it('queues the bundles that can contain a variant whose base price changed', async () => {
+    const typeId = newId();
+    const make = async (name: string) => {
+      const item = { product: newId(), variant: newId() };
+      await db.insert(schema.product).values({
+        id: item.product,
+        environment_id: envId,
+        product_type_id: typeId,
+        name,
+        slug: name,
+      });
+      await db.insert(schema.productVariant).values({
+        id: item.variant,
+        environment_id: envId,
+        product_id: item.product,
+      });
+      return item;
+    };
+    const [tie, belt, fixed, listed, selector, unmanaged] = await runInScope(scope, async () => {
+      await db
+        .insert(schema.productType)
+        .values({ id: typeId, environment_id: envId, name: 'Sets', slug: 'sets' });
+      const items = [];
+      for (const name of ['tie', 'belt', 'fixed', 'listed', 'selector', 'unmanaged']) {
+        items.push(await make(name));
+      }
+      return items as [Item, Item, Item, Item, Item, Item];
+    });
+    type Item = { product: string; variant: string };
+    await runInScope(scope, async () => {
+      await db.insert(schema.bundleDefinition).values(
+        [fixed, listed, selector, unmanaged].map((item) => ({
+          environment_id: envId,
+          product_id: item.product,
+          price_strategy: 'sum_of_components' as const,
+          price_managed: item !== unmanaged,
+        })),
+      );
+      await db.insert(schema.bundleComponent).values({
+        environment_id: envId,
+        bundle_variant_id: fixed.variant,
+        component_variant_id: tie.variant,
+      });
+      const group = { environment_id: envId, name: 'Pick' };
+      await db.insert(schema.bundleChoiceGroup).values([
+        { ...group, bundle_product_id: listed.product, option_variant_ids: [tie.variant] },
+        { ...group, bundle_product_id: unmanaged.product, option_variant_ids: [tie.variant] },
+        {
+          ...group,
+          bundle_product_id: selector.product,
+          option_source: 'selector',
+          option_selector: { field: 'product_kind', op: 'in', value: ['standard'] },
+        },
+      ]);
+    });
+    const priced = (item: Item, from: string, to: string) =>
+      handle(
+        productEvent('variant.price_changed', item.variant, {
+          variant_id: encodePublicId('var', item.variant),
+          product_id: encodePublicId('prd', item.product),
+          old_price: from,
+          new_price: to,
+        }),
+      );
+    const runs = () =>
+      runInScope(
+        scope,
+        async () =>
+          (
+            await db.execute<{ scope: { variant_ids: string[]; product_ids: string[] } }>(sql`
+              select scope from relation_rule_run where job_type = 'bundle_price_sync'`)
+          ).rows,
+      );
+    // A promotion price, and the price of a bundle itself.
+    await priced(tie, '10.00', '10.00');
+    await priced(fixed, '10.00', '12.00');
+    expect(await runs()).toEqual([]);
+
+    await priced(belt, '5.00', '6.00');
+    expect(await runs()).toEqual([{ scope: { variant_ids: [], product_ids: [selector.product] } }]);
+    await priced(tie, '10.00', '12.00');
+    const [run, ...others] = await runs();
+    expect(others).toEqual([]);
+    expect(run?.scope.variant_ids).toEqual([fixed.variant]);
+    expect([...(run?.scope.product_ids ?? [])].sort()).toEqual(
+      [listed.product, selector.product].sort(),
+    );
+  });
+});
+
 describe('co-purchase basket consumer (F11.6)', () => {
   it('stores the order lines of a snapshot with excluded lines marked and a hashed customer', async () => {
     const orderId = newId();

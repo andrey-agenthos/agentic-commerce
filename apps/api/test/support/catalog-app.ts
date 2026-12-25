@@ -4,6 +4,7 @@ import { closeDatabase, configureDatabase, db, newId, runInScope, schema, sql } 
 import { startTestDatabase, type TestDatabase } from '@commerce/db/testing';
 import { ensureEventPartitions, seedEventTypes } from '@commerce/events';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { OperationHandlers } from '../../src/gateway/handlers.js';
 import { generateToken, hashToken, type EnvironmentKeyKind } from '../../src/api-keys/token.js';
 import { createApp } from '../../src/app.js';
 import type { CheckoutModuleOptions } from '../../src/checkout/ports.js';
@@ -254,6 +255,8 @@ export async function startCatalogApp(options: {
     database,
     call,
     seedKey,
+    /** The operation handlers, for jobs that run operations in-process. */
+    handlers: app.get(OperationHandlers),
     seedChannel,
     inEnvironment,
     eventsOf,

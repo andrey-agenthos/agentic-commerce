@@ -657,6 +657,37 @@ export const bundleChoiceGroup = pgTable(
   ],
 );
 
+/** F11 §5.9 `bundle_choice_group_translation`. */
+export const bundleChoiceGroupTranslation = pgTable(
+  'bundle_choice_group_translation',
+  {
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    bundle_choice_group_id: uuid('bundle_choice_group_id').notNull(),
+    locale: text('locale').notNull(),
+    name: text('name'),
+    description: text('description'),
+    translated_by: text('translated_by').$type<'human' | 'machine'>().notNull().default('human'),
+    status: text('status').$type<'draft' | 'published'>().notNull().default('published'),
+    source_hash: text('source_hash').notNull(),
+    updated_at: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    // Named: the generated names pass 63 characters.
+    primaryKey({
+      name: 'bundle_choice_group_translation_pk',
+      columns: [t.bundle_choice_group_id, t.locale],
+    }),
+    foreignKey({
+      name: 'bundle_choice_group_translation_group_fk',
+      columns: [t.bundle_choice_group_id],
+      foreignColumns: [bundleChoiceGroup.id],
+    }).onDelete('cascade'),
+    check('bundle_choice_group_translation_name', sql`char_length(${t.name}) <= 120`),
+    check('bundle_choice_group_translation_description', sql`char_length(${t.description}) <= 500`),
+  ],
+);
+
 export const bundleComponent = pgTable(
   'bundle_component',
   {
@@ -704,6 +735,7 @@ export const bundleComponent = pgTable(
 
 export type BundleDefinitionRow = typeof bundleDefinition.$inferSelect;
 export type BundleChoiceGroupRow = typeof bundleChoiceGroup.$inferSelect;
+export type BundleChoiceGroupTranslationRow = typeof bundleChoiceGroupTranslation.$inferSelect;
 export type BundleComponentRow = typeof bundleComponent.$inferSelect;
 
 // F11 §5.4 pair statistics and the order basket working store of co-purchase mining (F11.6,

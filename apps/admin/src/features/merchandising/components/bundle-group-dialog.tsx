@@ -3,18 +3,22 @@ import {
   bundleChoiceGroupCreate,
   bundleChoiceGroupDelete,
   bundleChoiceGroupUpdate,
+  MAX_BUNDLE_SELECTOR_OPTIONS,
   type BundleChoiceGroup,
 } from '@commerce/contracts';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT } from '../../../shared/i18n';
 import { EntityPicker, type PickerOption } from '../../../shared/inputs';
 import { Button, Checkbox, Dialog, Input, Select, Textarea } from '../../../shared/ui';
+import { dashboardContextQuery } from '../../dashboard';
+import { PredicateBuilder, simplify } from '../../discounts';
 import { useBundleSave, type BundleChannel, type Client } from '../api/bundle-queries';
 import { variantSearch } from '../api/placement-queries';
 import { productSearch, productNameQuery } from '../api/queries';
 import { filledAmounts, isAmount } from '../lib/bundle-form';
 import { bundleMessages as m } from '../lib/bundle-messages';
+import { TranslationRows } from './translation-rows';
 
 const LIMITS = Array.from({ length: 20 }, (_, index) => String(index + 1));
 
@@ -46,6 +50,15 @@ export function BundleGroupDialog({
   const [options, setOptions] = useState<PickerOption[]>(() =>
     (group?.option_variant_ids ?? []).map((id) => ({ id, label: nameOf(id) })),
   );
+  const [selector, setSelector] = useState<unknown>(group?.option_selector ?? null);
+  const [translations, setTranslations] = useState(() =>
+    (group?.translations ?? []).map((entry) => ({
+      locale: entry.locale,
+      name: entry.name ?? '',
+      description: entry.description ?? '',
+    })),
+  );
+  const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(client, client.environmentId));
   const [picked, setPicked] = useState<PickerOption | null>(null);
   const savedProduct = useQuery(productNameQuery(client, group?.option_product_id ?? null));
   const product =
@@ -66,9 +79,19 @@ export function BundleGroupDialog({
     onClose();
   });
 
+  const translatable = dashboard.content_locales.filter(
+    (locale) => locale !== dashboard.default_locale,
+  );
+
   const save = () => {
     const listed = source === 'variants';
-    if (listed ? options.length === 0 : product === null) {
+    const conditions = source === 'selector' ? simplify(selector) : null;
+    const empty = {
+      variants: options.length === 0,
+      product_variants: product === null,
+      selector: conditions === null,
+    };
+    if (empty[source]) {
       setProblem(t(m.groups.optionsRequired));
       return;
     }
@@ -93,7 +116,8 @@ export function BundleGroupDialog({
       description: description.trim() === '' ? null : description.trim(),
       option_source: source,
       option_variant_ids: listed ? options.map((option) => option.id) : [],
-      option_product_id: listed ? null : (product?.id ?? null),
+      option_product_id: source === 'product_variants' ? (product?.id ?? null) : null,
+      option_selector: conditions as Record<string, unknown> | null,
       min_choices: Number(min),
       max_choices: Number(max),
       allow_duplicates: duplicates,
@@ -102,6 +126,11 @@ export function BundleGroupDialog({
           .map(([option, byChannel]) => [option, filledAmounts(byChannel)] as const)
           .filter(([, byChannel]) => Object.keys(byChannel).length > 0),
       ),
+      translations: translations.map((entry) => ({
+        locale: entry.locale,
+        name: entry.name.trim() || null,
+        description: entry.description.trim() || null,
+      })),
     };
     void run(() =>
       group
@@ -229,6 +258,7 @@ export function BundleGroupDialog({
               options={[
                 { value: 'variants', label: t(m.groups.sourceVariants) },
                 { value: 'product_variants', label: t(m.groups.sourceProduct) },
+                { value: 'selector', label: t(m.groups.sourceSelector) },
               ]}
             />
           </div>
@@ -251,7 +281,8 @@ export function BundleGroupDialog({
               onChange={setOptions}
             />
           </div>
-        ) : (
+        ) : null}
+        {source === 'product_variants' ? (
           <div className="flex flex-col gap-1 text-sm">
             <span>{t(m.groups.product)}</span>
             <EntityPicker
@@ -264,7 +295,23 @@ export function BundleGroupDialog({
               }}
             />
           </div>
-        )}
+        ) : null}
+        {source === 'selector' ? (
+          <div className="flex flex-col gap-1">
+            <PredicateBuilder
+              kind="catalogue"
+              value={selector}
+              onChange={setSelector}
+              label={t(m.groups.selector)}
+              emptyLabel={t(m.groups.selectorEmpty)}
+              client={client}
+              channels={dashboard.channels}
+            />
+            <p className="text-muted-fg text-xs">
+              {t(m.groups.selectorHelp, { max: MAX_BUNDLE_SELECTOR_OPTIONS })}
+            </p>
+          </div>
+        ) : null}
         {source === 'variants' && options.length > 0 && channels.length > 0 ? (
           <div className="flex flex-col gap-1">
             <table className="w-full text-sm">
@@ -309,6 +356,28 @@ export function BundleGroupDialog({
             </table>
             <p className="text-muted-fg text-xs">{t(m.groups.surchargeHelp)}</p>
           </div>
+        ) : null}
+        {translatable.length > 0 || translations.length > 0 ? (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-1 text-sm font-medium">{t(m.groups.translations)}</legend>
+            <TranslationRows
+              value={translations}
+              onChange={setTranslations}
+              fields={[
+                { name: 'name', label: t(m.groups.name), max: 120 },
+                { name: 'description', label: t(m.groups.description), max: 500 },
+              ]}
+              locales={translatable}
+              outdated={
+                new Set(
+                  (group?.translations ?? []).flatMap((entry) =>
+                    entry.is_outdated ? [entry.locale] : [],
+                  ),
+                )
+              }
+              empty={m.groups.noTranslations}
+            />
+          </fieldset>
         ) : null}
         {problem === null ? null : (
           <p role="alert" className="text-bad-fg text-sm">

@@ -44,6 +44,7 @@ import {
   type GroupRules,
   type Selection,
 } from './bundle-pricing.js';
+import { matchesSelector, optionsCache, selectorOptions } from './bundle-options.js';
 import type { MerchandisingDependencies } from './ports.js';
 
 // F11 §9.1.3 bundles (slice F11.13). The bundle_* tables are F11's; products, variants and their
@@ -52,7 +53,9 @@ import type { MerchandisingDependencies } from './ports.js';
 
 type DefinitionRow = schema.BundleDefinitionRow;
 type GroupRow = schema.BundleChoiceGroupRow;
+type TranslationRow = schema.BundleChoiceGroupTranslationRow;
 type ComponentDbRow = schema.BundleComponentRow;
+type GroupInput = Parameters<OperationHandler<typeof bundleChoiceGroupUpdate>>[0];
 type Product = Awaited<ReturnType<typeof loadProduct>>;
 type Variant = Product['variants'][number];
 
@@ -117,7 +120,15 @@ function presentDefinition(
   };
 }
 
-function presentGroup(row: GroupRow): BundleChoiceGroup {
+/** §5.9 the default-language text a translation was made from. */
+const sourceHash = (row: Pick<GroupRow, 'name' | 'description'>) =>
+  JSON.stringify([row.name, row.description]);
+
+function presentGroup(
+  row: GroupRow,
+  translations: readonly TranslationRow[],
+  publicSelector: (selector: Record<string, unknown>) => Record<string, unknown>,
+): BundleChoiceGroup {
   return {
     id: bcg(row.id),
     bundle_product_id: prd(row.bundle_product_id),
@@ -126,11 +137,22 @@ function presentGroup(row: GroupRow): BundleChoiceGroup {
     option_source: row.option_source,
     option_variant_ids: row.option_variant_ids.map(variantId),
     option_product_id: row.option_product_id === null ? null : prd(row.option_product_id),
+    option_selector: row.option_selector === null ? null : publicSelector(row.option_selector),
     min_choices: row.min_choices,
     max_choices: row.max_choices,
     allow_duplicates: row.allow_duplicates,
     option_surcharges: row.option_surcharges,
     sort_order: row.sort_order,
+    translations: translations
+      .filter((entry) => entry.bundle_choice_group_id === row.id)
+      .map((entry) => ({
+        locale: entry.locale,
+        name: entry.name,
+        description: entry.description,
+        status: entry.status,
+        translated_by: entry.translated_by,
+        is_outdated: entry.source_hash !== sourceHash(row),
+      })),
     version: row.version,
   };
 }
@@ -157,6 +179,8 @@ function componentRow(row: ComponentDbRow): ComponentRow {
 }
 
 export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingDependencies) {
+  const selectorCache = optionsCache();
+
   async function bundleProduct(productRef: string, context: OperationContext) {
     const product = await loadProduct(handlers, productRef, context);
     if (product.product_type.kind !== 'bundle') throw invalid('product_id', 'not_a_bundle');
@@ -189,6 +213,53 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
       .orderBy(asc(schema.bundleChoiceGroup.sort_order), asc(schema.bundleChoiceGroup.created_at));
   }
 
+  async function translationsOf(groups: readonly GroupRow[]) {
+    if (groups.length === 0) return [];
+    return db
+      .select()
+      .from(schema.bundleChoiceGroupTranslation)
+      .where(
+        inArray(
+          schema.bundleChoiceGroupTranslation.bundle_choice_group_id,
+          groups.map((group) => group.id),
+        ),
+      )
+      .orderBy(asc(schema.bundleChoiceGroupTranslation.locale));
+  }
+
+  const present = (row: GroupRow, translations: readonly TranslationRow[]) =>
+    presentGroup(row, translations, (selector) => deps.catalogue.publicSelector(selector));
+
+  /** §5.9 the translations replace the stored ones. */
+  async function writeTranslations(
+    row: GroupRow,
+    translations: NonNullable<GroupInput['translations']>,
+  ) {
+    const locales = new Set<string>();
+    translations.forEach((translation, index) => {
+      if (locales.has(translation.locale)) {
+        throw invalid(`translations[${String(index)}].locale`, 'duplicate');
+      }
+      locales.add(translation.locale);
+    });
+    await db
+      .delete(schema.bundleChoiceGroupTranslation)
+      .where(eq(schema.bundleChoiceGroupTranslation.bundle_choice_group_id, row.id));
+    if (translations.length === 0) return;
+    await db.insert(schema.bundleChoiceGroupTranslation).values(
+      translations.map((translation) => ({
+        environment_id: row.environment_id,
+        bundle_choice_group_id: row.id,
+        locale: translation.locale,
+        name: translation.name || null,
+        description: translation.description || null,
+        status: translation.status ?? ('published' as const),
+        translated_by: translation.translated_by ?? ('human' as const),
+        source_hash: sourceHash(row),
+      })),
+    );
+  }
+
   async function componentsOf(environmentId: string, variantIds: readonly string[]) {
     if (variantIds.length === 0) return [];
     return db
@@ -203,14 +274,26 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
       .orderBy(asc(schema.bundleComponent.sort_order));
   }
 
-  /** The options of each group as public variant ids (§5.8 `variants` and `product_variants`). */
-  async function groupRules(groups: readonly GroupRow[], context: OperationContext) {
+  /** The options of each group as public variant ids (§5.8); `cached` for the storefront. */
+  async function groupRules(
+    groups: readonly GroupRow[],
+    context: OperationContext,
+    { cached = false }: { cached?: boolean } = {},
+  ) {
     const rules = new Map<string, GroupRules>();
     for (const group of groups) {
       let options = group.option_variant_ids.map(variantId);
       if (group.option_source === 'product_variants' && group.option_product_id) {
         const product = await loadProduct(handlers, prd(group.option_product_id), context);
         options = product.variants.map((variant) => variant.id);
+      }
+      const selector = group.option_selector;
+      if (group.option_source === 'selector' && selector) {
+        const load = () => selectorOptions(deps.catalogue, selector);
+        const found = cached
+          ? await selectorCache(`${group.id}:${String(group.version)}`, load)
+          : await load();
+        options = found.map(variantId);
       }
       rules.set(bcg(group.id), {
         id: bcg(group.id),
@@ -291,13 +374,17 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
     };
   }
 
-  /** BR-F11-20: managed prices follow the default selection in every listed channel. */
-  async function syncManagedPrices(productRef: string, context: OperationContext) {
+  /**
+   * BR-F11-20: managed prices follow the default selection in every listed channel. Returns how
+   * many channel prices changed.
+   */
+  async function syncManagedPrices(productRef: string, context: OperationContext): Promise<number> {
     const environment = environmentOf(context);
     const product = await loadProduct(handlers, productRef, context);
     const productId = rawId('prd', product.id, 'product_id');
     const definition = await definitionOf(environment.id, productId);
-    if (!definition?.price_managed) return;
+    if (!definition?.price_managed) return 0;
+    let written = 0;
     const rules = await groupRules(await groupsOf(environment.id, productId), context);
     const components = await componentsOf(
       environment.id,
@@ -336,8 +423,10 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
           { id: variant.id, add_or_update: updates },
           context,
         );
+        written += updates.length;
       }
     }
+    return written;
   }
 
   async function changed(
@@ -406,6 +495,8 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
   }
 
   return {
+    syncManagedPrices,
+
     get: (async (input, context) => {
       const environment = environmentOf(context);
       const product = await bundleProduct(input.product_id, context);
@@ -441,9 +532,10 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
         }
         variants.push({ variant_id: variant.id, components: own.map(presentComponent), prices });
       }
+      const translations = await translationsOf(groups);
       return {
         definition: presentDefinition(productId, definition),
-        choice_groups: groups.map(presentGroup),
+        choice_groups: groups.map((group) => present(group, translations)),
         variants,
       };
     }) satisfies OperationHandler<typeof bundleGet>,
@@ -599,6 +691,7 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
         })
         .returning();
       if (!row) throw new ApiError({ code: 'INTERNAL' });
+      if (input.translations) await writeTranslations(row, input.translations);
       await writeAudit(deps.audit, context, {
         operation: 'bundle_choice_group.create',
         action: 'create',
@@ -606,14 +699,14 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
         after: row,
       });
       await changed(productId, 'choice_groups', context);
-      return presentGroup(row);
+      return present(row, await translationsOf([row]));
     }) satisfies OperationHandler<typeof bundleChoiceGroupCreate>,
 
     updateGroup: (async (input, context) => {
       const environment = environmentOf(context);
       const before = await groupById(environment.id, input.id);
       assertExpectedVersion(before.version, input.expected_version);
-      const values = await groupValues({ ...presentGroup(before), ...input }, context);
+      const values = await groupValues({ ...present(before, []), ...input }, context);
       const [row] = await db
         .update(schema.bundleChoiceGroup)
         .set({
@@ -625,6 +718,7 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
         .where(eq(schema.bundleChoiceGroup.id, before.id))
         .returning();
       if (!row) throw notFound();
+      if (input.translations) await writeTranslations(row, input.translations);
       await writeAudit(deps.audit, context, {
         operation: 'bundle_choice_group.update',
         action: 'update',
@@ -634,7 +728,7 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
       });
       await changed(row.bundle_product_id, 'choice_groups', context);
       await syncManagedPrices(prd(row.bundle_product_id), context);
-      return presentGroup(row);
+      return present(row, await translationsOf([row]));
     }) satisfies OperationHandler<typeof bundleChoiceGroupUpdate>,
 
     deleteGroup: (async (input, context) => {
@@ -753,7 +847,8 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
       const environment = environmentOf(context);
       const variant = await invoke(handlers, variantGet, { id: input.variant_id }, context);
       const raw = rawId('var', variant.id, 'variant_id');
-      const groups = await db
+      const productId = rawId('prd', variant.product_id, 'variant_id');
+      const listed = await db
         .select({ id: schema.bundleChoiceGroup.id })
         .from(schema.bundleChoiceGroup)
         .where(
@@ -761,13 +856,37 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
             eq(schema.bundleChoiceGroup.environment_id, environment.id),
             or(
               sql`${raw}::uuid = any(${schema.bundleChoiceGroup.option_variant_ids})`,
-              eq(
-                schema.bundleChoiceGroup.option_product_id,
-                rawId('prd', variant.product_id, 'variant_id'),
-              ),
+              eq(schema.bundleChoiceGroup.option_product_id, productId),
             ),
           ),
         );
+      const bySelector = await db
+        .select({
+          id: schema.bundleChoiceGroup.id,
+          selector: schema.bundleChoiceGroup.option_selector,
+        })
+        .from(schema.bundleChoiceGroup)
+        .where(
+          and(
+            eq(schema.bundleChoiceGroup.environment_id, environment.id),
+            eq(schema.bundleChoiceGroup.option_source, 'selector'),
+          ),
+        );
+      const facts =
+        bySelector.length === 0
+          ? undefined
+          : (await deps.catalogue.forProducts([productId])).find(
+              (entry) => entry.variant_id === raw,
+            );
+      const groups = [
+        ...listed,
+        ...bySelector.filter(
+          ({ selector }) =>
+            facts !== undefined &&
+            selector !== null &&
+            matchesSelector(deps.catalogue, selector, facts),
+        ),
+      ];
       const rows = await db
         .selectDistinct({ bundle_variant_id: schema.bundleComponent.bundle_variant_id })
         .from(schema.bundleComponent)
@@ -807,16 +926,19 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
         context,
       );
       if (shown.product_type.kind !== 'bundle') throw invalid('id', 'not_a_bundle');
-      const channelId = encodePublicId(
-        'chn',
-        (await resolveStorefrontChannel(context, { channel: input.channel, locale: input.locale }))
-          .id,
-      );
+      const { id: rawChannelId, locale } = await resolveStorefrontChannel(context, {
+        channel: input.channel,
+        locale: input.locale,
+      });
+      const channelId = encodePublicId('chn', rawChannelId);
       const product = await loadProduct(handlers, shown.id, context);
       const productId = rawId('prd', product.id, 'id');
       const definition = await definitionOf(environment.id, productId);
       const groups = await groupsOf(environment.id, productId);
-      const rules = await groupRules(groups, context);
+      const rules = await groupRules(groups, context, { cached: true });
+      const translations = (await translationsOf(groups)).filter(
+        (entry) => entry.locale === locale && entry.status === 'published',
+      );
       const components = await componentsOf(
         environment.id,
         product.variants.map((variant) => rawId('var', variant.id, 'id')),
@@ -863,9 +985,11 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
           const found = await item(option);
           if (found.product) options.push(found);
         }
+        const translation = translations.find((entry) => entry.bundle_choice_group_id === group.id);
         choiceGroups.push({
           id: bcg(group.id),
-          name: group.name,
+          name: translation?.name ?? group.name,
+          description: translation?.description ?? group.description,
           min_choices: group.min_choices,
           max_choices: group.max_choices,
           options,
@@ -903,7 +1027,9 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
       if (!variant) throw notFound('variant_id');
       const productId = rawId('prd', product.id, 'id');
       const definition = await definitionOf(environment.id, productId);
-      const rules = await groupRules(await groupsOf(environment.id, productId), context);
+      const rules = await groupRules(await groupsOf(environment.id, productId), context, {
+        cached: true,
+      });
       const components = await componentsOf(environment.id, [rawId('var', variant.id, 'id')]);
       try {
         const { preview } = await price(
@@ -953,6 +1079,7 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
       option_source?: GroupRow['option_source'] | undefined;
       option_variant_ids?: string[] | undefined;
       option_product_id?: string | null | undefined;
+      option_selector?: Record<string, unknown> | null | undefined;
       min_choices?: number | undefined;
       max_choices?: number | undefined;
       allow_duplicates?: boolean | undefined;
@@ -962,7 +1089,6 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
     context: OperationContext,
   ) {
     const source = input.option_source ?? 'variants';
-    if (source === 'selector') throw invalid('option_source', 'not_supported');
     const min = input.min_choices ?? 1;
     const max = input.max_choices ?? Math.max(min, 1);
     if (max < min) throw invalid('max_choices', 'below_min_choices');
@@ -971,6 +1097,7 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
       options.push(await assertComponentVariant(ref, context));
     }
     let optionProduct: string | null = null;
+    let optionSelector: Record<string, unknown> | null = null;
     if (source === 'product_variants') {
       if (!input.option_product_id) throw invalid('option_product_id', 'required');
       const product = await loadProduct(handlers, input.option_product_id, context);
@@ -978,6 +1105,19 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
         throw merchandisingError('BUNDLE_NESTING_NOT_ALLOWED', 'option_product_id');
       }
       optionProduct = rawId('prd', product.id, 'option_product_id');
+    } else if (source === 'selector') {
+      if (!input.option_selector) throw invalid('option_selector', 'required');
+      const checked = await deps.catalogue.validateSelector(
+        input.option_selector,
+        'option_selector',
+      );
+      if (checked.normalized === null) {
+        const first = checked.errors[0];
+        throw invalid(first?.path ?? 'option_selector', first?.reason ?? 'invalid_predicate', {
+          issues: checked.errors,
+        });
+      }
+      optionSelector = checked.normalized;
     } else if (options.length === 0) {
       throw invalid('option_variant_ids', 'required');
     }
@@ -986,6 +1126,7 @@ export function bundleHandlers(handlers: OperationHandlers, deps: MerchandisingD
       option_source: source,
       option_variant_ids: source === 'variants' ? options : [],
       option_product_id: optionProduct,
+      option_selector: optionSelector,
       min_choices: min,
       max_choices: max,
       allow_duplicates: input.allow_duplicates ?? true,

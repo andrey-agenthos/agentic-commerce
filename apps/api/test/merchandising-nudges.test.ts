@@ -6,6 +6,7 @@ import {
   buyAgainScore,
   cartNudgesOf,
   compareAttributes,
+  conditionAttributes,
   fillerScore,
   fillerWindow,
   nearestGap,
@@ -50,6 +51,7 @@ type Item = {
     target_product_id: string;
     price_delta: Money | null;
     rating_delta: number | null;
+    attributes: { attribute: string; anchor_value: string | null; target_value: string | null }[];
   };
   attachment?: {
     anchor_product_id: string;
@@ -119,6 +121,8 @@ beforeAll(async () => {
     'products:publish',
     'product_types:read',
     'product_types:write',
+    'attributes:read',
+    'attributes:write',
     'categories:read',
     'categories:write',
     'channels:read',
@@ -181,12 +185,46 @@ beforeAll(async () => {
     }),
     201,
   );
+  const attribute = async (slug: string, values: string[], extra: Json = {}) => {
+    const { id } = ok<{ id: string }>(
+      await post('/attribute', { name: slug, slug, input_type: 'dropdown', ...(extra as object) }),
+      201,
+    );
+    const valueIds = new Map<string, string>();
+    for (const value of values) {
+      const made = ok<{ id: string }>(
+        await post('/attribute-value', { attribute: id, name: value }),
+        201,
+      );
+      valueIds.set(value, made.id);
+    }
+    return {
+      id,
+      pick: (value: string) => ({ attribute: id, dropdown: { value: valueIds.get(value) } }),
+    };
+  };
+  const fabric = await attribute('fabric', ['wool', 'cashmere']);
+  const fit = await attribute('fit', ['slim']);
+  const care = await attribute('care', ['wash', 'dry-clean']);
+  const supplier = await attribute('supplier', ['north', 'south'], {
+    visible_in_storefront: false,
+  });
   const type = ok<{ id: string }>(
-    await post('/product-type', { name: uniqueName('Wear'), has_variants: false }),
+    await post('/product-type', {
+      name: uniqueName('Wear'),
+      has_variants: false,
+      product_attributes: [fabric, fit, care, supplier].map((entry) => ({ attribute: entry.id })),
+    }),
     201,
   ).id;
+  ok(
+    await post(`/product-type/${type}/update-attribute-assignment`, {
+      attribute: fabric.id,
+      is_key_spec: true,
+    }),
+  );
   const categories = new Map<string, string>();
-  const make = async (name: string, price: string) => {
+  const make = async (name: string, price: string, attributes: unknown[] = []) => {
     const category =
       categories.get(name) ??
       ok<{ id: string }>(await post('/category', { name: uniqueName(name) }), 201).id;
@@ -197,6 +235,7 @@ beforeAll(async () => {
         name: uniqueName(name),
         status: 'active',
         primary_category: category,
+        attributes,
         channel_listings: [
           {
             channel: pl.id,
@@ -225,15 +264,48 @@ beforeAll(async () => {
     );
     return product;
   };
-  jacket = await make('Jacket', '170.00');
+  jacket = await make('Jacket', '170.00', [
+    fabric.pick('wool'),
+    fit.pick('slim'),
+    care.pick('wash'),
+    supplier.pick('north'),
+  ]);
   belt = await make('Belt', '35.00');
   cufflinks = await make('Cufflinks', '44.00');
   socks = await make('Socks', '10.00');
   scarf = await make('Scarf', '80.00');
-  premium = await make('Premium jacket', '250.00');
+  premium = await make('Premium jacket', '250.00', [
+    fabric.pick('cashmere'),
+    fit.pick('slim'),
+    care.pick('dry-clean'),
+    supplier.pick('south'),
+  ]);
   tailoring = await make('Tailoring', '20.00');
   for (const target of [belt, cufflinks, socks, scarf]) await edge(jacket, target);
-  await edge(jacket, premium, { relation_type: 'upsell' });
+  const ruleId = newId();
+  await app.inEnvironment(async () => {
+    await db.insert(schema.relationRule).values({
+      id: ruleId,
+      environment_id: app.env.id,
+      name: 'Better jacket',
+      relation_type: 'upsell',
+      source_selector: {},
+      target_selector: {},
+      match_conditions: [
+        { kind: 'attribute_equal', source_attribute: 'fit', target_attribute: 'fit' },
+      ],
+    });
+    for (const [product, average] of [
+      [jacket, '4.00'],
+      [premium, '4.50'],
+    ] as const) {
+      await db
+        .update(schema.product)
+        .set({ rating_average: average, rating_count: 3 })
+        .where(eq(schema.product.id, raw(product.id)));
+    }
+  });
+  await edge(jacket, premium, { relation_type: 'upsell', origin: 'rule', rule_id: ruleId });
   await edge(jacket, tailoring, { relation_type: 'add_on', suggested_quantity: 1 });
 }, 300_000);
 
@@ -292,17 +364,31 @@ describe('nudge helpers (§8.11.3, §8.8.2, §8.9.2)', () => {
           booleans: [],
         })),
       }) as unknown as CatalogueVariant;
-    expect(
+    const compared = (attributes: Record<string, boolean>, ruleKeys: string[] = []) =>
       compareAttributes(
-        variant({ fabric: 'wool', fit: 'slim', color: 'navy' }),
-        variant({ fabric: 'wool-silk', fit: 'slim', lining: 'silk' }),
-      ),
-    ).toEqual([
-      { attribute: 'fabric', anchor_value: 'wool', target_value: 'wool-silk' },
-      { attribute: 'fit', anchor_value: 'slim', target_value: 'slim' },
+        variant({ fabric: 'wool', fit: 'slim', color: 'navy', supplier: 'a' }),
+        variant({ fabric: 'wool-silk', fit: 'slim', lining: 'silk', supplier: 'b' }),
+        { attributes: new Map(Object.entries(attributes)), ruleKeys: new Set(ruleKeys) },
+      );
+    const visible = { fabric: false, fit: false, color: false, lining: false };
+    const fabric = { attribute: 'fabric', anchor_value: 'wool', target_value: 'wool-silk' };
+    const fit = { attribute: 'fit', anchor_value: 'slim', target_value: 'slim' };
+    // `supplier` is hidden from the storefront.
+    expect(compared(visible)).toEqual([
+      fabric,
+      fit,
       { attribute: 'color', anchor_value: 'navy', target_value: null },
       { attribute: 'lining', anchor_value: null, target_value: 'silk' },
     ]);
+    expect(compared({ ...visible, fit: true })).toEqual([fit]);
+    expect(compared({ ...visible, fit: true }, ['fabric', 'supplier'])).toEqual([fabric, fit]);
+    expect(
+      conditionAttributes([
+        { kind: 'attribute_equal', source_attribute: 'fabric', target_attribute: 'material' },
+        { kind: 'next_value', attribute: 'size' },
+        { kind: 'same_brand' },
+      ]),
+    ).toEqual(['fabric', 'material', 'size']);
   });
 });
 
@@ -361,7 +447,12 @@ describe('upsell flavors (§8.9)', () => {
     expect(answer.items[0]?.comparison).toMatchObject({
       target_product_id: premium.id,
       price_delta: { amount: '80.00', currency: 'PLN' },
-      rating_delta: null,
+      rating_delta: 0.5,
+      // A key specification and the rule's attribute; not `care`, and never the hidden `supplier`.
+      attributes: [
+        { attribute: 'fabric', anchor_value: 'wool', target_value: 'cashmere' },
+        { attribute: 'fit', anchor_value: 'slim', target_value: 'slim' },
+      ],
     });
     expect(answer.comparison).toEqual(answer.items[0]?.comparison);
     const look = ok<Recommendations>(

@@ -73,6 +73,7 @@ import {
   type MerchandisingModuleOptions,
 } from './ports.js';
 import { bundleOfferHandlers } from './bundle-offer.handlers.js';
+import { BUNDLE_PRICES_JOB, bundlePricesTick, type SyncBundlePrices } from './bundle-price-sync.js';
 import { bundleHandlers } from './bundle.handlers.js';
 import { healthHandlers } from './health.handlers.js';
 import { miningHandlers } from './mining.handlers.js';
@@ -97,6 +98,8 @@ export class MerchandisingModule
   readonly #log = new Logger('MerchandisingModule');
   #rules: RunningJobs | undefined;
   #copurchase: RunningJobs | undefined;
+  #bundlePrices: RunningJobs | undefined;
+  #syncBundlePrices: SyncBundlePrices | undefined;
 
   constructor(
     @Inject(OperationHandlers) private readonly handlers: OperationHandlers,
@@ -170,6 +173,7 @@ export class MerchandisingModule
     this.handlers.implement(placementExperimentStop, placements.experimentStop);
     this.handlers.implement(placementExperimentPromoteWinner, placements.experimentPromoteWinner);
     const b = bundleHandlers(this.handlers, this.deps);
+    this.#syncBundlePrices = b.syncManagedPrices;
     this.handlers.implement(bundleGet, b.get);
     this.handlers.implement(storefrontBundleGet, b.storefrontGet);
     this.handlers.implement(storefrontBundlePrice, b.storefrontPrice);
@@ -201,10 +205,20 @@ export class MerchandisingModule
       () => copurchaseTick(this.deps, new Date(), onError),
       { connection, onError },
     );
+    // F11.14 §8.10.2: managed bundle prices after a component's price changed.
+    const sync = this.#syncBundlePrices;
+    if (sync) {
+      this.#bundlePrices = startJobProcessor(
+        BUNDLE_PRICES_JOB,
+        () => bundlePricesTick(this.deps.products, sync, onError),
+        { connection, onError },
+      );
+    }
   }
 
   async onApplicationShutdown(): Promise<void> {
     await this.#rules?.stop();
     await this.#copurchase?.stop();
+    await this.#bundlePrices?.stop();
   }
 }

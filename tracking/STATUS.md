@@ -150,6 +150,9 @@ On main. Small leftovers are in the "as built" notes of the feature spec.
 - F11.4 Rules engine
 - F11.5 Rules UI
 - F11.13 Bundles core
+- F11.14 Bundle checkout/order integration
+- F11.15 Bundle offers UX
+- F11.16 Cart nudges & upsell flavors
 
 ### F12 Taxes and price lists
 
@@ -411,9 +414,6 @@ On main and usable, without the parts listed here.
 | F11.7 Recommendation read path | Boost for viewed products, trending and recently viewed sources (need F19.2 events) |
 | F11.8 Placements admin & A/B | Click and revenue columns, experiment results (needs F11.9) |
 | F11.12 Suggestions inbox & feedback loop | Underperforming tab (needs F11.9), AI thresholds and budget (need F11.11) |
-| F11.14 Bundle checkout/order integration | Translated choice group names, choice options by selector, price update when an item price changes, read-only managed price in the pricing table |
-| F11.15 Bundle offers UX | Starting the wizard from the promotion builder, a collection as the anchor in the wizard |
-| F11.16 Cart nudges & upsell flavors | "Comparable" attribute flag (F06) and rating difference in the upgrade comparison |
 | F11.18 Email helper & overview page | Email helper (needs F19), AI budget (needs F11.11) |
 
 ### F12 Taxes and price lists: partly built

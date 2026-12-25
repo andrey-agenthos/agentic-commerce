@@ -46,6 +46,18 @@ export function merchandisingProductOf(envelope: EventEnvelope): string | null {
   return typeof productId === 'string' ? (decodePublicId('prd', productId) ?? null) : null;
 }
 
+/** The variant whose base price changed (raw id); a promotion price does not move a bundle's. */
+export function repricedVariantOf(envelope: EventEnvelope): string | null {
+  if (envelope.type !== 'variant.price_changed') return null;
+  const data = envelope.data as {
+    variant_id?: string;
+    old_price?: string | null;
+    new_price?: string | null;
+  };
+  if (!data.variant_id || data.old_price === data.new_price) return null;
+  return decodePublicId('var', data.variant_id) ?? null;
+}
+
 /** The active rules an event concerns. */
 const ALL_RULES = sql`true`;
 /** Rules that read collections: in a selector or as a `same_collection` condition. */
@@ -75,6 +87,48 @@ export async function queueRuleRuns(
                          and q.status = 'queued' and q.trigger = 'product_change'
                          and (q.scope->'product_ids' @> ${ids}::jsonb or q.scope @> '{"full": true}'::jsonb))`);
   return (merged.rowCount ?? 0) + (inserted.rowCount ?? 0);
+}
+
+/**
+ * F11.14 §8.10.2 `bundle_price_sync`: queues the bundles that can contain the variant, merged into
+ * a run already queued: the bundle variants with it as a fixed item, and the products with a
+ * managed price whose choice groups can offer it (a listed option, a variant of the option product,
+ * or any selector). The API job `merchandising.bundle_prices` writes the prices.
+ */
+export async function queueBundlePrices(variantId: string, productId: string): Promise<boolean> {
+  const { rows } = await db.execute<{ variant_ids: string[]; product_ids: string[] }>(sql`
+    select array(select distinct c.bundle_variant_id::text from bundle_component c
+                  where c.component_variant_id = ${variantId}::uuid) as variant_ids,
+           array(select distinct d.product_id::text from bundle_definition d
+                   join bundle_choice_group g on g.bundle_product_id = d.product_id
+                  where d.price_managed
+                    and (${variantId}::uuid = any(g.option_variant_ids)
+                         or g.option_product_id = ${productId}::uuid
+                         or g.option_source = 'selector')) as product_ids
+     where not exists (select 1 from bundle_definition where product_id = ${productId}::uuid)
+       and exists (select 1 from bundle_definition where price_managed)`);
+  const [found] = rows;
+  if (!found || found.variant_ids.length + found.product_ids.length === 0) return false;
+  const variants = JSON.stringify(found.variant_ids);
+  const products = JSON.stringify(found.product_ids);
+  const merged = await db.execute(sql`
+    update relation_rule_run r
+       set scope = jsonb_build_object(
+             'variant_ids', (select coalesce(jsonb_agg(distinct value), '[]')
+                               from jsonb_array_elements_text(r.scope->'variant_ids' || ${variants}::jsonb)),
+             'product_ids', (select coalesce(jsonb_agg(distinct value), '[]')
+                               from jsonb_array_elements_text(r.scope->'product_ids' || ${products}::jsonb)))
+     where r.id = (select id from relation_rule_run
+                    where job_type = 'bundle_price_sync' and status = 'queued'
+                    order by created_at limit 1)
+       and r.status = 'queued'`);
+  if ((merged.rowCount ?? 0) > 0) return true;
+  await db.execute(sql`
+    insert into relation_rule_run (id, job_type, trigger, scope, status, created_by_type)
+    values (gen_random_uuid(), 'bundle_price_sync', 'product_change',
+            jsonb_build_object('variant_ids', ${variants}::jsonb, 'product_ids', ${products}::jsonb),
+            'queued', 'system')`);
+  return true;
 }
 
 /** Queues one full run of every active rule it concerns; a full run already queued covers it. */
@@ -292,6 +346,10 @@ export const merchandisingConsumer: ConsumerDefinition = {
     }
     const productId = merchandisingProductOf(envelope);
     if (productId === null) return;
-    await runInScope(scope, () => queueRuleRuns([productId]));
+    const variantId = repricedVariantOf(envelope);
+    await runInScope(scope, async () => {
+      await queueRuleRuns([productId]);
+      if (variantId !== null) await queueBundlePrices(variantId, productId);
+    });
   },
 };

@@ -9,7 +9,6 @@ import {
 } from '@commerce/contracts';
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useRouter } from '@tanstack/react-router';
-import { X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { can, dashboardContextQuery } from '../../dashboard';
@@ -37,6 +36,7 @@ import {
 } from '../api/placement-queries';
 import { EXPERIMENT_TONE, ExperimentPanel } from '../components/experiment-panel';
 import { PlacementPreview } from '../components/placement-preview';
+import { TranslationRows } from '../components/translation-rows';
 import { StrategyEditor } from '../components/strategy-editor';
 import { merchandisingMessages } from '../lib/messages';
 import {
@@ -469,88 +469,26 @@ function PlacementEditor({
             <Controller
               control={control}
               name="translations"
-              render={({ field }) => {
-                const used = new Set(field.value.map((entry) => entry.locale));
-                const free = locales.filter(
-                  (locale) => locale !== dashboard.default_locale && !used.has(locale),
-                );
-                const stored = new Map(
-                  (placement?.translations ?? []).map((entry) => [entry.locale, entry]),
-                );
-                return (
-                  <div className="flex flex-col gap-2">
-                    {field.value.length === 0 ? (
-                      <p className="text-muted-fg text-sm">{t(e.translations.none)}</p>
-                    ) : null}
-                    {field.value.map((entry, index) => (
-                      <div key={entry.locale} className="flex items-end gap-3">
-                        <span className="num w-12 pb-2 text-sm">{entry.locale}</span>
-                        <label className="flex flex-1 flex-col gap-1 text-xs">
-                          {t(e.titleField)}
-                          <Input
-                            maxLength={80}
-                            disabled={readOnly}
-                            value={entry.title}
-                            onChange={(event) => {
-                              field.onChange(
-                                field.value.map((item, at) =>
-                                  at === index ? { ...item, title: event.target.value } : item,
-                                ),
-                              );
-                            }}
-                          />
-                        </label>
-                        <label className="flex flex-1 flex-col gap-1 text-xs">
-                          {t(e.subtitle)}
-                          <Input
-                            maxLength={160}
-                            disabled={readOnly}
-                            value={entry.subtitle}
-                            onChange={(event) => {
-                              field.onChange(
-                                field.value.map((item, at) =>
-                                  at === index ? { ...item, subtitle: event.target.value } : item,
-                                ),
-                              );
-                            }}
-                          />
-                        </label>
-                        {stored.get(entry.locale)?.is_outdated === true ? (
-                          <StatusBadge tone="warn" className="mb-2">
-                            {t(e.translations.outdated)}
-                          </StatusBadge>
-                        ) : null}
-                        {readOnly ? null : (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={t(e.translations.remove, { locale: entry.locale })}
-                            onClick={() => {
-                              field.onChange(field.value.filter((_, at) => at !== index));
-                            }}
-                          >
-                            <X className="size-4" />
-                          </Button>
-                        )}
-                      </div>
-                    ))}
-                    {readOnly || free.length === 0 ? null : (
-                      <label className="flex w-48 flex-col gap-1 text-xs">
-                        {t(e.translations.add)}
-                        <Select
-                          value=""
-                          placeholder={t(e.translations.locale)}
-                          onValueChange={(locale) => {
-                            if (locale === '') return;
-                            field.onChange([...field.value, { locale, title: '', subtitle: '' }]);
-                          }}
-                          options={free.map((locale) => ({ value: locale, label: locale }))}
-                        />
-                      </label>
-                    )}
-                  </div>
-                );
-              }}
+              render={({ field }) => (
+                <TranslationRows
+                  value={field.value}
+                  onChange={field.onChange}
+                  fields={[
+                    { name: 'title', label: t(e.titleField), max: 80 },
+                    { name: 'subtitle', label: t(e.subtitle), max: 160 },
+                  ]}
+                  locales={locales.filter((locale) => locale !== dashboard.default_locale)}
+                  outdated={
+                    new Set(
+                      (placement?.translations ?? []).flatMap((entry) =>
+                        entry.is_outdated ? [entry.locale] : [],
+                      ),
+                    )
+                  }
+                  empty={e.translations.none}
+                  readOnly={readOnly}
+                />
+              )}
             />
           </Section>
 

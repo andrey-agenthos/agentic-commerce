@@ -897,6 +897,13 @@
       "when": 1798219294532,
       "tag": "0127_product_repurchase",
       "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1798224078367,
+      "tag": "0128_bundle_choice_group_translation",
+      "breakpoints": true
     }
   ]
 }

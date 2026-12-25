@@ -5,7 +5,7 @@ import {
   type ApiClientOptions,
 } from '@commerce/api-client';
 import { bundleAvailability, bundleGet, variantList, type Variant } from '@commerce/contracts';
-import { queryOptions, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
 import { useToast } from '../../../shared/ui';
@@ -17,6 +17,19 @@ export type BundleChannel = { id: string; name: string; currency: string };
 
 export function bundleQuery(client: Client, productId: string) {
   return queryOptions(operationQueryOptions(client, bundleGet, { product_id: productId }));
+}
+
+/** Whether the price of a product follows the items of its bundle (BR-F11-20), so nobody types it. */
+export function usePriceManaged(
+  client: Client,
+  product: { id: string; product_type: { kind: string } },
+  enabled = true,
+): boolean {
+  const bundle = useQuery({
+    ...bundleQuery(client, product.id),
+    enabled: enabled && product.product_type.kind === 'bundle',
+  });
+  return bundle.data?.definition.price_managed ?? false;
 }
 
 export function bundleAvailabilityQuery(client: Client, variantId: string, channelId: string) {

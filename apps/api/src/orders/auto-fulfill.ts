@@ -1,6 +1,5 @@
-import { newRequestId } from '@commerce/contracts';
 import { db, runCrossEnv, runInScope, sql } from '@commerce/db';
-import type { OperationContext } from '../gateway/handlers.js';
+import { systemOperationContext, type Tenancy } from '../gateway/system-context.js';
 import { fulfillmentHandlers } from './fulfillments.js';
 import type { OrderDependencies } from './ports.js';
 
@@ -20,39 +19,6 @@ const candidates = (now: string) => sql`
     and l.product_type_kind in ('digital', 'service')
     and l.quantity - l.quantity_cancelled - l.quantity_fulfilled - l.quantity_in_pending_fulfillments > 0)`;
 
-type Tenancy = { organizationId: string; storeId: string; environmentId: string; type: string };
-
-/** The system as the actor of an automatic fulfillment, in one environment. */
-function systemContext(tenancy: Tenancy): OperationContext {
-  return {
-    requestId: newRequestId(),
-    operation: 'order.fulfill',
-    inputHash: '',
-    principal: {
-      actor: { type: 'system', id: null },
-      organizationId: tenancy.organizationId,
-      environmentId: tenancy.environmentId,
-      environmentAccess: 'all',
-      permissions: new Set<string>(),
-    },
-    scope: {
-      kind: 'environment',
-      organizationId: tenancy.organizationId,
-      environmentId: tenancy.environmentId,
-    },
-    environment: {
-      id: tenancy.environmentId,
-      organizationId: tenancy.organizationId,
-      storeId: tenancy.storeId,
-      kind: tenancy.type,
-      status: 'active',
-    },
-    apiVersion: '',
-    request: { ip: null, userAgent: null },
-    response: { headers: {} },
-  } as unknown as OperationContext;
-}
-
 export function autoFulfillment(deps: OrderDependencies) {
   const fulfillments = fulfillmentHandlers(deps);
 
@@ -64,7 +30,9 @@ export function autoFulfillment(deps: OrderDependencies) {
     let done = 0;
     for (const { id } of found.rows) {
       try {
-        done += await db.transaction(() => fulfillments.autoFulfill(systemContext(tenancy), id));
+        done += await db.transaction(() =>
+          fulfillments.autoFulfill(systemOperationContext(tenancy, 'order.fulfill'), id),
+        );
       } catch (error) {
         console.error(`orders.auto_fulfill: order ${id}`, error);
       }

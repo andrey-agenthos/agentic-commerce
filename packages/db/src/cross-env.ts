@@ -170,6 +170,8 @@ export const CROSS_ENV_REASONS = {
     "F11.4 §8.3.2: the rules job lists the environments with queued rule runs or active relation rules, then queues the nightly runs and materializes inside each environment's scope.",
   merchandising_copurchase_scan:
     "F11.6 §8.4: the co-purchase mining job lists the environments with stored order baskets or a queued mining run, then mines each inside its environment's scope.",
+  merchandising_bundle_price_scan:
+    "F11.14 §8.10.2: the bundle price job lists the environments with a queued price sync, then writes the managed prices inside each environment's scope.",
 } as const satisfies Record<string, string>;
 
 export type CrossEnvReason = keyof typeof CROSS_ENV_REASONS;

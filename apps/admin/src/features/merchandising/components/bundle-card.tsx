@@ -191,7 +191,11 @@ export function BundleCard({
                       options:
                         group.option_source === 'variants'
                           ? t(m.groups.optionCount, { count: group.option_variant_ids.length })
-                          : t(m.groups.sourceProduct),
+                          : t(
+                              group.option_source === 'selector'
+                                ? m.groups.sourceSelector
+                                : m.groups.sourceProduct,
+                            ),
                     })}
                   </span>
                   {groupInUse(bundle, group) ? null : (
