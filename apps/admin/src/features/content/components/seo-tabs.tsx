@@ -262,33 +262,64 @@ export function SeoTitlesTab({ control, disabled }: SeoTabProps) {
   );
 }
 
-export function SeoRobotsTab({
-  control,
-  disabled,
+/** The channels whose settings can differ, and the one being edited (null: all channels). */
+export type SeoChannelProps = SeoTabProps & {
+  channels: readonly { slug: string; name: string }[];
+  channel: string | null;
+  onChannelChange: (slug: string | null) => void;
+};
+
+const ALL_CHANNELS = '*';
+
+/** Settings for all channels, or what one channel does differently (F21 §8.6.1, §8.7). */
+function SeoChannelSelect({
   channels,
-}: SeoTabProps & {
-  /** Channels with a text of their own, set through the API. */
-  channels: readonly string[];
-}) {
+  channel,
+  onChannelChange,
+}: Pick<SeoChannelProps, 'channels' | 'channel' | 'onChannelChange'>) {
   const t = useT();
-  const format = useFormat();
-  const issues = robotsWarnings(useWatch({ control, name: 'robots' }));
+  if (channels.length < 2) return null;
+  return (
+    <SettingsRow columns={2}>
+      <SettingsField
+        id="seo-channel"
+        label={t(m.channel.label)}
+        help={channel === null ? undefined : t(m.channel.hint)}
+      >
+        {(props) => (
+          <Select
+            {...props}
+            value={channel ?? ALL_CHANNELS}
+            onValueChange={(next) => {
+              onChannelChange(next === ALL_CHANNELS ? null : next);
+            }}
+            options={[
+              { value: ALL_CHANNELS, label: t(m.channel.all) },
+              ...channels.map(({ slug, name }) => ({ value: slug, label: name })),
+            ]}
+          />
+        )}
+      </SettingsField>
+    </SettingsRow>
+  );
+}
+
+export function SeoRobotsTab({ control, disabled, ...channels }: SeoChannelProps) {
+  const t = useT();
+  const { channel } = channels;
+  const name = channel === null ? 'robots' : (`channels.${channel}.robots` as const);
+  const issues = robotsWarnings(useWatch({ control, name }));
   return (
     <SettingsSection
       title={t(m.tabs.robots)}
-      description={
-        <>
-          <p>{t(m.robots.hint)}</p>
-          {channels.length === 0 ? null : (
-            <p>{t(m.robots.channels, { channels: format.list([...channels]) })}</p>
-          )}
-        </>
-      }
+      description={t(channel === null ? m.robots.hint : m.robots.channelHint)}
     >
+      <SeoChannelSelect {...channels} />
       <SettingsRow>
         <SeoTemplate
+          key={name}
           control={control}
-          name="robots"
+          name={name}
           label={t(m.robots.text)}
           tokens={ROBOTS_TOKENS}
           disabled={disabled}
@@ -308,16 +339,20 @@ export function SeoRobotsTab({
 
 const PRIORITIES = ['1', '0.9', '0.8', '0.7', '0.6', '0.5', '0.4', '0.3', '0.2', '0.1'];
 
-export function SeoSitemapsTab({ control, disabled }: SeoTabProps) {
+export function SeoSitemapsTab({ control, disabled, ...channels }: SeoChannelProps) {
   const t = useT();
   const format = useFormat();
+  const { channel } = channels;
+  const base = channel === null ? 'sitemap' : (`channels.${channel}.sitemap` as const);
+  const inherited = t(channel === null ? m.sitemaps.defaultFreq : m.channel.same);
   return (
     <>
       <SettingsSection title={t(m.tabs.sitemaps)} description={t(m.sitemaps.help)}>
+        <SeoChannelSelect {...channels} />
         <SettingsRow>
           <SeoSwitch
             control={control}
-            name="sitemap.enabled"
+            name={`${base}.enabled`}
             label={t(m.sitemaps.enabled)}
             help={t(m.sitemaps.enabledHelp)}
             disabled={disabled}
@@ -326,10 +361,10 @@ export function SeoSitemapsTab({ control, disabled }: SeoTabProps) {
         <SettingsRow columns={2}>
           <SeoText
             control={control}
-            name="sitemap.max_urls"
+            name={`${base}.max_urls`}
             label={t(m.sitemaps.maxUrls)}
-            help={t(m.sitemaps.maxUrlsHint)}
-            placeholder="10000"
+            help={t(channel === null ? m.sitemaps.maxUrlsHint : m.sitemaps.maxUrlsChannelHint)}
+            {...(channel === null ? { placeholder: '10000' } : {})}
             inputMode="numeric"
           />
         </SettingsRow>
@@ -357,7 +392,7 @@ export function SeoSitemapsTab({ control, disabled }: SeoTabProps) {
                     <td className="px-3 py-2.5">
                       <Controller
                         control={control}
-                        name={`sitemap.types.${type}.enabled`}
+                        name={`${base}.types.${type}.enabled`}
                         render={({ field }) => (
                           <Switch
                             aria-label={labelOf(t(m.sitemaps.included))}
@@ -371,7 +406,7 @@ export function SeoSitemapsTab({ control, disabled }: SeoTabProps) {
                     <td className="px-3 py-2">
                       <Controller
                         control={control}
-                        name={`sitemap.types.${type}.priority`}
+                        name={`${base}.types.${type}.priority`}
                         render={({ field }) => (
                           <Select
                             aria-label={labelOf(t(m.sitemaps.priority))}
@@ -381,7 +416,7 @@ export function SeoSitemapsTab({ control, disabled }: SeoTabProps) {
                               field.onChange(next === 'default' ? '' : next);
                             }}
                             options={[
-                              { value: 'default', label: t(m.sitemaps.defaultFreq) },
+                              { value: 'default', label: inherited },
                               // A value set through the API that is not on the list stays.
                               ...(field.value === '' || PRIORITIES.includes(field.value)
                                 ? []
@@ -400,7 +435,7 @@ export function SeoSitemapsTab({ control, disabled }: SeoTabProps) {
                     <td className="px-3 py-2">
                       <Controller
                         control={control}
-                        name={`sitemap.types.${type}.changefreq`}
+                        name={`${base}.types.${type}.changefreq`}
                         render={({ field }) => (
                           <Select
                             aria-label={labelOf(t(m.sitemaps.changefreq))}
@@ -410,7 +445,7 @@ export function SeoSitemapsTab({ control, disabled }: SeoTabProps) {
                               field.onChange(next === 'default' ? '' : next);
                             }}
                             options={[
-                              { value: 'default', label: t(m.sitemaps.defaultFreq) },
+                              { value: 'default', label: inherited },
                               ...SITEMAP_CHANGEFREQ_VALUES.map((value) => ({
                                 value,
                                 label: t(m.sitemaps.freqs[value]),
@@ -431,7 +466,7 @@ export function SeoSitemapsTab({ control, disabled }: SeoTabProps) {
         <SettingsRow>
           <SeoText
             control={control}
-            name="sitemap.custom_urls"
+            name={`${base}.custom_urls`}
             label={t(m.sitemaps.customUrls)}
             help={t(m.sitemaps.customUrlsHint)}
             rows={4}
@@ -441,7 +476,7 @@ export function SeoSitemapsTab({ control, disabled }: SeoTabProps) {
         <SettingsRow>
           <SeoText
             control={control}
-            name="sitemap.exclude_paths"
+            name={`${base}.exclude_paths`}
             label={t(m.sitemaps.excludePaths)}
             help={t(m.sitemaps.excludePathsHint)}
             rows={4}

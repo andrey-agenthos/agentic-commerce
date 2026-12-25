@@ -51,11 +51,13 @@ export function SeoSettingsPage() {
   const { data: settings } = useSuspenseQuery(seoSettingsQuery(api, environmentId));
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const canWrite = can(dashboard.permissions, 'seo:write');
+  const slugs = dashboard.channels.map(({ slug }) => slug);
+  const [channel, setChannel] = useState<string | null>(null);
   const { show } = useToast();
   const [problem, setProblem] = useState<string | null>(null);
   const [confirmTypes, setConfirmTypes] = useState<string[] | null>(null);
   const { handleSubmit, control, reset, formState } = useForm<SeoValues>({
-    defaultValues: valuesOf(settings),
+    defaultValues: valuesOf(settings, slugs),
   });
 
   const save = async (values: SeoValues, confirm: boolean) => {
@@ -66,7 +68,7 @@ export function SeoSettingsPage() {
         ...(confirm ? { confirm_url_change: true } : {}),
       });
       queryClient.setQueryData(seoSettingsQuery(api, environmentId).queryKey, saved);
-      reset(valuesOf(saved));
+      reset(valuesOf(saved, slugs));
       show({ message: t(m.saved) });
     } catch (error) {
       const first = error instanceof ApiRequestError ? error.body?.errors[0] : undefined;
@@ -85,6 +87,12 @@ export function SeoSettingsPage() {
     }
   };
   const fields = { control, client, disabled: !canWrite };
+  const perChannel = {
+    ...fields,
+    channels: dashboard.channels,
+    channel,
+    onChannelChange: setChannel,
+  };
   const submit = handleSubmit((values) => save(values, false));
 
   return (
@@ -112,7 +120,7 @@ export function SeoSettingsPage() {
         error={problem}
         onSubmit={() => void submit()}
         onDiscard={() => {
-          reset(valuesOf(settings));
+          reset(valuesOf(settings, slugs));
           setProblem(null);
         }}
       >
@@ -122,13 +130,8 @@ export function SeoSettingsPage() {
           ) : null}
           {tab === 'urls' ? <SeoUrlsTab {...fields} /> : null}
           {tab === 'titles' ? <SeoTitlesTab {...fields} /> : null}
-          {tab === 'robots' ? (
-            <SeoRobotsTab
-              {...fields}
-              channels={Object.keys(settings.robots_txt).filter((key) => key !== 'default')}
-            />
-          ) : null}
-          {tab === 'sitemaps' ? <SeoSitemapsTab {...fields} /> : null}
+          {tab === 'robots' ? <SeoRobotsTab {...perChannel} /> : null}
+          {tab === 'sitemaps' ? <SeoSitemapsTab {...perChannel} /> : null}
           {tab === 'structured' ? <SeoStructuredTab {...fields} /> : null}
         </fieldset>
       </SettingsForm>

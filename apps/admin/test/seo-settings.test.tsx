@@ -2,7 +2,7 @@ import { SAMPLE_SEO_SETTINGS } from '@commerce/contracts';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { renderDashboard } from './dashboard-fixture';
+import { contextFor, renderDashboard } from './dashboard-fixture';
 import {
   robotsWarnings,
   seoPatchOf as patchOf,
@@ -90,6 +90,48 @@ describe('SEO settings form', () => {
     expect(patch.sitemap_config.default.entity_types['product']).toMatchObject({ priority: 0.9 });
   });
 
+  it('stores only what a channel does differently (F21.9)', () => {
+    const settings = {
+      ...SETTINGS,
+      robots_txt: { default: 'User-agent: *', pl: 'User-agent: *\nDisallow: /pl' },
+      sitemap_config: {
+        default: { exclude_paths: ['/internal'], entity_types: { brand: { enabled: false } } },
+        channels: {
+          pl: { enabled: false, max_urls_per_file: 500 },
+          gone: { enabled: false },
+        },
+      },
+    };
+    const untouched = patchOf(valuesOf(settings, ['pl', 'eu']), settings);
+    expect(untouched.robots_txt).toEqual(settings.robots_txt);
+    expect(untouched.sitemap_config.channels).toEqual(settings.sitemap_config.channels);
+
+    const values = valuesOf(settings, ['pl', 'eu']);
+    const { pl, eu } = values.channels;
+    if (!pl || !eu) throw new Error('channels missing');
+    expect(eu.sitemap).toMatchObject({ exclude_paths: '/internal', max_urls: '' });
+    expect(eu.sitemap.types.brand.enabled).toBe(false);
+    pl.robots = '';
+    pl.sitemap.enabled = true;
+    eu.robots = 'User-agent: *\nDisallow: /eu';
+    eu.sitemap.types.brand.enabled = true;
+    eu.sitemap.types.page.priority = '0.3';
+    eu.sitemap.exclude_paths = '';
+    const patch = patchOf(values, settings);
+    expect(patch.robots_txt).toEqual({
+      default: 'User-agent: *',
+      eu: 'User-agent: *\nDisallow: /eu',
+    });
+    expect(patch.sitemap_config.channels).toEqual({
+      pl: { max_urls_per_file: 500 },
+      eu: {
+        entity_types: { brand: { enabled: true }, page: { priority: 0.3 } },
+        exclude_paths: [],
+      },
+      gone: { enabled: false },
+    });
+  });
+
   it('flags lines that are not robots.txt directives (BR-F21-55)', () => {
     expect(robotsWarnings('User-agent: *\n# note\n\nDisalow /x\nNoindex: /y\nAllow: /')).toEqual([
       4, 5,
@@ -175,6 +217,35 @@ describe('Settings › SEO', () => {
     expect(calls.find((call) => call.method === 'PATCH')?.body).toMatchObject({
       robots_txt: { default: 'User-agent: *\nDisalow /x' },
     });
+  });
+
+  it('switches the sitemaps of one channel off (F21.9)', async () => {
+    const user = userEvent.setup();
+    const calls: Call[] = [];
+    const permissions = ['seo:read', 'seo:write'];
+    const context = contextFor('env_prod', permissions);
+    const [first] = context.channels;
+    if (!first) throw new Error('no channel');
+    render('?tab=sitemaps', permissions, calls, ({ url }) =>
+      url.startsWith('/env/api/dashboard/context')
+        ? json(200, {
+            ...context,
+            channels: [first, { ...first, id: 'chn_eu', name: 'Europe', slug: 'eu' }],
+          })
+        : undefined,
+    );
+    await user.click(await screen.findByRole('combobox', { name: 'Channel' }));
+    const options = await screen.findAllByRole('option');
+    expect(options[0]?.textContent).toBe('All channels');
+    await user.click(options[2] as HTMLElement);
+    await user.click(await screen.findByRole('switch', { name: 'Publish sitemaps' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('SEO settings saved.');
+    const sent = calls.find((call) => call.method === 'PATCH')?.body as {
+      sitemap_config: { default: object; channels: object };
+    };
+    expect(sent.sitemap_config.default).toMatchObject({ enabled: true });
+    expect(sent.sitemap_config.channels).toEqual({ eu: { enabled: false } });
   });
 
   it('is read-only without seo:write', async () => {

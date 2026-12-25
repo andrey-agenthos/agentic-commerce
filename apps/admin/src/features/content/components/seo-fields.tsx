@@ -5,6 +5,7 @@ import {
   type Control,
   type FieldPath,
   type FieldPathValue,
+  type FieldValues,
 } from 'react-hook-form';
 import { useT } from '../../../shared/i18n';
 import { TokenField } from '../../../shared/inputs';
@@ -21,9 +22,14 @@ export type SeoTabProps = {
   disabled: boolean;
 };
 
-type Path<V> = {
-  [K in FieldPath<SeoValues>]: FieldPathValue<SeoValues, K> extends V ? K : never;
-}[FieldPath<SeoValues>];
+type PathIn<T extends FieldValues, V, K extends FieldPath<T> = FieldPath<T>> = K extends unknown
+  ? FieldPathValue<T, K> extends V
+    ? K
+    : never
+  : never;
+/** The fields with a value of type V, those of a channel included. */
+type Path<V> =
+  PathIn<SeoValues, V> | `channels.${string}.${PathIn<SeoValues['channels'][string], V>}`;
 
 type FieldProps<V> = {
   control: Control<SeoValues>;

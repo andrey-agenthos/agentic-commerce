@@ -6,6 +6,7 @@ import {
   SITEMAP_CONFIG_TYPE_VALUES,
   type SITEMAP_CHANGEFREQ_VALUES,
   type SeoSettings,
+  type SitemapConfigLevel,
 } from '@commerce/contracts';
 
 export const SEO_TABS = ['general', 'urls', 'titles', 'robots', 'sitemaps', 'structured'] as const;
@@ -77,20 +78,23 @@ export type SeoValues = {
     (typeof SEO_DELETED_ENTITY_BEHAVIORS)[number]
   >;
   robots: string;
-  sitemap: {
-    enabled: boolean;
-    max_urls: string;
-    types: Record<SitemapType, { enabled: boolean; priority: string; changefreq: Changefreq | '' }>;
-    custom_urls: string;
-    exclude_paths: string;
-  };
+  sitemap: SitemapValues;
+  /** What a channel sees, by its slug. An empty text or select: as in all channels. */
+  channels: Record<string, { robots: string; sitemap: SitemapValues }>;
+};
+export type SitemapValues = {
+  enabled: boolean;
+  max_urls: string;
+  types: Record<SitemapType, { enabled: boolean; priority: string; changefreq: Changefreq | '' }>;
+  custom_urls: string;
+  exclude_paths: string;
 };
 
 const defaultOf = (map: Record<string, Record<string, string>>, key: string) =>
   map[key]?.['default'] ?? '';
 
 /** The form's values from the saved settings (the `default` locale of each map). */
-export function valuesOf(settings: SeoSettings): SeoValues {
+export function valuesOf(settings: SeoSettings, channelSlugs: readonly string[] = []): SeoValues {
   const org = settings.organization;
   const record = <K extends string, V>(keys: readonly K[], value: (key: K) => V) =>
     Object.fromEntries(keys.map((key) => [key, value(key)])) as Record<K, V>;
@@ -135,15 +139,27 @@ export function valuesOf(settings: SeoSettings): SeoValues {
       (key) => settings.deleted_entity_behavior[key] ?? 'gone',
     ),
     robots: settings.robots_txt['default'] ?? '',
-    sitemap: sitemapValuesOf(settings),
+    sitemap: sitemapValuesOf(settings.sitemap_config.default ?? {}),
+    channels: record(channelSlugs, (slug) => ({
+      robots: settings.robots_txt[slug] ?? '',
+      sitemap: sitemapValuesOf(
+        settings.sitemap_config.channels?.[slug] ?? {},
+        settings.sitemap_config.default,
+      ),
+    })),
   };
 }
 
-/** The `default` level of the sitemap config; channel overrides stay as stored. */
-function sitemapValuesOf(settings: SeoSettings): SeoValues['sitemap'] {
-  const level = settings.sitemap_config.default ?? {};
+/**
+ * One level of the sitemap config. A channel's level is shown over the `inherited` one; its
+ * numbers and frequencies stay empty when the channel has none of its own.
+ */
+function sitemapValuesOf(
+  level: SitemapConfigLevel,
+  inherited: SitemapConfigLevel = {},
+): SitemapValues {
   return {
-    enabled: level.enabled ?? true,
+    enabled: level.enabled ?? inherited.enabled ?? true,
     max_urls: level.max_urls_per_file === undefined ? '' : String(level.max_urls_per_file),
     types: Object.fromEntries(
       SITEMAP_CONFIG_TYPE_VALUES.map((type) => {
@@ -151,49 +167,140 @@ function sitemapValuesOf(settings: SeoSettings): SeoValues['sitemap'] {
         return [
           type,
           {
-            enabled: own.enabled ?? true,
+            enabled: own.enabled ?? inherited.entity_types?.[type]?.enabled ?? true,
             priority: own.priority === undefined ? '' : String(own.priority),
             changefreq: own.changefreq ?? '',
           },
         ];
       }),
-    ) as SeoValues['sitemap']['types'],
-    custom_urls: (level.custom_urls ?? []).map((url) => url.path).join('\n'),
-    exclude_paths: (level.exclude_paths ?? []).join('\n'),
+    ) as SitemapValues['types'],
+    custom_urls: (level.custom_urls ?? inherited.custom_urls ?? [])
+      .map((url) => url.path)
+      .join('\n'),
+    exclude_paths: (level.exclude_paths ?? inherited.exclude_paths ?? []).join('\n'),
   };
 }
 
-function sitemapPatchOf(values: SeoValues['sitemap'], settings: SeoSettings) {
-  const level = settings.sitemap_config.default ?? {};
+function sitemapLevelOf(values: SitemapValues, stored: SitemapConfigLevel) {
   const number = (value: string) => {
     const parsed = Number(value.replace(',', '.'));
     return value.trim() === '' || Number.isNaN(parsed) ? undefined : parsed;
   };
   // Custom URLs keep the priority and frequency stored for their path.
-  const stored = new Map((level.custom_urls ?? []).map((url) => [url.path, url]));
+  const urls = new Map((stored.custom_urls ?? []).map((url) => [url.path, url]));
   return {
-    ...settings.sitemap_config,
-    default: {
-      ...level,
-      enabled: values.enabled,
-      max_urls_per_file: number(values.max_urls),
-      entity_types: Object.fromEntries(
-        SITEMAP_CONFIG_TYPE_VALUES.map((type) => {
-          const own = values.types[type];
-          return [
-            type,
-            {
-              enabled: own.enabled,
-              priority: number(own.priority),
-              changefreq: own.changefreq === '' ? undefined : own.changefreq,
-            },
-          ];
-        }),
-      ),
-      custom_urls: lines(values.custom_urls).map((path) => stored.get(path) ?? { path }),
-      exclude_paths: lines(values.exclude_paths),
-    },
+    ...stored,
+    enabled: values.enabled,
+    max_urls_per_file: number(values.max_urls),
+    entity_types: Object.fromEntries(
+      SITEMAP_CONFIG_TYPE_VALUES.map((type) => {
+        const own = values.types[type];
+        return [
+          type,
+          {
+            enabled: own.enabled,
+            priority: number(own.priority),
+            changefreq: own.changefreq === '' ? undefined : own.changefreq,
+          },
+        ];
+      }),
+    ),
+    custom_urls: lines(values.custom_urls).map((path) => urls.get(path) ?? { path }),
+    exclude_paths: lines(values.exclude_paths),
   };
+}
+
+/** Without the keys that hold nothing; undefined when none is left. */
+function compact<T extends object>(value: T): T | undefined {
+  const kept = Object.entries(value).filter(([, held]) => held !== undefined);
+  return kept.length === 0 ? undefined : (Object.fromEntries(kept) as T);
+}
+
+/**
+ * Only what a channel sets differently is stored, so it keeps following the settings of all
+ * channels in the rest: an untouched field stays as stored, one set back to the value of all
+ * channels is dropped.
+ */
+function channelLevelOf(
+  values: SitemapValues,
+  shared: SitemapValues,
+  settings: SeoSettings,
+  slug: string,
+): SitemapConfigLevel | undefined {
+  const inherited = settings.sitemap_config.default ?? {};
+  const stored = settings.sitemap_config.channels?.[slug] ?? {};
+  const before = sitemapValuesOf(stored, inherited);
+  const next = sitemapLevelOf(values, {
+    custom_urls: stored.custom_urls ?? inherited.custom_urls,
+  });
+  const own = <V, S>(now: V, old: V, all: V, held: S, changed: S) =>
+    now === old ? held : now === all ? undefined : changed;
+  return compact({
+    ...stored,
+    enabled: own(values.enabled, before.enabled, shared.enabled, stored.enabled, next.enabled),
+    max_urls_per_file: next.max_urls_per_file,
+    entity_types: compact(
+      Object.fromEntries(
+        SITEMAP_CONFIG_TYPE_VALUES.map((type) => [
+          type,
+          compact({
+            ...next.entity_types[type],
+            enabled: own(
+              values.types[type].enabled,
+              before.types[type].enabled,
+              shared.types[type].enabled,
+              stored.entity_types?.[type]?.enabled,
+              values.types[type].enabled,
+            ),
+          }),
+        ]),
+      ),
+    ),
+    custom_urls: own(
+      values.custom_urls,
+      before.custom_urls,
+      shared.custom_urls,
+      stored.custom_urls,
+      next.custom_urls,
+    ),
+    exclude_paths: own(
+      values.exclude_paths,
+      before.exclude_paths,
+      shared.exclude_paths,
+      stored.exclude_paths,
+      next.exclude_paths,
+    ),
+  });
+}
+
+function sitemapPatchOf(values: SeoValues, settings: SeoSettings) {
+  const config = settings.sitemap_config;
+  // Settings of channels that are not in the form stay as stored.
+  const channels: Record<string, SitemapConfigLevel> = Object.fromEntries([
+    ...Object.entries(config.channels ?? {}).filter(([slug]) => !(slug in values.channels)),
+    ...Object.entries(values.channels).flatMap(([slug, own]) => {
+      const level = channelLevelOf(own.sitemap, values.sitemap, settings, slug);
+      return level === undefined ? [] : [[slug, level] as const];
+    }),
+  ]);
+  return {
+    default: sitemapLevelOf(values.sitemap, config.default ?? {}),
+    ...(Object.keys(channels).length === 0 ? {} : { channels }),
+  };
+}
+
+function robotsPatchOf(values: SeoValues, settings: SeoSettings): Record<string, string> {
+  const texts = {
+    ...settings.robots_txt,
+    default: values.robots,
+    ...Object.fromEntries(Object.entries(values.channels).map(([slug, own]) => [slug, own.robots])),
+  };
+  return Object.fromEntries(
+    Object.entries(texts).flatMap(([key, value]) => {
+      const kept = text(value);
+      return kept === undefined ? [] : [[key, kept]];
+    }),
+  );
 }
 
 const text = (value: string) => {
@@ -272,7 +379,7 @@ export function patchOf(values: SeoValues, settings: SeoSettings) {
     breadcrumbs: { ...settings.breadcrumbs, include_home: values.breadcrumbs_home },
     auto_redirect_on_slug_change: values.auto_redirect,
     deleted_entity_behavior: values.deleted,
-    robots_txt: withDefault(settings.robots_txt, values.robots),
-    sitemap_config: sitemapPatchOf(values.sitemap, settings),
+    robots_txt: robotsPatchOf(values, settings),
+    sitemap_config: sitemapPatchOf(values, settings),
   };
 }

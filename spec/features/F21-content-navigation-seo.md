@@ -1505,6 +1505,14 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
 - *Removing:* `page_type.unassign_attributes` answers `CONFIRMATION_REQUIRED` with `details.affected_pages` while pages hold values, and deletes them with `confirm_value_loss: true`. `page_type.delete` with `delete_pages` deletes the values of the pages it removes.
 - *References to pages* keep the title and slug of the page they point at: a renamed page refreshes them in the same transaction.
 
+**F21.12 as built, part 1 (attributes and translation mode).**
+
+- *Page editor:* the attributes of the content model are edited with the F06 renderer (§12.4 of F06), in the cards of their groups. A save sends only what changed. An attribute that stops publishing is marked on its row. **Edit attributes** (with `page_types:write`) opens the attributes of the model in a dialog over the page; unsaved input stays.
+- *Content model:* its dialog has an attributes button with the count. The attributes dialog lists them with group, required (as the attribute, yes, no), the role of §5.1.1 (only roles that fit the input type), filter in the shop, order and remove. An attribute is added from the list or created in place. Every change saves at once. Removing one that pages hold values of asks first, with the number of pages.
+- *Translation mode:* the language in the header (`?locale=`) switches the editor to a translation: the original on the left, the translated title, slug, content, excerpt and SEO texts on the right, with **Copy the original** per field. It saves as a draft or published (`page.translate`, `translations:write`) and shows when the original changed since. The page itself keeps its unsaved input; an unsaved translation asks before the language changes.
+- *Visibility:* a card with the publication date, the take-down date, the channels and, for hierarchical models, the parent page. **Publish** uses a saved date ahead (scheduled), otherwise publishes now. The sharing image and the canonical URL are with the SEO fields. A save sends only the settings that changed. The settings are cards under the content, not a sidebar.
+- *Not built:* translation of text attributes of a page (F06 translates choices only), machine translation, attribute columns and filters of the pages list, keywords, structured data overrides, metadata and the snippet preview.
+
 **F21.2 as built (attribute assignment and starters).** Completes the page type part of F21.3's MVP:
 - *Table:* `page_type_attribute` with every §5.2 column.
 - *Admin:*
@@ -1522,7 +1530,6 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
   - A template whose page type slug exists is skipped and reported (`skipped[]` with `reason: exists`).
   - Role maps: `blog_post` maps author, image, tags, category and reading time. `store_location` maps the address, geo, telephone and opening-hours roles.
 - *Dashboard:* the Content models list has the Attributes column and **Install starter models** (§12.1): a modal with a checkbox card per template; templates whose slug exists show "Installed". Skipped templates are reported in toasts. The button needs `page_types:write` and `attributes:write`.
-- *Deferred:* the editors of page attribute values in the dashboard (F21.12).
 
 **F21.4 as built, MVP part (phase 1B).** SEO settings, URL patterns and title templates:
 - *Table:* `seo_settings` with every §5.9 column; the row is written on the first update and the column defaults apply until then.
@@ -1629,7 +1636,7 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
   - a type off: no files of that type; `home` off removes the home page from the `custom` file, custom URLs stay;
   - custom URLs come after the home page in the `custom` file, with their own priority and frequency;
   - exclusions match the default-locale path (channel templates applied, no locale prefix).
-- *Dashboard:* Settings › SEO › Robots.txt edits the `default` text (channel texts stored through the API are kept and listed); Settings › SEO › Sitemaps edits the `default` level (on/off, URLs per file, per type on/off, priority and frequency, extra URLs one path per line, exclusions). Per-channel editing, page-type inclusion, `exclude_out_of_stock`, images and alternates, cached files and the URL list per channel wait.
+- *Dashboard:* Settings › SEO › Robots.txt edits the `default` text; Settings › SEO › Sitemaps edits the `default` level (on/off, URLs per file, per type on/off, priority and frequency, extra URLs one path per line, exclusions). With two channels or more, a channel can be chosen on both tabs: it shows what applies there and stores only what differs, so the channel keeps following the `default` level in the rest. Page-type inclusion, `exclude_out_of_stock`, images and alternates, cached files and the URL list per channel wait.
 
 **F21.14 as built, part 1 (redirect import and bulk actions, go-live).** The old shop's URLs move over before F23 exists:
 - *Operations:* `url_redirect.bulk_create` (`POST /url-redirect/bulk-create`, ≤ 100 items with the `url_redirect.create` fields, `on_conflict: skip | update | error` (default `error`), `origin: manual | import`) answers per item `{index, status: created | updated | skipped | failed, redirect_id, error {code, field, message}}`; each item runs in its own savepoint with the §8.4.4 rules, and a conflict is an enabled exact redirect of the same normalized source, channel and locale. `url_redirect.bulk_delete`, `bulk_enable` and `bulk_disable` take `ids[≤100]` and answer `{done, errors[{id, code, message}]}`; enabling re-checks uniqueness and loops as `url_redirect.update` does, disabling sets `disabled_reason = manual`. The §9.4 `filter` form (→ F23 bulk job) waits for F23.
