@@ -88,7 +88,11 @@ describe('dashboard.navigation (F25 8.1)', () => {
       environment,
       principal: principalWith('analytics:read', 'reports:read', 'checkouts:read'),
     });
-    expect(all.sections.map((section) => section.key)).toEqual(['home', 'settings']);
+    expect(all.sections.map((section) => section.key)).toEqual(['home', 'analytics', 'settings']);
+    // Search insights (F22.10) is the only built page of Analytics so far.
+    expect(
+      labels(all.sections.find((section) => section.key === 'analytics')?.items ?? []),
+    ).toEqual(['search_insights']);
     // Reviews is built (F14.13): it shows once the user may read reviews.
     const reviews = await createNavigationService({ sources: sources() }).resolve({
       environment,
