@@ -47,12 +47,13 @@ export class DatabaseCatalogSettings implements CatalogSettingsReader {
 // ---------------------------------------------------------------------------------------------
 // F06 assignment service (F06.6, not built yet): the interface F07 builds against (F06 §8.1, §8.5)
 
-export type AttributeOwner = { kind: 'product' | 'variant'; id: string };
+/** `page` is F21's: pages hold values through the same service (F06 §8.1). */
+export type AttributeOwner = { kind: 'product' | 'variant' | 'page'; id: string };
 export type AttributeEntry = { attribute: string } & Record<string, unknown>;
 
 /** One effectively required attribute an owner holds no value for (F06 §8.5). */
 export type MissingAttribute = {
-  /** The raw uuid of the product or variant. */
+  /** The raw uuid of the product, variant or page. */
   owner: AttributeOwner;
   attribute: string;
   slug: string;

@@ -16,6 +16,7 @@ import {
 import { db, eq, newId, schema, sql } from '@commerce/db';
 import { BLOCK_TYPES } from '@commerce/rich-text';
 import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
+import { purgeReferenceTargets } from '../attributes/references.js';
 import { diffFields, emit, environmentOf, invalid, writeAudit } from '../attributes/support.js';
 import { freeSlug, slugBase } from '../attributes/rules.js';
 import { uniqueViolation } from '../brands/brand.handlers.js';
@@ -44,6 +45,7 @@ import {
   resolveRoles,
   unassign,
 } from './page-type-attributes.js';
+import { dropValues } from './page-attributes.js';
 import type { ContentDependencies } from './ports.js';
 
 // F21 §9.1 page types (slice F21.3, MVP part) and their attributes (F21.2).
@@ -435,9 +437,13 @@ export function pageTypeHandlers(deps: ContentDependencies, handlers: OperationH
     unassignAttributes: (async (input, context) => {
       const environment = environmentOf(context);
       const current = await findPageType(environment.id, input.id, { lock: true, field: 'id' });
-      // BR-F21-02: no page holds attribute values before F06 `page_attribute_value` exists, so
-      // `confirm_value_loss` is never needed yet.
       const removed = new Set(await unassign(reader, context, current.id, input.attribute_ids));
+      await dropValues(
+        deps.attributes,
+        current.id,
+        [...removed],
+        input.confirm_value_loss === true,
+      );
       const roles = Object.fromEntries(
         Object.entries(current.role_attribute_map).filter(([, id]) => !removed.has(id)),
       );
@@ -491,6 +497,9 @@ export function pageTypeHandlers(deps: ContentDependencies, handlers: OperationH
       }
       const located = await pathsOfType(environment.id, row.id);
       await redirectLostPages(context, deps, located, { parentId: null, deleted: true });
+      const ids = pages.map((page) => page.id);
+      await deps.attributes.deleteHeld('page', ids, null);
+      await purgeReferenceTargets({ ...context, environmentId: environment.id }, 'page', ids);
       await db.delete(schema.page).where(eq(schema.page.page_type_id, row.id));
       const snapshot = await present(row);
       await db.delete(schema.pageType).where(eq(schema.pageType.id, row.id));

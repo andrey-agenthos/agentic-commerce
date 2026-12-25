@@ -341,30 +341,49 @@ export async function storefrontAttributesOf(
 ): Promise<StorefrontAttribute[]> {
   const info = await loadOwner(owner);
   if (!info) return [];
-  const allowed = await allowedAttributes(owner.kind, info.typeId);
+  const found = await storefrontAttributesByOwner(
+    deps,
+    owner.kind,
+    info.typeId,
+    [owner.id],
+    options,
+  );
+  return found.get(owner.id) ?? [];
+}
+
+/** The same for several owners of one type, in one set of reads; owners without values are left out. */
+export async function storefrontAttributesByOwner(
+  deps: AttributeDependencies,
+  kind: AttributeOwner['kind'],
+  typeId: string,
+  ownerIds: readonly string[],
+  options: StorefrontOptions = OPTIONS,
+): Promise<Map<string, StorefrontAttribute[]>> {
+  const out = new Map<string, StorefrontAttribute[]>();
+  if (ownerIds.length === 0) return out;
+  const allowed = await allowedAttributes(kind, typeId);
   const visible = [...allowed.values()]
     .filter(
       (entry) =>
-        entry.attribute.visible_in_storefront && entry.attribute.attribute_type === 'product_type',
+        entry.attribute.visible_in_storefront &&
+        entry.attribute.attribute_type === (kind === 'page' ? 'page_type' : 'product_type'),
     )
     .filter((entry) => !options.onlySelection || entry.selection)
     .sort((a, b) => a.sort - b.sort);
-  if (visible.length === 0) return [];
-  const held = (
-    await heldRows(
-      owner.kind,
-      [owner.id],
-      visible.map((entry) => entry.attribute.id),
-    )
-  ).get(owner.id);
-  const rows = held ?? [];
+  if (visible.length === 0) return out;
+  const held = await heldRows(
+    kind,
+    ownerIds,
+    visible.map((entry) => entry.attribute.id),
+  );
+  const rows = [...held.values()].flat();
   const attributes = new Map(visible.map((entry) => [entry.attribute.id, entry.attribute]));
   const projector = await prepare(deps, options, attributes, rows);
   const texts = await attributeTexts(
     visible.map((entry) => entry.attribute.id),
     options.locale,
   );
-  const groupIds = await groupAssignments(owner.kind, info.typeId);
+  const groupIds = await groupAssignments(kind, typeId);
   // The override of the assignment, else the default group of the attribute: load both.
   const groups = await groupsOf(
     [
@@ -377,37 +396,40 @@ export async function storefrontAttributesOf(
     ],
     options.locale,
   );
-  const out: StorefrontAttribute[] = [];
-  for (const entry of visible) {
-    const attribute = entry.attribute;
-    const own = rows.filter((row) => row.attributeId === attribute.id);
-    const values = own.flatMap((row) => {
-      const element = elementOf(projector, attribute, row.value);
-      return element ? [element] : [];
-    });
-    if (values.length === 0) continue;
-    const groupId = groupIds.get(attribute.id) ?? attribute.attribute_group_id;
-    const group = groupId ? groups.get(groupId) : undefined;
-    const text = texts.get(attribute.id);
-    out.push({
-      attribute: {
-        slug: attribute.slug,
-        name: text?.name ?? attribute.name,
-        inputType: attribute.input_type,
-        group: group?.name ?? null,
-        groupInfo: group ?? null,
-        unit: attribute.unit,
-        helpText: text?.helpText ?? attribute.help_text,
-        ...(owner.kind === 'variant'
-          ? { isVariantSelection: entry.selection, selectionDisplay: null }
-          : {}),
-        required: entry.override ?? attribute.value_required,
-        keySpec: entry.keySpec,
-        badge: attribute.badge_in_storefront,
-      },
-      values: isMultiValued(attribute.input_type) ? values : values.slice(0, 1),
-      displayValue: displayOf(attribute, values),
-    });
+  for (const [ownerId, ownRows] of held) {
+    const list: StorefrontAttribute[] = [];
+    for (const entry of visible) {
+      const attribute = entry.attribute;
+      const own = ownRows.filter((row) => row.attributeId === attribute.id);
+      const values = own.flatMap((row) => {
+        const element = elementOf(projector, attribute, row.value);
+        return element ? [element] : [];
+      });
+      if (values.length === 0) continue;
+      const groupId = groupIds.get(attribute.id) ?? attribute.attribute_group_id;
+      const group = groupId ? groups.get(groupId) : undefined;
+      const text = texts.get(attribute.id);
+      list.push({
+        attribute: {
+          slug: attribute.slug,
+          name: text?.name ?? attribute.name,
+          inputType: attribute.input_type,
+          group: group?.name ?? null,
+          groupInfo: group ?? null,
+          unit: attribute.unit,
+          helpText: text?.helpText ?? attribute.help_text,
+          ...(kind === 'variant'
+            ? { isVariantSelection: entry.selection, selectionDisplay: null }
+            : {}),
+          required: entry.override ?? attribute.value_required,
+          keySpec: entry.keySpec,
+          badge: attribute.badge_in_storefront,
+        },
+        values: isMultiValued(attribute.input_type) ? values : values.slice(0, 1),
+        displayValue: displayOf(attribute, values),
+      });
+    }
+    if (list.length > 0) out.set(ownerId, list);
   }
   return out;
 }
@@ -417,9 +439,15 @@ export async function groupAssignments(
   kind: AttributeOwner['kind'],
   typeId: string,
 ): Promise<Map<string, string | null>> {
-  const table = kind === 'product' ? 'product_type_attribute' : 'product_type_variant_attribute';
+  const [table, type] =
+    kind === 'page'
+      ? ['page_type_attribute', 'page_type_id']
+      : [
+          kind === 'product' ? 'product_type_attribute' : 'product_type_variant_attribute',
+          'product_type_id',
+        ];
   const found = await db.execute<{ attribute_id: string; attribute_group_id: string | null }>(
-    sql`select attribute_id, attribute_group_id from ${sql.raw(table)} where product_type_id = ${typeId}`,
+    sql`select attribute_id, attribute_group_id from ${sql.raw(table)} where ${sql.raw(type)} = ${typeId}`,
   );
   return new Map(found.rows.map((row) => [row.attribute_id, row.attribute_group_id]));
 }

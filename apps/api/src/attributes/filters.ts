@@ -1,7 +1,7 @@
 import { decodePublicId } from '@commerce/contracts';
 import { sql, type SQL } from '@commerce/db';
 import type { AttributeFilter, AttributeFilters } from '../products/ports.js';
-import { assignmentTable } from './assignment-store.js';
+import { assignmentTable, type OwnerKind } from './assignment-store.js';
 
 /**
  * The attribute-value queries of the product and variant lists and of the facets (F06 §8.12.1),
@@ -74,7 +74,7 @@ function isVariantLevel(productId: SQL, filter: AttributeFilter): SQL {
 }
 
 /** Whether the owner holds a value that satisfies the filter. */
-function holds(owner: 'product' | 'variant', ownerId: SQL, filter: AttributeFilter): SQL {
+export function holds(owner: OwnerKind, ownerId: SQL, filter: AttributeFilter): SQL {
   const table = assignmentTable(owner);
   const exists = (extra: SQL) =>
     sql`exists (select 1 from ${table.name} x

@@ -18,6 +18,13 @@ import type { OperationContext, OperationHandlers } from '../gateway/handlers.js
 import type { LayoutStorefrontReads, StorefrontReadScope } from '../layouts/storefront-reads.js';
 import { resolveStorefrontChannel } from '../storefront/channel.js';
 import { channelUrls, type ChannelUrls, type EntityKind } from './entity-urls.js';
+import {
+  roleImages,
+  rolePage,
+  roleProperties,
+  roleText,
+  type Author,
+} from './page-structured-data.js';
 import { loadSeoSettings, presentSeoSettings } from './seo-settings.js';
 import { renderTemplate, templateFor, truncateWords } from './seo-templates.js';
 
@@ -420,6 +427,15 @@ async function loadSubject(loader: Loader, request: Request): Promise<Subject> {
             page.seo.og_image_asset_id,
           )
         : undefined;
+      const roleImage = roleImages(page, 'image')[0] ?? roleImages(page, 'photos')[0];
+      const image = ogImage
+        ? { asset_id: ogImage.id, url: ogImage.url }
+        : roleImage
+          ? { asset_id: null, url: roleImage }
+          : null;
+      const author = ARTICLE_TYPES.has(structured)
+        ? await authorOf(loader, page, scope, urls)
+        : null;
       const path = page.path ?? `/${page.slug}`;
       const ld: Json[] = [];
       const faq = faqItems(page.content);
@@ -443,7 +459,8 @@ async function loadSubject(loader: Loader, request: Request): Promise<Subject> {
             ...(article ? { headline: page.title } : { name: page.title }),
             ...(article && page.published_at ? { datePublished: page.published_at } : {}),
             ...(article ? { dateModified: page.updated_at } : {}),
-            ...(ogImage ? { image: ogImage.url } : {}),
+            ...(image ? { image: image.url } : {}),
+            ...roleProperties(structured, page, author),
           });
         }
       }
@@ -459,11 +476,17 @@ async function loadSubject(loader: Loader, request: Request): Promise<Subject> {
           title: page.title,
           page_type: page.page_type.name,
           parent: page.parent?.title ?? '',
+          ...Object.fromEntries(
+            page.attributes.map((entry) => [
+              `attribute:${entry.attribute.slug}`,
+              entry.values[0]?.name ?? '',
+            ]),
+          ),
         },
         path,
         canonical: page.seo.canonical_url,
         noindex: page.seo.noindex,
-        image: ogImage ? { asset_id: ogImage.id, url: ogImage.url } : null,
+        image,
         ogType: ARTICLE_TYPES.has(structured) ? 'article' : 'website',
         jsonLd: ld,
         trail: [
@@ -475,6 +498,30 @@ async function loadSubject(loader: Loader, request: Request): Promise<Subject> {
       };
     }
   }
+}
+
+/** §5.1.1 `author`: the referenced page (its title and address), or the text of another attribute. */
+async function authorOf(
+  loader: Loader,
+  page: StorefrontPage,
+  scope: StorefrontReadScope,
+  urls: ChannelUrls,
+): Promise<Author | null> {
+  const name = roleText(page, 'author');
+  if (name === null) return null;
+  const id = rolePage(page, 'author');
+  if (id === null) return { name, url: null };
+  const { path } = await loader.page(
+    { id, channel: scope.channel, locale: scope.locale },
+    scope.context,
+  );
+  return {
+    name,
+    url:
+      path !== null && urls.baseUrl !== null
+        ? `${urls.baseUrl}${urls.localize(path, scope.locale)}`
+        : null,
+  };
 }
 
 /** §8.5 title and description of a subject. */

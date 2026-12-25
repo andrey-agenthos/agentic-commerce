@@ -6,6 +6,7 @@ import {
   encodePublicId,
   resolveList,
   type ListSpec,
+  type Page,
   type contentDraftPage,
   type pageCreate,
   type pageDelete,
@@ -54,6 +55,7 @@ import {
   RESERVED_ROOT_SEGMENTS,
   slugChain,
 } from './pages.js';
+import { checkRequired, heldBy, refreshPageReferences } from './page-attributes.js';
 import type { ContentDependencies } from './ports.js';
 
 // F21 §9.2 pages (slice F21.3, MVP part).
@@ -63,7 +65,7 @@ type PageTypeRow = schema.PageTypeRow;
 type Insert = typeof schema.page.$inferInsert;
 type CreateInput = Parameters<OperationHandler<typeof pageCreate>>[0];
 type UpdateInput = Parameters<OperationHandler<typeof pageUpdate>>[0];
-type Warning = { code: string; field?: string; details?: Record<string, unknown> };
+type Warning = Page['warnings'][number];
 
 export const PAGE_CHANGE_FIELDS = [
   'title',
@@ -387,15 +389,23 @@ export function pageHandlers(deps: ContentDependencies) {
       throw uniqueViolation(error, 'slug');
     }
     if (!row) throw new ApiError({ code: 'INTERNAL' });
+    const values = await deps.attributes.set(
+      { kind: 'page', id: row.id },
+      input.attributes ?? [],
+      context,
+      { create: true },
+    );
+    warnings.push(...(await checkRequired(deps.attributes, row)));
     await writeAudit(deps.audit, context, {
       operation: 'page.create',
       action: 'create',
       resource: { type: 'page', id: row.id, display: row.title },
       after: row,
+      ...(Object.keys(values).length > 0 ? { context: { attributes: values } } : {}),
     });
-    await emit(context, 'page.created', row.id, await pageSnapshot(row));
+    await emit(context, 'page.created', row.id, await pageSnapshot(deps.attributes, row));
     await publicationEvents(undefined, row, context, now);
-    return (await presentPages([row], warnings, now))[0];
+    return (await presentPages(deps.attributes, [row], warnings, now))[0];
   }
 
   async function saveUpdate(input: UpdateInput, context: OperationContext) {
@@ -420,15 +430,34 @@ export function pageHandlers(deps: ContentDependencies) {
     const moves = changes.slug !== undefined || changes.path_ids !== undefined;
     const before = moves ? await pathsUnder(environment.id, current.id) : null;
     const updated = await write(current, changes, context);
-    const diff = diffFields(current, updated, PAGE_CHANGE_FIELDS);
+    const values =
+      input.attributes === undefined
+        ? {}
+        : await deps.attributes.set({ kind: 'page', id: updated.id }, input.attributes, context);
+    warnings.push(...(await checkRequired(deps.attributes, updated)));
+    if (changes.title !== undefined || changes.slug !== undefined) {
+      await refreshPageReferences(context, updated);
+    }
+    const attributesChanged = Object.keys(values).length > 0;
+    const diff = {
+      ...diffFields(current, updated, PAGE_CHANGE_FIELDS),
+      ...(attributesChanged ? { attributes: [null, values] as [unknown, unknown] } : {}),
+    };
     await writeAudit(deps.audit, context, {
       operation: 'page.update',
       action: 'update',
       resource: { type: 'page', id: updated.id, display: updated.title },
       before: current,
       after: updated,
+      ...(attributesChanged ? { context: { attributes: values } } : {}),
     });
-    await emit(context, 'page.updated', updated.id, await pageSnapshot(updated), diff);
+    await emit(
+      context,
+      'page.updated',
+      updated.id,
+      await pageSnapshot(deps.attributes, updated),
+      diff,
+    );
     await publicationEvents(current, updated, context, now);
     if (changes.path_ids !== undefined) await moveChildren(updated);
     if (before !== null) {
@@ -440,7 +469,7 @@ export function pageHandlers(deps: ContentDependencies) {
         changes.path_ids === undefined ? 'auto_slug_change' : 'auto_path_change',
       );
     }
-    return (await presentPages([updated], warnings, now))[0];
+    return (await presentPages(deps.attributes, [updated], warnings, now))[0];
   }
 
   async function write(current: PageRow, changes: Partial<Insert>, context: OperationContext) {
@@ -501,7 +530,7 @@ export function pageHandlers(deps: ContentDependencies) {
     get: (async (input, context) => {
       const environment = environmentOf(context);
       const row = await findPage(environment.id, input.id, { trashed: 'include' });
-      const [page] = await presentPages([row]);
+      const [page] = await presentPages(deps.attributes, [row]);
       if (!page) throw new ApiError({ code: 'INTERNAL' });
       return page;
     }) satisfies OperationHandler<typeof pageGet>,
@@ -516,6 +545,7 @@ export function pageHandlers(deps: ContentDependencies) {
         sort: list.sort,
         state: input.state ?? null,
         include_trashed: input.include_trashed ?? false,
+        attributes: input.attributes ?? null,
       };
       const after = list.after ? context.cursors.verify(list.after, cursorQuery) : undefined;
       const search = list.search
@@ -528,9 +558,10 @@ export function pageHandlers(deps: ContentDependencies) {
             ? sql`true`
             : sql`deleted_at is null`;
       const where = sql`environment_id = ${environment.id}
-        and ${predicateToSql(list.filter, FILTER_COLUMNS)} and ${search} and ${state}`;
+        and ${predicateToSql(list.filter, FILTER_COLUMNS)} and ${search} and ${state}
+        and ${heldBy(input.attributes)}`;
       const found = await db.execute<PageRow & { title_key: string }>(sql`
-        select *, lower(title) as title_key from page
+        select *, lower(title) as title_key from page p
         where ${where} and ${after ? keysetWhere(list.sort, after, SORT_COLUMNS) : sql`true`}
         order by ${orderBy(list.sort, SORT_COLUMNS)}
         limit ${list.first + 1}`);
@@ -546,7 +577,7 @@ export function pageHandlers(deps: ContentDependencies) {
       let total: number | undefined;
       if (list.includeTotal) {
         const counted = await db.execute<{ n: string }>(
-          sql`select count(*)::text as n from page where ${where}`,
+          sql`select count(*)::text as n from page p where ${where}`,
         );
         total = Number(counted.rows[0]?.n ?? 0);
       }
@@ -561,7 +592,7 @@ export function pageHandlers(deps: ContentDependencies) {
         deleted_at: row.deleted_at === null ? null : new Date(row.deleted_at),
       }));
       return {
-        items: await presentPages(rows),
+        items: await presentPages(deps.attributes, rows),
         page_info: page.page_info,
         ...(total === undefined ? {} : { total_count: total }),
       };
@@ -591,6 +622,7 @@ export function pageHandlers(deps: ContentDependencies) {
       );
       if (current.first_published_at !== null) delete dates.first_published_at;
       const updated = await write(current, dates, context);
+      await checkRequired(deps.attributes, updated);
       await writeAudit(deps.audit, context, {
         operation: 'page.publish',
         action: 'update',
@@ -602,11 +634,11 @@ export function pageHandlers(deps: ContentDependencies) {
         context,
         'page.updated',
         updated.id,
-        await pageSnapshot(updated),
+        await pageSnapshot(deps.attributes, updated),
         diffFields(current, updated, PAGE_CHANGE_FIELDS),
       );
       await publicationEvents(current, updated, context, now);
-      const [page] = await presentPages([updated], [], now);
+      const [page] = await presentPages(deps.attributes, [updated], [], now);
       if (!page) throw new ApiError({ code: 'INTERNAL' });
       return page;
     }) satisfies OperationHandler<typeof pagePublish>,
@@ -635,11 +667,11 @@ export function pageHandlers(deps: ContentDependencies) {
         context,
         'page.updated',
         updated.id,
-        await pageSnapshot(updated),
+        await pageSnapshot(deps.attributes, updated),
         diffFields(current, updated, PAGE_CHANGE_FIELDS),
       );
       await publicationEvents(current, updated, context, now);
-      const [page] = await presentPages([updated], [], now);
+      const [page] = await presentPages(deps.attributes, [updated], [], now);
       if (!page) throw new ApiError({ code: 'INTERNAL' });
       return page;
     }) satisfies OperationHandler<typeof pageUnpublish>,
@@ -720,10 +752,10 @@ export function pageHandlers(deps: ContentDependencies) {
         context,
         'page.updated',
         updated.id,
-        await pageSnapshot(updated),
+        await pageSnapshot(deps.attributes, updated),
         diffFields(current, updated, PAGE_CHANGE_FIELDS),
       );
-      const [page] = await presentPages([updated]);
+      const [page] = await presentPages(deps.attributes, [updated]);
       if (!page) throw new ApiError({ code: 'INTERNAL' });
       return page;
     }) satisfies OperationHandler<typeof pageRestore>,

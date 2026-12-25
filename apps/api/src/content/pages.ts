@@ -9,7 +9,9 @@ import {
 } from '@commerce/contracts';
 import { and, db, eq, inArray, isNull, schema, sql } from '@commerce/db';
 import { notFound } from '../attributes/support.js';
+import { assignedToPages } from './page-attributes.js';
 import { assignedRows, presentAssignment, presentRoles } from './page-type-attributes.js';
+import type { PageAttributes } from './ports.js';
 
 // F21 page types and pages (slice F21.3, MVP part): lookups, paths, computed state, presentation.
 
@@ -235,6 +237,7 @@ export async function presentPageTypes(rows: readonly PageTypeRow[]): Promise<Pa
 }
 
 export async function presentPages(
+  attributes: PageAttributes,
   rows: readonly PageRow[],
   warnings: Page['warnings'] = [],
   now = new Date(),
@@ -259,6 +262,7 @@ export async function presentPages(
     list.push(t);
     byPage.set(t.page_id, list);
   }
+  const assigned = await assignedToPages(attributes, rows);
   const out: Page[] = [];
   for (const row of rows) {
     const type = typeById.get(row.page_type_id);
@@ -293,6 +297,7 @@ export async function presentPages(
         structured_data_overrides: row.structured_data_overrides,
       },
       external_reference: row.external_reference,
+      attributes: assigned.get(row.id) ?? [],
       translations: (byPage.get(row.id) ?? []).map((t) => ({
         locale: t.locale,
         title: t.title,
@@ -319,8 +324,8 @@ export async function presentPages(
 }
 
 /** §10.1 page snapshot: no translations, warnings or private metadata; big content dropped. */
-export async function pageSnapshot(row: PageRow) {
-  const [presented] = await presentPages([row]);
+export async function pageSnapshot(attributes: PageAttributes, row: PageRow) {
+  const [presented] = await presentPages(attributes, [row]);
   if (!presented) throw new ApiError({ code: 'INTERNAL' });
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- left out of events
   const { translations: _t, warnings: _w, private_metadata: _p, ...rest } = presented;

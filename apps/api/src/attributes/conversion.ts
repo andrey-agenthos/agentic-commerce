@@ -2,8 +2,15 @@ import { ApiError, attributeError, encodePublicId } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import { randomUUID } from 'node:crypto';
 import type { OperationContext } from '../gateway/handlers.js';
-import { uuidArray, refreshUsage } from './assignment-store.js';
-import { applyUniqueness } from './owned.js';
+import {
+  assignmentTable,
+  heldUsage,
+  OWNER_KINDS,
+  refreshUsage,
+  uuidArray,
+  type OwnerKind,
+} from './assignment-store.js';
+import { applyUniqueness, ownerOfRow, publicOwner } from './owned.js';
 import type { AttributeDependencies } from './ports.js';
 import { valueSourceHash } from './present.js';
 import {
@@ -63,7 +70,6 @@ export const conversionAllowed = (from: InputType, to: InputType): boolean =>
 /** §8.10 "any value type an owner can hold": choices live in shared rows, the rest in owned rows. */
 const CHOICE: readonly InputType[] = ['dropdown', 'multiselect', 'swatch'];
 const MAX_VALUES_PER_ATTRIBUTE = 10_000;
-const OWNER_PREFIX = { product: 'prd', variant: 'var' } as const;
 const CHUNK = 2000;
 const MAX_NUMERIC_WHOLE_DIGITS = 14;
 const PLACEHOLDER_SWATCH = '#CCCCCC';
@@ -78,10 +84,11 @@ export type ConversionOptions = {
 export type ConversionPlan = {
   blocking: Issue[];
   warnings: Issue[];
-  /** Assignments (product and variant rows) the conversion touches. */
+  /** Assignments (product, variant and page rows) the conversion touches. */
   assignments: number;
   products: number;
   variants: number;
+  pages: number;
   published: number;
   /** The new `input_config`, when the plan is not blocked by it. */
   config: Record<string, unknown>;
@@ -113,30 +120,6 @@ export function convertedConfig(
 // ---------------------------------------------------------------------------------------------
 // queries
 
-const ownerPublic = (kind: 'product' | 'variant', id: string) => ({
-  type: kind,
-  id: encodePublicId(OWNER_PREFIX[kind], id),
-});
-
-async function usageOf(attributeId: string) {
-  const used = await db.execute<{
-    products: number;
-    variants: number;
-    rows: number;
-    published: number;
-  }>(
-    sql`select
-      (select count(distinct product_id) from product_attribute_value where attribute_id = ${attributeId}::uuid)::int as products,
-      (select count(distinct variant_id) from variant_attribute_value where attribute_id = ${attributeId}::uuid)::int as variants,
-      ((select count(*) from product_attribute_value where attribute_id = ${attributeId}::uuid)
-        + (select count(*) from variant_attribute_value where attribute_id = ${attributeId}::uuid))::int as rows,
-      (select count(*) from product p where p.status = 'active' and p.id in (
-          select product_id from product_attribute_value where attribute_id = ${attributeId}::uuid
-          union select product_id from variant_attribute_value where attribute_id = ${attributeId}::uuid))::int as published`,
-  );
-  return used.rows[0] ?? { products: 0, variants: 0, rows: 0, published: 0 };
-}
-
 async function selectionTypes(attributeId: string): Promise<string[]> {
   const rows = await db.execute<{ product_type_id: string }>(
     sql`select product_type_id from product_type_variant_attribute
@@ -147,12 +130,15 @@ async function selectionTypes(attributeId: string): Promise<string[]> {
 
 /** Owners that hold more than `limit` rows of the attribute, with how many. */
 async function ownersHoldingMoreThan(attributeId: string, limit: number) {
-  const rows = await db.execute<{ kind: 'product' | 'variant'; id: string; n: number }>(
+  const rows = await db.execute<{ kind: OwnerKind; id: string; n: number }>(
     sql`select 'product' as kind, product_id as id, count(*)::int as n from product_attribute_value
         where attribute_id = ${attributeId}::uuid group by product_id having count(*) > ${limit}
       union all
       select 'variant', variant_id, count(*)::int from variant_attribute_value
-        where attribute_id = ${attributeId}::uuid group by variant_id having count(*) > ${limit}`,
+        where attribute_id = ${attributeId}::uuid group by variant_id having count(*) > ${limit}
+      union all
+      select 'page', page_id, count(*)::int from page_attribute_value
+        where attribute_id = ${attributeId}::uuid group by page_id having count(*) > ${limit}`,
   );
   return rows.rows;
 }
@@ -163,13 +149,14 @@ type OwnedRow = {
   name: string;
   owner_product_id: string | null;
   owner_variant_id: string | null;
+  owner_page_id: string | null;
 };
 
 async function ownedRows(attributeId: string, kind: InputType): Promise<OwnedRow[]> {
   const rows = await db.execute<OwnedRow>(
-    sql`select id, plain_text, name, owner_product_id, owner_variant_id from attribute_value
+    sql`select id, plain_text, name, owner_product_id, owner_variant_id, owner_page_id from attribute_value
       where attribute_id = ${attributeId}::uuid and value_kind = ${kind}
-        and (owner_product_id is not null or owner_variant_id is not null)
+        and num_nonnulls(owner_product_id, owner_variant_id, owner_page_id) = 1
       order by created_at, id`,
   );
   return rows.rows;
@@ -201,13 +188,14 @@ export async function planConversion(
 ): Promise<ConversionPlan> {
   const from = row.input_type;
   const { to } = options;
-  const usage = await usageOf(row.id);
+  const usage = await heldUsage({ attributeId: row.id });
   const plan: ConversionPlan = {
     blocking: [],
     warnings: [],
     assignments: usage.rows,
     products: usage.products,
     variants: usage.variants,
+    pages: usage.pages,
     published: usage.published,
     config: {},
     ownedRows: 0,
@@ -254,7 +242,7 @@ export async function planConversion(
             reason: 'multiple_values',
             count: many.length,
             owners: many.slice(0, 100).map((owner) => ({
-              ...ownerPublic(owner.kind, owner.id),
+              ...publicOwner(owner.kind, owner.id),
               values: owner.n,
             })),
           },
@@ -270,7 +258,7 @@ export async function planConversion(
           details: {
             reason: 'multiple_values',
             count: many.length,
-            owners: many.slice(0, 100).map((owner) => ownerPublic(owner.kind, owner.id)),
+            owners: many.slice(0, 100).map((owner) => publicOwner(owner.kind, owner.id)),
           },
         });
       }
@@ -343,13 +331,10 @@ export async function planConversion(
         else if (wholeDigits(parsed) > MAX_NUMERIC_WHOLE_DIGITS) reason = 'number_too_large';
         if (reason || !parsed) {
           failed += 1;
-          if (failures.length < 100) {
-            const kind = owned.owner_product_id ? 'product' : 'variant';
+          const owner = ownerOfRow(owned);
+          if (owner && failures.length < 100) {
             failures.push({
-              owner: ownerPublic(
-                kind,
-                (owned.owner_product_id ?? owned.owner_variant_id) as string,
-              ),
+              owner,
               value: text.slice(0, 100),
               reason: reason ?? 'not_a_number',
             });
@@ -639,16 +624,14 @@ async function textToChoices(row: AttributeRow, to: InputType, context: Operatio
   }
   for (let start = 0; start < mapping.length; start += CHUNK) {
     const chunk = JSON.stringify(mapping.slice(start, start + CHUNK));
-    for (const [table, owner] of [
-      ['product_attribute_value', 'product_id'],
-      ['variant_attribute_value', 'variant_id'],
-    ] as const) {
+    for (const kind of OWNER_KINDS) {
+      const table = assignmentTable(kind);
       await db.execute(
-        sql`update ${sql.raw(table)} a set attribute_value_id = r.value
+        sql`update ${table.name} a set attribute_value_id = r.value
           from jsonb_to_recordset(${chunk}::jsonb) as r(old uuid, value uuid),
             attribute_value o
           where a.attribute_id = ${id}::uuid and a.attribute_value_id = r.old and o.id = r.old
-            and ${sql.raw(table === 'product_attribute_value' ? 'o.owner_product_id' : 'o.owner_variant_id')} = a.${sql.raw(owner)}`,
+            and o.${table.owned} = a.${table.owner}`,
       );
     }
   }
@@ -666,13 +649,11 @@ async function choicesToText(row: AttributeRow, context: OperationContext) {
   const id = row.id;
   const actor = context.principal.actor;
   let created = 0;
-  for (const [table, owner, ownerColumn] of [
-    ['product_attribute_value', 'product_id', 'owner_product_id'],
-    ['variant_attribute_value', 'variant_id', 'owner_variant_id'],
-  ] as const) {
+  for (const kind of OWNER_KINDS) {
+    const table = assignmentTable(kind);
     const held = await db.execute<{ owner: string; value: string; name: string }>(
-      sql`select a.${sql.raw(owner)} as owner, a.attribute_value_id as value, v.name
-        from ${sql.raw(table)} a join attribute_value v on v.id = a.attribute_value_id
+      sql`select a.${table.owner} as owner, a.attribute_value_id as value, v.name
+        from ${table.name} a join attribute_value v on v.id = a.attribute_value_id
         where a.attribute_id = ${id}::uuid`,
     );
     const rows = held.rows.map((entry) => ({ ...entry, id: randomUUID() }));
@@ -680,16 +661,16 @@ async function choicesToText(row: AttributeRow, context: OperationContext) {
       const chunk = rows.slice(start, start + CHUNK);
       const payload = JSON.stringify(chunk);
       await db.execute(
-        sql`insert into attribute_value (id, attribute_id, value_kind, name, plain_text, ${sql.raw(ownerColumn)},
+        sql`insert into attribute_value (id, attribute_id, value_kind, name, plain_text, ${table.owned},
             created_by_type, created_by_id, updated_by_type, updated_by_id)
           select r.id, ${id}::uuid, 'plain_text', left(r.name, 255), r.name, r.owner,
             ${actor.type}, ${actor.id}::uuid, ${actor.type}, ${actor.id}::uuid
           from jsonb_to_recordset(${payload}::jsonb) as r(id uuid, owner uuid, value uuid, name text)`,
       );
       await db.execute(
-        sql`update ${sql.raw(table)} a set attribute_value_id = r.id
+        sql`update ${table.name} a set attribute_value_id = r.id
           from jsonb_to_recordset(${payload}::jsonb) as r(id uuid, owner uuid, value uuid, name text)
-          where a.attribute_id = ${id}::uuid and a.${sql.raw(owner)} = r.owner and a.attribute_value_id = r.value`,
+          where a.attribute_id = ${id}::uuid and a.${table.owner} = r.owner and a.attribute_value_id = r.value`,
       );
       // The value translations become translations of the owner's own row.
       const translations = await db.execute<{

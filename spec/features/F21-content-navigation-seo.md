@@ -1496,6 +1496,15 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
 - *Revoking:* `page.rotate_preview_secret` (`pages:write`) ends every token of the page.
 - *Dashboard:* the page editor has **Preview**: channel (with more than one), validity 1 or 24 hours, the link with copy and open, and **Revoke all links**. It shows the saved page, not unsaved input.
 
+**F21.3 as built, part 3 (attribute values of pages, AC-F21-01, AC-F21-02).**
+
+- *Storage:* F06 owns `page_attribute_value` (F06 §5.12) and the owned rows of `attribute_value` (`owner_page_id`). F21 reads and writes them only through the F06 assignment service.
+- *Admin:* `page.create`, `page.update` and `content.draft_page` take `attributes` in the F06 `AttributeInput` form. An entry replaces the values of its attribute, attributes that are not named keep theirs. An attribute the page type does not have is `ATTRIBUTE_NOT_IN_TYPE` on `attributes[i].attribute`. New pages start with the attribute defaults. Every page output carries `attributes`; the `page.updated` event and the audit entry name them.
+- *Publish gate:* a required attribute without a value is `REQUIRED` on `attributes.<slug>` when the page is published or a published page is saved. A draft gets the same as a `warnings` entry.
+- *`page.list`* takes `attributes: [{slug, values}]`: value slugs or `atv_…` ids, any of the values per attribute, all attributes together.
+- *Removing:* `page_type.unassign_attributes` answers `CONFIRMATION_REQUIRED` with `details.affected_pages` while pages hold values, and deletes them with `confirm_value_loss: true`. `page_type.delete` with `delete_pages` deletes the values of the pages it removes.
+- *References to pages* keep the title and slug of the page they point at: a renamed page refreshes them in the same transaction.
+
 **F21.2 as built (attribute assignment and starters).** Completes the page type part of F21.3's MVP:
 - *Table:* `page_type_attribute` with every §5.2 column.
 - *Admin:*
@@ -1505,7 +1514,7 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
   - BR-F21-01 is checked through F06 `attribute.get` (`ATTRIBUTE_TYPE_MISMATCH`). Groups are checked through `attribute_group.list`: a group must exist (`NOT_FOUND`) and apply to `page_type`, `both` or `any` (`INVALID`).
   - `TOO_MANY_ITEMS` with `details.limit` guards the limits: 100 attributes, 10 filterable, 5 list columns. The generic code is used, as the menu limits do.
   - `role_attribute_map` is in the input and output of `page_type.create/update`. A role takes an assigned attribute (`INVALID` with reason `not_assigned` otherwise). Removing an attribute also removes its roles.
-  - `confirm_value_loss` is accepted but never needed yet: page attribute values (F06 `page_attribute_value`) are not built, so no values can be lost.
+  - Removing an attribute that pages hold values of asks for `confirm_value_loss` (BR-F21-02), see F21.3 part 3.
 - *Starters:* `page_type.install_starter` creates the §9.1 starter templates.
   - Names of the types, attributes and values are F26 messages (`content.starter.*`), rendered in the request language with English as fallback. The merchant renames them freely afterwards.
   - Their attributes are created through F06 `attribute.create` with `attribute_type = page_type`. An existing `page_type` attribute with the slug is reused; one of another attribute type is a conflict, so that template is skipped.
@@ -1513,7 +1522,7 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
   - A template whose page type slug exists is skipped and reported (`skipped[]` with `reason: exists`).
   - Role maps: `blog_post` maps author, image, tags, category and reading time. `store_location` maps the address, geo, telephone and opening-hours roles.
 - *Dashboard:* the Content models list has the Attributes column and **Install starter models** (§12.1): a modal with a checkbox card per template; templates whose slug exists show "Installed". Skipped templates are reported in toasts. The button needs `page_types:write` and `attributes:write`.
-- *Deferred:* the dashboard attribute editor of a content model (F21.12), page attribute values and their editors (F06 `page_attribute_value`, then F21.12), attribute filters of `page.list` (F21.11).
+- *Deferred:* the editors of page attribute values in the dashboard (F21.12).
 
 **F21.4 as built, MVP part (phase 1B).** SEO settings, URL patterns and title templates:
 - *Table:* `seo_settings` with every §5.9 column; the row is written on the first update and the column defaults apply until then.
@@ -1532,7 +1541,7 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
 - *Validation of templates:*
   - Keys are the entity types, `home` and `page_type:<slug>`. Values are `{default?, <locale>…}`, each at most 255 characters.
   - Variables are checked per key (§8.5). An unknown one is `TEMPLATE_VARIABLE_UNKNOWN` with the key and the variable.
-  - `{attribute:<slug>}` is accepted for product and page. It renders the product attribute's display value; for pages it renders empty until page attribute values exist (F06, open questions Z6 of the web shop).
+  - `{attribute:<slug>}` is accepted for product and page. It renders the product attribute's display value; for a page the first value of the page's attribute.
   - `{tagline}` renders empty, because F05 has no tagline (§17 question 5).
 - *Entity URLs:* `url_patterns` replace the §8.3.1 defaults wherever F21 builds a storefront URL (menus, redirects, sitemaps, `seo.meta`). The channel's F05 URL templates still win for product, category and collection.
   - `locale_url_strategy` `none` drops the locale prefix. `prefix_default_locale` prefixes the default locale too.
@@ -1563,7 +1572,7 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
 - *Deferred:*
   - `ProductGroup` with `hasVariant`, product breadcrumbs (F07 exposes no primary category), reviews in the JSON-LD, `shippingDetails`, `hasMerchantReturnPolicy`.
   - The `ItemList` of category and collection pages.
-  - `LocalBusiness` and `Person` properties (they need page attribute values), `HowTo`, `structured_data_overrides`.
+  - `HowTo`, `structured_data_overrides`.
   - `hreflang_groups`, the hosted XML.
 
 **F21.7 as built, MVP part (phase 1B).** Menus without F21.4:
@@ -1635,7 +1644,20 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
 - else `not_found` (404).
 With a `preview_token` (F21.3 part 2) the page it was made for answers at its own path, after the live entities and before the redirect rules. The in-memory route cache with event invalidation and `redirect.export_edge` are not built.
 
-**F21.11 as built, part 1 (HTML and assets).** `storefront_page.get` takes `content_format: json | html` and `expand_assets`. `html` adds `content_html`: the stored document rendered by the F21.1 renderer, entity links resolved to their storefront paths in the channel and locale (an entity not visible there is a `data-broken` link, BR-F21-22). `expand_assets` adds `assets`: the public assets the content uses, as F09 `PublicAsset` (private, trashed and blocked ones are left out). Both fields are absent without the flags. Not built: `resolve_links` as a separate flag (the HTML always resolves them; JSON keeps `entity:` hrefs), `content_format` on `page.list`, filters by attribute values (they need F06 `page_attribute_value`), `page_type.get`.
+**F21.11 as built, part 1 (HTML and assets).** `storefront_page.get` takes `content_format: json | html` and `expand_assets`. `html` adds `content_html`: the stored document rendered by the F21.1 renderer, entity links resolved to their storefront paths in the channel and locale (an entity not visible there is a `data-broken` link, BR-F21-22). `expand_assets` adds `assets`: the public assets the content uses, as F09 `PublicAsset` (private, trashed and blocked ones are left out). Both fields are absent without the flags. Not built: `resolve_links` as a separate flag (the HTML always resolves them; JSON keeps `entity:` hrefs), `content_format` on `page.list`, see part 2 for filters and `page_type.get`.
+
+**F21.11 as built, part 2 (attribute values).**
+
+- `storefront_page.get` and `.list` return `attributes` (the F06 storefront shape, without attributes hidden from the storefront and without references the channel does not show) and `page_type.roles`: role (§5.1.1) → attribute slug, so a storefront finds the cover image or the author without knowing the slugs of the merchant.
+- `storefront_page.list` takes `filter` (an object, or its JSON text in the query): `attributes: [{slug, values}]`, `published_at: {gte, lte}` and `parent`. An attribute that is not filterable on the page type is `INVALID` with reason `not_filterable`.
+- `storefront_page_type.get` (`GET /page-type?slug=`) returns the page type with its filterable attributes and the values that pages visible in the channel hold, with counts.
+
+**F21.8 as built, part 2 (role attributes).** `storefront_seo.meta` of a page uses the roles of its type (§5.1.1):
+
+- `image` (else the first of `photos`) is the image of the JSON-LD and of Open Graph when the page has no `og_image` of its own; `asset_id` is then `null`.
+- Articles: `author` (a `Person` with the title of the referenced page, and its URL when that page has one), `datePublished` and `dateModified` (the roles win over the page dates), `keywords` from `tags`, `articleSection` from `category`, `timeRequired` from `reading_time`.
+- `LocalBusiness` and `Store`: `address` (`PostalAddress`), `geo`, `telephone`, `openingHours` (split on new lines, commas and semicolons).
+- `Person`: `jobTitle` and `description` (`bio`).
 
 ### F21.10 as built, part 1 (SEO audit, MVP)
 

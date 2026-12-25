@@ -100,8 +100,15 @@ import {
   resolveAttributeDependencies,
   type AttributesModuleOptions,
 } from './attributes/attributes.module.js';
+import { MediaAttributeAssets } from './attributes/assets.js';
 import { DatabaseAttributeAssignments } from './attributes/assignments.js';
 import { DatabaseAttributeFilters } from './attributes/filters.js';
+import { EntityReferenceTargets } from './attributes/reference-targets.js';
+import { brandReferences } from './brands/reference-targets.js';
+import { categoryReferences } from './categories/reference-targets.js';
+import { collectionReferences } from './collections/reference-targets.js';
+import { existingPageTypes, pageReferences } from './content/reference-targets.js';
+import { productReferences, variantReferences } from './products/reference-targets.js';
 import { StoreSettingsModule } from './store-settings/store-settings.module.js';
 import { ChannelsModule } from './channels/channels.module.js';
 import { LayoutsModule } from './layouts/layouts.module.js';
@@ -224,7 +231,7 @@ export class AppModule implements OnApplicationShutdown {
       orgAccess,
       provisioning,
       i18n,
-      attributes,
+      attributes: attributeOptions,
       media,
       products,
       categories,
@@ -256,6 +263,22 @@ export class AppModule implements OnApplicationShutdown {
       ...gatewayOptions
     } = options;
     const resolver = access ?? new AccessResolver(new AllowAllEntitlements());
+    // F06 §5.13.11: what reference attributes may point at, answered by the owning modules.
+    const attributes: AttributesModuleOptions = {
+      assets: new MediaAttributeAssets(),
+      targets: new EntityReferenceTargets(
+        {
+          product: productReferences,
+          product_variant: variantReferences,
+          category: categoryReferences,
+          collection: collectionReferences,
+          brand: brandReferences,
+          page: pageReferences,
+        },
+        existingPageTypes,
+      ),
+      ...attributeOptions,
+    };
     // F11.13: bundle availability follows the required components (F10 §8.3).
     const inventory: InventoryModuleOptions = {
       bundles: new F11BundleComponents(),
@@ -359,11 +382,14 @@ export class AppModule implements OnApplicationShutdown {
                 stock: new EngineStockAvailability(resolveInventoryDependencies(inventory)),
                 ...merchandising,
               }),
-              ContentModule.forRoot(
-                options.layouts?.previewKeys === undefined
+              ContentModule.forRoot({
+                attributes: new DatabaseAttributeAssignments(
+                  resolveAttributeDependencies(attributes),
+                ),
+                ...(options.layouts?.previewKeys === undefined
                   ? {}
-                  : { previewKeys: options.layouts.previewKeys },
-              ),
+                  : { previewKeys: options.layouts.previewKeys }),
+              }),
               // F20.1: loyalty program and members.
               LoyaltyModule.forRoot({
                 // F20.11: invitations are emailed in-process through F19.

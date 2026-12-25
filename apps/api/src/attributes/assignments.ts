@@ -5,7 +5,7 @@ import {
   encodePublicId,
   type AssignedAttribute,
 } from '@commerce/contracts';
-import { db, schema, sql } from '@commerce/db';
+import { db, schema, sql, type SQL } from '@commerce/db';
 import type { OperationContext } from '../gateway/handlers.js';
 import type {
   AttributeAssignments,
@@ -27,6 +27,7 @@ import {
   describeHeld,
   heldRows,
   loadOwner,
+  OWNER_KINDS,
   refreshUsage,
   selectionKey,
   uuidArray,
@@ -39,7 +40,14 @@ import { ensureReferenceRows, validateReferences } from './references.js';
 import { isReferenceType, slugBase } from './rules.js';
 import { emit, environmentOf, findAttribute, omit, valueEventData } from './support.js';
 import { assignedAttributesOf } from './admin-projection.js';
-import { storefrontAttributesOf, storefrontSelectionOf } from './storefront-projection.js';
+import {
+  attributeTexts,
+  elementOf,
+  prepare,
+  storefrontAttributesByOwner,
+  storefrontAttributesOf,
+  storefrontSelectionOf,
+} from './storefront-projection.js';
 import { canonical } from './validation/decimal.js';
 import { OWNED_TYPES, validateOwnedValue, type ValidatedValue } from './validation/validate.js';
 import { insertChoiceValues, MAX_VALUES_PER_ATTRIBUTE } from './values.js';
@@ -62,6 +70,13 @@ type Planned =
     }
   | { attribute: AttributeRow; field: string; kind: 'owned'; validated: ValidatedValue };
 
+export type PageFacet = {
+  slug: string;
+  name: string;
+  input_type: string;
+  values: { slug: string; name: string; count: number }[];
+};
+
 const attributeRef = (attribute: Pick<AttributeRow, 'id' | 'slug'>) => ({
   id: encodePublicId('atr', attribute.id),
   slug: attribute.slug,
@@ -71,9 +86,9 @@ const invalidValue = (field: string, attribute: AttributeRow, reason: string) =>
   attributeError('ATTRIBUTE_VALUE_INVALID', field, { attribute: attributeRef(attribute), reason });
 
 /**
- * F06 §8.1: the only writer of `product_attribute_value`, `variant_attribute_value` and the
- * owned value rows. F07 reaches it through the `AttributeAssignments` port; F06 operations
- * (`attribute.bulk_assign`) call it directly. Page owners arrive with F21.
+ * F06 §8.1: the only writer of `product_attribute_value`, `variant_attribute_value`,
+ * `page_attribute_value` and the owned value rows. F07 and F21 reach it through the
+ * `AttributeAssignments` port; F06 operations (`attribute.bulk_assign`) call it directly.
  */
 export class DatabaseAttributeAssignments implements AttributeAssignments {
   constructor(private readonly deps: AttributeDependencies) {}
@@ -111,9 +126,11 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
         }
         seen.add(attribute.id);
         if (!allowed.has(attribute.id)) {
-          throw attributeError('ATTRIBUTE_NOT_IN_PRODUCT_TYPE', `${field}.attribute`, {
-            attribute: attributeRef(attribute),
-          });
+          throw attributeError(
+            owner.kind === 'page' ? 'ATTRIBUTE_NOT_IN_TYPE' : 'ATTRIBUTE_NOT_IN_PRODUCT_TYPE',
+            `${field}.attribute`,
+            { attribute: attributeRef(attribute) },
+          );
         }
         plan.push(await this.plan(context, info, attribute, entry, field, heldIds));
       } catch (error) {
@@ -221,7 +238,7 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
           attribute,
           field: valueField,
           targets: this.deps.targets,
-          owner: { kind: info.kind, id: info.id, productId: info.productId },
+          owner: { kind: info.kind, id: info.id, productId: info.productId ?? undefined },
         },
         raw,
       );
@@ -350,7 +367,8 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
         });
       }
       const required =
-        (config['inline_values_require_permission'] as string | undefined) ?? 'products:write';
+        (config['inline_values_require_permission'] as string | undefined) ??
+        (attribute.attribute_type === 'page_type' ? 'pages:write' : 'products:write');
       if (!context.principal.permissions.has(required)) {
         throw new ApiError({ code: 'PERMISSION_DENIED', field, details: { required: [required] } });
       }
@@ -494,11 +512,11 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
         and attribute_value_id <> all(${uuidArray(valueIds)})`,
     );
     for (const [position, valueId] of valueIds.entries()) {
-      if (info.kind === 'product') {
+      if (info.kind !== 'variant') {
         await db.execute(
-          sql`insert into product_attribute_value (environment_id, product_id, attribute_id, attribute_value_id, sort_order)
+          sql`insert into ${table.name} (environment_id, ${table.owner}, attribute_id, attribute_value_id, sort_order)
             values (${info.environmentId}::uuid, ${info.id}::uuid, ${attributeId}::uuid, ${valueId}::uuid, ${position})
-            on conflict (product_id, attribute_id, attribute_value_id) do update set sort_order = excluded.sort_order`,
+            on conflict (${table.owner}, attribute_id, attribute_value_id) do update set sort_order = excluded.sort_order`,
         );
       } else {
         await db.execute(
@@ -516,7 +534,7 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
   /** §8.5 `missing_required` for each owner. */
   async missingRequired(owners: readonly AttributeOwner[]): Promise<MissingAttribute[]> {
     const out: MissingAttribute[] = [];
-    for (const kind of ['product', 'variant'] as const) {
+    for (const kind of OWNER_KINDS) {
       const ids = owners.filter((owner) => owner.kind === kind).map((owner) => owner.id);
       if (ids.length === 0) continue;
       out.push(...(await missingRequiredOf(kind, ids)));
@@ -543,6 +561,70 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
     options?: StorefrontOptions,
   ): Promise<StorefrontAttribute[]> {
     return storefrontAttributesOf(this.deps, owner, options);
+  }
+
+  /** What pages of one type show, by raw page id (F21 lists). */
+  storefrontPages(
+    pageTypeId: string,
+    pageIds: readonly string[],
+    options?: StorefrontOptions,
+  ): Promise<Map<string, StorefrontAttribute[]>> {
+    return storefrontAttributesByOwner(this.deps, 'page', pageTypeId, pageIds, options);
+  }
+
+  /**
+   * The values the pages of `pages` (a query of page ids) hold of each attribute, with how many
+   * pages hold them. Values without a slug (free text, numbers, dates) are no filter values.
+   */
+  async pageFacets(
+    attributes: readonly AttributeRow[],
+    pages: SQL,
+    options: StorefrontOptions,
+  ): Promise<PageFacet[]> {
+    if (attributes.length === 0) return [];
+    const ids = attributes.map((attribute) => attribute.id);
+    const counted = await db.execute<{ id: string; n: number }>(
+      sql`select x.attribute_value_id as id, count(*)::int as n from page_attribute_value x
+        join attribute_value v on v.id = x.attribute_value_id
+        where x.attribute_id = any(${uuidArray(ids)}) and v.slug is not null and x.page_id in (${pages})
+        group by x.attribute_value_id`,
+    );
+    const counts = new Map(counted.rows.map((row) => [row.id, row.n]));
+    const values =
+      counts.size === 0
+        ? []
+        : await db
+            .select()
+            .from(schema.attributeValue)
+            .where(sql`${schema.attributeValue.id} = any(${uuidArray([...counts.keys()])})`)
+            .orderBy(schema.attributeValue.sort_order, schema.attributeValue.name);
+    const rows = values.map((value) => ({ attributeId: value.attribute_id, value, sort: 0 }));
+    const byId = new Map(attributes.map((attribute) => [attribute.id, attribute]));
+    const projector = await prepare(this.deps, options, byId, rows);
+    const texts = await attributeTexts(ids, options.locale);
+    return attributes.map((attribute) => ({
+      slug: attribute.slug,
+      name: texts.get(attribute.id)?.name ?? attribute.name,
+      input_type: attribute.input_type,
+      values: values
+        .filter((value) => value.attribute_id === attribute.id)
+        .flatMap((value) => {
+          // A reference whose target the channel does not show is left out.
+          const element = elementOf(projector, attribute, value);
+          return element && value.slug !== null
+            ? [{ slug: value.slug, name: element.name, count: counts.get(value.id) ?? 0 }]
+            : [];
+        }),
+    }));
+  }
+
+  /** The pages of a type, trashed ones included, that hold values of any of the attributes. */
+  async pagesHolding(pageTypeId: string, attributeIds: readonly string[]): Promise<string[]> {
+    const found = await db.execute<{ id: string }>(
+      sql`select distinct x.page_id as id from page_attribute_value x join page p on p.id = x.page_id
+        where p.page_type_id = ${pageTypeId}::uuid and x.attribute_id = any(${uuidArray(attributeIds)})`,
+    );
+    return found.rows.map((row) => row.id);
   }
 
   storefrontSelection(
@@ -580,7 +662,7 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
 
   async held(owners: readonly AttributeOwner[]): Promise<HeldValue[]> {
     const out: HeldValue[] = [];
-    for (const kind of ['product', 'variant'] as const) {
+    for (const kind of OWNER_KINDS) {
       const ids = owners.filter((owner) => owner.kind === kind).map((owner) => owner.id);
       const rows = await heldRows(kind, ids, null);
       for (const [ownerId, list] of rows) {
@@ -723,7 +805,7 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
   }
 
   async clear(owners: readonly AttributeOwner[]): Promise<void> {
-    for (const kind of ['product', 'variant'] as const) {
+    for (const kind of OWNER_KINDS) {
       const ids = owners.filter((owner) => owner.kind === kind).map((owner) => owner.id);
       await this.deleteHeld(kind, ids, null);
     }
@@ -739,7 +821,6 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
     const table = assignmentTable(kind);
     const held = await heldRows(kind, ownerIds, attributeIds);
     const values = [...held.values()].flat().map((row) => row.value);
-    const ownerColumn = sql.raw(kind === 'product' ? 'owner_product_id' : 'owner_variant_id');
     const attributeFilter =
       attributeIds === null ? sql`true` : sql`attribute_id = any(${uuidArray(attributeIds)})`;
     await db.execute(
@@ -750,7 +831,7 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
       value_kind: string;
       file_asset_id: string | null;
     }>(
-      sql`delete from attribute_value where ${ownerColumn} = any(${uuidArray(ownerIds)}) and ${attributeFilter}
+      sql`delete from attribute_value where ${table.owned} = any(${uuidArray(ownerIds)}) and ${attributeFilter}
         returning id, value_kind, file_asset_id`,
     );
     for (const row of owned.rows) {
@@ -778,7 +859,11 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
         const attribute = allowed.get(attributeId)?.attribute as AttributeRow;
         const ids: string[] = [];
         for (const row of rows) {
-          if (row.value.owner_product_id === null && row.value.owner_variant_id === null) {
+          if (
+            row.value.owner_product_id === null &&
+            row.value.owner_variant_id === null &&
+            row.value.owner_page_id === null
+          ) {
             ids.push(row.value.id);
             continue;
           }
@@ -793,6 +878,7 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
               unique_key: null,
               owner_product_id: to.kind === 'product' ? to.id : null,
               owner_variant_id: to.kind === 'variant' ? to.id : null,
+              owner_page_id: to.kind === 'page' ? to.id : null,
               usage_count: 0,
             })
             .returning();
@@ -892,19 +978,24 @@ export async function missingRequiredOf(
   ownerIds: readonly string[],
 ): Promise<MissingAttribute[]> {
   const owners =
-    kind === 'product'
+    kind === 'page'
       ? await db
-          .select({ id: schema.product.id, typeId: schema.product.product_type_id })
-          .from(schema.product)
-          .where(sql`${schema.product.id} = any(${uuidArray(ownerIds)})`)
-      : await db
-          .select({ id: schema.productVariant.id, typeId: schema.product.product_type_id })
-          .from(schema.productVariant)
-          .innerJoin(
-            schema.product,
-            sql`${schema.product.id} = ${schema.productVariant.product_id}`,
-          )
-          .where(sql`${schema.productVariant.id} = any(${uuidArray(ownerIds)})`);
+          .select({ id: schema.page.id, typeId: schema.page.page_type_id })
+          .from(schema.page)
+          .where(sql`${schema.page.id} = any(${uuidArray(ownerIds)})`)
+      : kind === 'product'
+        ? await db
+            .select({ id: schema.product.id, typeId: schema.product.product_type_id })
+            .from(schema.product)
+            .where(sql`${schema.product.id} = any(${uuidArray(ownerIds)})`)
+        : await db
+            .select({ id: schema.productVariant.id, typeId: schema.product.product_type_id })
+            .from(schema.productVariant)
+            .innerJoin(
+              schema.product,
+              sql`${schema.product.id} = ${schema.productVariant.product_id}`,
+            )
+            .where(sql`${schema.productVariant.id} = any(${uuidArray(ownerIds)})`);
   const typeIds = [...new Set(owners.map((owner) => owner.typeId))];
   const requiredByType = new Map<string, AllowedAttribute[]>();
   for (const typeId of typeIds) {

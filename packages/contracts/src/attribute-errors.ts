@@ -16,6 +16,16 @@ export const ATTRIBUTE_ERRORS = {
       ui_element: 'message',
     }),
   },
+  ATTRIBUTE_NOT_IN_TYPE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.ATTRIBUTE_NOT_IN_TYPE',
+      source: 'This attribute is not assigned to the page type.',
+      description:
+        'Message of the attributes error code ATTRIBUTE_NOT_IN_TYPE, shown to developers and in the dashboard when the values of a page name an attribute its page type does not have.',
+      ui_element: 'message',
+    }),
+  },
   ATTRIBUTE_TYPE_MISMATCH: {
     status: 422,
     message: defineMessage({

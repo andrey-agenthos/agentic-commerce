@@ -72,6 +72,7 @@ const PAGE_ROW = {
     structured_data_overrides: {},
   },
   external_reference: null,
+  attributes: [],
   translations: [],
   warnings: [],
   metadata: {},

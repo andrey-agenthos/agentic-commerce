@@ -1665,8 +1665,8 @@ Per-type `values[]` element (storefront and admin; admin adds IDs of owned rows)
 | `product.set_attributes` *(defined here, exposed under F07 resource)* | `product`, `attributes [AttributeInput]` | product attributes | `products:write` | Thin wrapper of §8.1 (F07 `product.update` accepts the same `attributes` field) |
 | `variant.set_attributes` | `variant`, `attributes` | variant attributes | `products:write` | |
 | `page.set_attributes` | `page`, `attributes` | page attributes | `pages:write` (F21) | |
-| `attribute.bulk_assign` | `attribute`, `owner_kind`, `owner_ids[≤100]`, `value_input`, `mode: replace\|add\|remove` (add/remove for multi types) | results | `products:write` / `pages:write` | Used by dashboard bulk edit ("Set Material = Cotton for 37 products"); > 100 owners → F23 bulk operation |
-| `catalog.completeness` | `owner_ids[≤100]` | `{items:[{owner, missing:[{attribute, slug, name, level}], incomplete}]}` | `products:read` / `pages:read` | §8.5 |
+| `attribute.bulk_assign` | `attribute`, `owner_kind`, `owner_ids[≤100]`, `value_input`, `mode: replace\|add\|remove` (add/remove for multi types) | results | `products:write`; pages also `pages:write` | Used by dashboard bulk edit ("Set Material = Cotton for 37 products"); > 100 owners → F23 bulk operation |
+| `catalog.completeness` | `owner_ids[≤100]` | `{items:[{owner, missing:[{attribute, slug, name, level}], incomplete}]}` | `products:read`; pages also `pages:read` | §8.5 |
 
 AttributeInput shape (one entry per attribute; exactly one value key):
 
@@ -2557,3 +2557,10 @@ Parallelization: F06.1 → (F06.2, F06.4, F06.5 in parallel) → F06.3 & F06.6 �
 - **"Create attribute"** in the editor opens a small dialog (name and input type) and assigns the attribute at once, instead of a side sheet.
 - **The Preview card** has the Admin mode only (Storefront mode is F06.14). The template fields validate their tokens live and show a preview, instead of offering token autocomplete.
 - **Not built yet:** the list's "Uses attribute" filter, because `product_type.list` has no such filter. The assign dialog's "Show attributes used by other types" toggle is also missing; it shows "Used in N types" on each row instead.
+
+**Values of pages, reference targets and files (built with F21.3).** Decided while building:
+
+- **Pages** are the third owner of values, next to products and variants: `page_attribute_value` (§5.12), usage and impact counts (`pages`, `page_types`), conversions, value merge, `attribute.bulk_assign` and completeness cover them. For pages these operations also ask for `pages:write` (`pages:read` to read).
+- **Reference targets** are looked up through a small source that each owning module provides (F07 products and variants, F08 categories, collections and brands, F21 pages). `reference_type_ids` must name existing product or page types, otherwise `INVALID` with reason `unknown_type`.
+- **File values and swatch images** are checked against F09 (`FILE_NOT_PUBLIC`, `ASSET_NOT_READY`, …) and recorded as asset usages, so the library knows where a file is used.
+- **Open:** the cached name and slug of a reference row are refreshed on rename only for pages; products, categories, collections and brands need the consumer of their update events. Names of reference targets are not localized. `file.url` import is not available.

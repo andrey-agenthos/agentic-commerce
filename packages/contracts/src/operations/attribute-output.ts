@@ -90,7 +90,7 @@ export const attributeUsage = registry.define({
   kind: 'read_action',
   title: 'Show where an attribute is used',
   summary:
-    'The product types that assign the attribute, with the level and whether it is an option that tells variants apart, how many products and variants hold a value, how many of those products are published, and what other modules refer to it.',
+    'The product types and page types that assign the attribute, with the level and whether it is an option that tells variants apart, how many products, variants and pages hold a value, how many of those products are published, and what other modules refer to it.',
   input: z.object({ id: z.string().min(1).max(300) }),
   output: z.object({
     product_types: z.array(
@@ -103,7 +103,6 @@ export const attributeUsage = registry.define({
         product_count: z.number().int(),
       }),
     ),
-    /** Page types arrive with F21; empty until then. */
     page_types: z.array(z.object({ id: z.string(), name: z.string() })),
     products: z.number().int(),
     variants: z.number().int(),

@@ -30,8 +30,17 @@ export function usageHandler(deps: AttributeDependencies): OperationHandler<type
         ) a join product_type t on t.id = a.product_type_id
         order by t.name, t.id`,
     );
-    // Products and variants in the trash do not count.
-    const owners = await db.execute<{ products: number; variants: number; published: number }>(
+    const pageTypes = await db.execute<{ id: string; name: string }>(
+      sql`select t.id, t.name from page_type_attribute a join page_type t on t.id = a.page_type_id
+        where a.attribute_id = ${row.id}::uuid order by t.name, t.id`,
+    );
+    // Products, variants and pages in the trash do not count.
+    const owners = await db.execute<{
+      products: number;
+      variants: number;
+      pages: number;
+      published: number;
+    }>(
       sql`with own as (
           select p.id, p.status from product p
             where p.deleted_at is null and exists (select 1 from product_attribute_value x
@@ -45,6 +54,9 @@ export function usageHandler(deps: AttributeDependencies): OperationHandler<type
         )
         select (select count(*) from own)::int as products,
           (select count(*) from var)::int as variants,
+          (select count(*) from page g where g.deleted_at is null and exists (
+            select 1 from page_attribute_value x
+              where x.page_id = g.id and x.attribute_id = ${row.id}::uuid))::int as pages,
           (select count(*) from (select id from own where status = 'active'
             union select product_id from var where status = 'active') s)::int as published`,
     );
@@ -58,10 +70,13 @@ export function usageHandler(deps: AttributeDependencies): OperationHandler<type
         required: type.selection || (type.override ?? row.value_required),
         product_count: type.products,
       })),
-      page_types: [],
+      page_types: pageTypes.rows.map((type) => ({
+        id: encodePublicId('ptp', type.id),
+        name: type.name,
+      })),
       products: counts?.products ?? 0,
       variants: counts?.variants ?? 0,
-      pages: 0,
+      pages: counts?.pages ?? 0,
       published_products: counts?.published ?? 0,
       references: await deps.schemaChange.references(row.environment_id, [row.id]),
     };

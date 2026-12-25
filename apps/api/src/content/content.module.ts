@@ -57,6 +57,7 @@ import {
   seoSettingsPreviewTitle,
   seoSettingsUpdate,
   storefrontPageGet as storefrontPageGetOp,
+  storefrontPageTypeGet,
   storefrontSeoMeta,
 } from '@commerce/contracts';
 import { Inject, Module, Optional, type DynamicModule, type OnModuleInit } from '@nestjs/common';
@@ -156,12 +157,14 @@ export class ContentModule implements OnModuleInit {
     this.handlers.implement(pagePreviewToken, previews.previewToken);
     this.handlers.implement(pageRotatePreviewSecret, previews.rotateSecret);
     const storefront = storefrontPageHandlers(
+      this.deps.attributes,
       (environmentId, channelId, token) =>
         previewedPage(this.deps, environmentId, channelId, token),
       pageRenderer(this.handlers, new OperationStorefrontReads(this.handlers)),
     );
     this.handlers.implement(storefrontPageGet, storefront.get);
     this.handlers.implement(storefrontPageList, storefront.list);
+    this.handlers.implement(storefrontPageTypeGet, storefront.type);
     const menus = menuHandlers(this.deps);
     this.handlers.implement(menuCreate, menus.create);
     this.handlers.implement(menuUpdate, menus.update);

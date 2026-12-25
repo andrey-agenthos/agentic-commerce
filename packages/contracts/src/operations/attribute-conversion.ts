@@ -76,7 +76,7 @@ export const attributeValidateExisting = registry.define({
     invalid_count: z.number().int(),
     items: z.array(
       z.object({
-        owner: z.object({ type: z.enum(['product', 'variant']), id: z.string() }),
+        owner: z.object({ type: z.enum(['product', 'variant', 'page']), id: z.string() }),
         value: z.unknown(),
         reason: z.string(),
         code: z.string(),

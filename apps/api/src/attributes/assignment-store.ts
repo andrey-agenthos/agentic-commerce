@@ -3,21 +3,57 @@ import { db, schema, sql, type SQL } from '@commerce/db';
 import { canonical, decimal } from './validation/decimal.js';
 import { REFERENCE_PREFIX } from './references.js';
 
-// The storage side of the assignment service (F06 §5.10, §5.11): the two assignment tables, the
+// The storage side of the assignment service (F06 §5.10–5.12): the three assignment tables, the
 // owners that hold values and what a held value looks like to the callers (selection keys,
 // previews, change payloads). No rules live here; `assignments.ts` decides what may be written.
 
 type AttributeRow = schema.AttributeRow;
 type ValueRow = schema.AttributeValueRow;
 
-export type OwnerKind = 'product' | 'variant';
+export type OwnerKind = 'product' | 'variant' | 'page';
+/** Every kind that holds values, in the order results are reported. */
+export const OWNER_KINDS = ['product', 'variant', 'page'] as const satisfies readonly OwnerKind[];
 export type OwnerRef = { kind: OwnerKind; id: string };
 
-/** The table and owner column of an owner kind. */
-export const assignmentTable = (kind: OwnerKind) =>
-  kind === 'product'
-    ? { name: sql.raw('product_attribute_value'), owner: sql.raw('product_id') }
-    : { name: sql.raw('variant_attribute_value'), owner: sql.raw('variant_id') };
+/** The table and owner column of an owner kind, and the owner column of its owned values. */
+export const assignmentTable = (kind: OwnerKind) => ({
+  name: sql.raw(`${kind}_attribute_value`),
+  owner: sql.raw(`${kind}_id`),
+  owned: sql.raw(`owner_${kind}_id`),
+});
+
+export type HeldUsage = {
+  products: number;
+  variants: number;
+  pages: number;
+  /** Assignment rows over all three tables. */
+  rows: number;
+  /** Active products that hold a value, on themselves or on a variant. */
+  published: number;
+};
+
+/** How many owners hold values of an attribute, or any of the given values (§8.8). */
+export async function heldUsage(
+  held: { attributeId: string } | { valueIds: readonly string[] },
+): Promise<HeldUsage> {
+  const where =
+    'attributeId' in held
+      ? sql`attribute_id = ${held.attributeId}::uuid`
+      : sql`attribute_value_id = any(${uuidArray(held.valueIds)})`;
+  const found = await db.execute<HeldUsage>(
+    sql`with prd as (select product_id from product_attribute_value where ${where}),
+        var as (select variant_id, product_id from variant_attribute_value where ${where}),
+        pag as (select page_id from page_attribute_value where ${where})
+      select
+        (select count(distinct product_id) from prd)::int as products,
+        (select count(distinct variant_id) from var)::int as variants,
+        (select count(distinct page_id) from pag)::int as pages,
+        ((select count(*) from prd) + (select count(*) from var) + (select count(*) from pag))::int as rows,
+        (select count(*) from product p where p.status = 'active' and p.id in (
+            select product_id from prd union select product_id from var))::int as published`,
+  );
+  return found.rows[0] ?? { products: 0, variants: 0, pages: 0, rows: 0, published: 0 };
+}
 
 /** `array['…'::uuid, …]::uuid[]`, for ids that are known uuids. */
 export function uuidArray(ids: readonly string[]): SQL {
@@ -31,8 +67,9 @@ export function uuidArray(ids: readonly string[]): SQL {
 export type OwnerInfo = {
   kind: OwnerKind;
   id: string;
-  /** The owning product (the owner itself for a product). */
-  productId: string;
+  /** The owning product (the owner itself for a product); null for a page. */
+  productId: string | null;
+  /** `product_type.id`, or `page_type.id` of a page. */
   typeId: string;
   environmentId: string;
   deleted: boolean;
@@ -55,6 +92,28 @@ export async function loadOwner(owner: OwnerRef): Promise<OwnerInfo | undefined>
           kind: 'product',
           id: row.id,
           productId: row.id,
+          typeId: row.typeId,
+          environmentId: row.environmentId,
+          deleted: row.deletedAt !== null,
+        }
+      : undefined;
+  }
+  if (owner.kind === 'page') {
+    const [row] = await db
+      .select({
+        id: schema.page.id,
+        typeId: schema.page.page_type_id,
+        environmentId: schema.page.environment_id,
+        deletedAt: schema.page.deleted_at,
+      })
+      .from(schema.page)
+      .where(sql`${schema.page.id} = ${owner.id}`)
+      .limit(1);
+    return row
+      ? {
+          kind: 'page',
+          id: row.id,
+          productId: null,
           typeId: row.typeId,
           environmentId: row.environmentId,
           deleted: row.deletedAt !== null,
@@ -117,6 +176,24 @@ export async function allowedAttributes(
       .where(sql`${schema.productTypeAttribute.product_type_id} = ${typeId}`);
     for (const row of rows) {
       out.set(row.attribute.id, { ...row, selection: false });
+    }
+    return out;
+  }
+  if (kind === 'page') {
+    const rows = await db
+      .select({
+        attribute: schema.attribute,
+        override: schema.pageTypeAttribute.is_required,
+        sort: schema.pageTypeAttribute.sort,
+      })
+      .from(schema.pageTypeAttribute)
+      .innerJoin(
+        schema.attribute,
+        sql`${schema.attribute.id} = ${schema.pageTypeAttribute.attribute_id}`,
+      )
+      .where(sql`${schema.pageTypeAttribute.page_type_id} = ${typeId}`);
+    for (const row of rows) {
+      out.set(row.attribute.id, { ...row, selection: false, keySpec: false });
     }
     return out;
   }
@@ -215,6 +292,7 @@ export async function refreshUsage(valueIds: readonly string[]): Promise<void> {
     sql`update attribute_value v set usage_count =
         (select count(*) from product_attribute_value a where a.attribute_value_id = v.id)
         + (select count(*) from variant_attribute_value b where b.attribute_value_id = v.id)
+        + (select count(*) from page_attribute_value c where c.attribute_value_id = v.id)
       where v.id = any(${uuidArray([...new Set(valueIds)])})`,
   );
 }

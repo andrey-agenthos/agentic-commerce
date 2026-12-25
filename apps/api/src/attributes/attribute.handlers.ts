@@ -52,7 +52,7 @@ import {
   unitIssue,
 } from './rules.js';
 import { predicateToSql, type FilterColumns } from './sql-filter.js';
-import { uuidArray } from './assignment-store.js';
+import { heldUsage, uuidArray } from './assignment-store.js';
 import { removeNameToken } from './templates.js';
 import {
   assertFamilyPermission,
@@ -812,20 +812,10 @@ export function attributeHandlers(deps: AttributeDependencies) {
 
   /** The §8.8 report of deleting an attribute: who holds values, which types use it, what blocks. */
   async function deletePlan(row: AttributeRow) {
-    const used = await db.execute<{
-      products: number;
-      variants: number;
-      rows: number;
-      published: number;
-    }>(
-      sql`select
-        (select count(distinct product_id) from product_attribute_value where attribute_id = ${row.id}::uuid)::int as products,
-        (select count(distinct variant_id) from variant_attribute_value where attribute_id = ${row.id}::uuid)::int as variants,
-        ((select count(*) from product_attribute_value where attribute_id = ${row.id}::uuid)
-          + (select count(*) from variant_attribute_value where attribute_id = ${row.id}::uuid))::int as rows,
-        (select count(*) from product p where p.status = 'active' and p.id in (
-            select product_id from product_attribute_value where attribute_id = ${row.id}::uuid
-            union select product_id from variant_attribute_value where attribute_id = ${row.id}::uuid))::int as published`,
+    const counts = await heldUsage({ attributeId: row.id });
+    const pageTypes = await db.$count(
+      schema.pageTypeAttribute,
+      eq(schema.pageTypeAttribute.attribute_id, row.id),
     );
     const types = await db.execute<{ product_type_id: string; selection: boolean }>(
       sql`select product_type_id, false as selection from product_type_attribute where attribute_id = ${row.id}::uuid
@@ -846,10 +836,10 @@ export function attributeHandlers(deps: AttributeDependencies) {
         details: { product_types: colliding },
       });
     }
-    const counts = used.rows[0];
     return {
       types: types.rows,
-      rows: counts?.rows ?? 0,
+      pageTypes,
+      rows: counts.rows,
       blocking,
       report: {
         operation: 'attribute.delete',
@@ -857,12 +847,12 @@ export function attributeHandlers(deps: AttributeDependencies) {
         blocking_reasons: blocking,
         affected: {
           product_types: types.rows.length,
-          products: counts?.products ?? 0,
-          variants: counts?.variants ?? 0,
-          pages: 0,
-          assignments: counts?.rows ?? 0,
+          products: counts.products,
+          variants: counts.variants,
+          pages: counts.pages,
+          assignments: counts.rows,
           owned_values_deleted: 0,
-          published_products: counts?.published ?? 0,
+          published_products: counts.published,
         },
         references: await deps.schemaChange.references(row.environment_id, [row.id]),
         execution: 'sync' as 'sync' | 'async',
@@ -892,7 +882,7 @@ export function attributeHandlers(deps: AttributeDependencies) {
     if (plan.blocking.length > 0) {
       throw attributeError('ATTRIBUTE_IN_USE_AS_SELECTION', undefined, plan.blocking[0]?.details);
     }
-    if ((plan.types.length > 0 || plan.rows > 0) && flags.confirm !== true) {
+    if ((plan.types.length > 0 || plan.pageTypes > 0 || plan.rows > 0) && flags.confirm !== true) {
       throw new ApiError({ code: 'DEPENDENCY', details: { impact, confirm_required: true } });
     }
     if (flags.confirm !== true) {

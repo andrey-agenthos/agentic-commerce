@@ -226,6 +226,7 @@ export function valueHandlers(deps: AttributeDependencies) {
           usage_count: usage,
           products: guards.usage.products,
           variants: guards.usage.variants,
+          pages: guards.usage.pages,
         },
       });
     }
@@ -255,14 +256,22 @@ export function valueHandlers(deps: AttributeDependencies) {
       before: value,
       after: null,
       context: {
-        affected: { products: guards.usage.products, variants: guards.usage.variants, pages: 0 },
+        affected: {
+          products: guards.usage.products,
+          variants: guards.usage.variants,
+          pages: guards.usage.pages,
+        },
       },
     });
     await emit(context, 'attribute.value.deleted', value.id, {
       attribute: attributeRef(attribute),
       value: { id: publicId, slug: value.slug, name: value.name },
       reason: 'admin',
-      affected: { products: guards.usage.products, variants: guards.usage.variants, pages: 0 },
+      affected: {
+        products: guards.usage.products,
+        variants: guards.usage.variants,
+        pages: guards.usage.pages,
+      },
     });
     return { deleted: true, usage_count: usage };
   }
