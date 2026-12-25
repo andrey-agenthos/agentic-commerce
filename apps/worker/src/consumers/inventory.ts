@@ -51,9 +51,7 @@ export const inventoryPrivacyConsumer: ConsumerDefinition = {
     const data = (envelope.data ?? {}) as { erased?: unknown; email?: unknown };
     if (data.erased !== true) return;
     const raw = envelope.subject.id;
-    const customerId = raw?.startsWith('cus_')
-      ? (decodePublicId('cus', raw) ?? null)
-      : (raw ?? null);
+    const customerId = raw.startsWith('cus_') ? decodePublicId('cus', raw) : raw;
     const email = typeof data.email === 'string' ? data.email : null;
     await runInScope(scope, async () => {
       await db.execute(sql`

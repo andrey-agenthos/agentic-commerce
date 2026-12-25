@@ -1,5 +1,6 @@
 import { callOperation, operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
 import {
+  assetPreviewUrls,
   channelInventorySettingsGet,
   channelWarehouseList,
   inventoryAvailability,
@@ -113,6 +114,9 @@ export type NotifyMeRequestsFilter = {
   channelId: string | null;
   status: (typeof STOCK_NOTIFICATION_STATUS_VALUES)[number] | null;
   variantId: string | null;
+  /** Instants: created at or after `from`, before `to`. */
+  from: string | null;
+  to: string | null;
 };
 
 export function notifyMeRequestsQuery(
@@ -134,10 +138,46 @@ export function notifyMeRequestsQuery(
           ...(filter.channelId === null ? {} : { channel_id: filter.channelId }),
           ...(filter.status === null ? {} : { status: filter.status }),
           ...(filter.variantId === null ? {} : { variant_id: filter.variantId }),
+          ...(filter.from === null ? {} : { created_from: filter.from }),
+          ...(filter.to === null ? {} : { created_to: filter.to }),
         },
         { signal },
       ),
     getNextPageParam: (last) =>
       last.page_info.has_next_page ? (last.page_info.end_cursor ?? undefined) : undefined,
+  });
+}
+
+/** Preview URLs of up to 200 thumbnails, by asset id. */
+export function thumbnailsQuery(
+  client: ApiClientOptions,
+  environmentId: string,
+  assetIds: readonly string[],
+) {
+  const ids = [...new Set(assetIds)].sort();
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
+  return queryOptions({
+    queryKey: [assetPreviewUrls.name, 'inventory', environmentId, ids] as const,
+    queryFn: async ({ signal }) => {
+      const batches = await Promise.all(
+        [ids.slice(0, 100), ids.slice(100, 200)]
+          .filter((batch) => batch.length > 0)
+          .map((batch) =>
+            callOperation(
+              { ...client, environmentId },
+              assetPreviewUrls,
+              { ids: batch },
+              { signal },
+            ),
+          ),
+      );
+      return new Map(
+        batches.flatMap((answer) =>
+          answer.items.flatMap((item) => (item.url === null ? [] : [[item.id, item.url] as const])),
+        ),
+      );
+    },
+    enabled: ids.length > 0,
+    staleTime: 5 * 60_000,
   });
 }

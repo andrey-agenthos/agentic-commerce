@@ -1,20 +1,37 @@
 import { ApiRequestError, callOperation } from '@commerce/api-client';
 import {
+  PURCHASABLE_STATES,
   STOCK_NOTIFICATION_STATUS_VALUES,
   stockNotificationRequestCancel,
   stockNotificationRequestCreate,
   stockNotificationRequestDispatchNow,
+  variantList,
   type StockNotificationRequest,
+  type stockNotificationRequestSummary,
 } from '@commerce/contracts';
-import { useInfiniteQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
+import { ImageOff } from 'lucide-react';
 import { useState, type SubmitEvent } from 'react';
+import type { z } from 'zod';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useFormat, useT } from '../../../shared/i18n';
+import {
+  addDays,
+  EntityPicker,
+  instantFromWallTime,
+  type PickerOption,
+} from '../../../shared/inputs';
 import {
   Button,
   Checkbox,
   ConfirmDialog,
+  DatePicker,
   Dialog,
   EmptyPanel,
   Input,
@@ -30,21 +47,18 @@ import {
 import {
   notifyMeRequestsQuery,
   notifyMeSummaryQuery,
+  thumbnailsQuery,
   type NotifyMeRequestsFilter,
 } from '../api/queries';
+import { AVAILABILITY_STATE } from '../components/variant-stock-card';
 import { inventoryMessages } from '../lib/messages';
 
 const m = inventoryMessages.notifyMe;
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
 const ALL = 'all';
 type Status = (typeof STOCK_NOTIFICATION_STATUS_VALUES)[number];
-type SummaryRow = {
-  variant_id: string;
-  sku: string | null;
-  channel_id: string;
-  pending_count: number;
-  oldest_at: string;
-};
+type Summary = z.output<typeof stockNotificationRequestSummary.output>;
+type SummaryRow = Summary['items'][number];
 
 const STATUS_TONE: Record<Status, StatusTone> = {
   pending: 'info',
@@ -69,11 +83,14 @@ export function NotifyMePage() {
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const canWrite = can(dashboard.permissions, 'inventory:write_notifications');
   const canSeePeople = can(dashboard.permissions, 'customers:read');
+  const canSeeMessages = can(dashboard.permissions, 'messages:read');
   const [tab, setTab] = useState<'summary' | 'requests'>('summary');
   const [filter, setFilter] = useState<NotifyMeRequestsFilter>({
     channelId: null,
     status: null,
     variantId: null,
+    from: null,
+    to: null,
   });
   const [variantSku, setVariantSku] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -138,7 +155,7 @@ export function NotifyMePage() {
               setTab('requests');
             }}
           />
-        ) : canSeePeople ? (
+        ) : (
           <RequestsView
             environmentId={environmentId}
             filter={filter}
@@ -149,15 +166,17 @@ export function NotifyMePage() {
             }}
             channelName={channelName}
             canWrite={canWrite}
+            canSeePeople={canSeePeople}
+            canSeeMessages={canSeeMessages}
+            timeZone={dashboard.store_settings.timezone}
           />
-        ) : (
-          <p className="text-muted-fg text-sm">{t(m.personalData)}</p>
         )}
       </div>
       {creating ? (
         <CreateDialog
           environmentId={environmentId}
           channels={dashboard.channels}
+          locales={dashboard.content_locales}
           onClose={() => {
             setCreating(false);
           }}
@@ -213,11 +232,25 @@ function SummaryView({
     }
   };
 
+  const thumbnails = useQuery(
+    thumbnailsQuery(
+      api,
+      environmentId,
+      data.items.flatMap((row) => row.thumbnail ?? []),
+    ),
+  ).data;
+
   if (data.items.length === 0) {
-    return <EmptyPanel title={t(m.emptyTitle)} body={t(m.emptyBody)} />;
+    return (
+      <>
+        <DeliveryWarning delivery={data.email_delivery} />
+        <EmptyPanel title={t(m.emptyTitle)} body={t(m.emptyBody)} />
+      </>
+    );
   }
   return (
     <>
+      <DeliveryWarning delivery={data.email_delivery} />
       <table className="w-full text-sm" data-testid="notify-me-summary">
         <thead>
           <tr className="text-muted-fg text-left">
@@ -225,16 +258,31 @@ function SummaryView({
             <th className="py-1 font-normal">{t(m.column.channel)}</th>
             <th className="py-1 text-right font-normal">{t(m.column.pending)}</th>
             <th className="py-1 font-normal">{t(m.column.oldest)}</th>
+            <th className="py-1 font-normal">{t(m.column.state)}</th>
+            <th className="py-1 text-right font-normal">{t(m.column.sellable)}</th>
             <th className="py-1 font-normal" />
           </tr>
         </thead>
         <tbody>
           {data.items.map((row) => (
             <tr key={`${row.variant_id}:${row.channel_id}`} className="border-border border-t">
-              <td className="num py-1.5">{row.sku ?? row.variant_id}</td>
+              <td className="py-1.5">
+                <span className="flex items-center gap-2">
+                  <Thumbnail url={row.thumbnail ? thumbnails?.get(row.thumbnail) : undefined} />
+                  <ProductName row={row} />
+                </span>
+              </td>
               <td className="py-1.5">{channelName(row.channel_id)}</td>
               <td className="num py-1.5 text-right">{format.number(row.pending_count)}</td>
               <td className="py-1.5">{format.relative(row.oldest_at)}</td>
+              <td className="py-1.5">
+                {row.state === null ? null : (
+                  <StatusBadge tone={AVAILABILITY_STATE[row.state]?.tone ?? 'neutral'}>
+                    {t(AVAILABILITY_STATE[row.state]?.label ?? m.column.state)}
+                  </StatusBadge>
+                )}
+              </td>
+              <td className="num py-1.5 text-right">{format.number(row.quantity_sellable)}</td>
               <td className="flex justify-end gap-2 py-1.5">
                 <Button
                   onClick={() => {
@@ -243,7 +291,7 @@ function SummaryView({
                 >
                   {t(m.viewRequests)}
                 </Button>
-                {canWrite ? (
+                {canWrite && row.state !== null && PURCHASABLE_STATES.includes(row.state) ? (
                   <Button
                     onClick={() => {
                       setConfirming(row);
@@ -280,6 +328,74 @@ function SummaryView({
   );
 }
 
+/** §12.12: why the requests wait although items are back, with the setting that fixes it. */
+function DeliveryWarning({ delivery }: { delivery: Summary['email_delivery'] }) {
+  const t = useT();
+  const base = useStoreBase();
+  if (delivery === 'ready') return null;
+  const messaging = delivery === 'not_configured';
+  const reason = {
+    off: m.delivery.off,
+    superseded: m.delivery.superseded,
+    not_configured: m.delivery.notConfigured,
+  }[delivery];
+  return (
+    <div role="status" className="bg-warn-bg text-warn-fg rounded-lg p-3 text-sm">
+      <p className="font-medium">{t(m.delivery.title)}</p>
+      <p>{t(reason)}</p>
+      <p>
+        <a
+          className="underline"
+          href={`${base}/settings/${messaging ? 'messaging' : 'notifications'}`}
+        >
+          {t(messaging ? m.delivery.openMessaging : m.delivery.openNotifications)}
+        </a>
+      </p>
+    </div>
+  );
+}
+
+function useStoreBase(): string {
+  const { orgSlug, storeSlug, envSlug } = storeRoute.useParams();
+  return `/${orgSlug}/${storeSlug}/${envSlug}`;
+}
+
+function Thumbnail({ url }: { url: string | undefined }) {
+  const t = useT();
+  return url === undefined ? (
+    <span
+      role="img"
+      aria-label={t(m.noThumbnail)}
+      className="bg-subtle text-muted-fg flex size-8 shrink-0 items-center justify-center rounded"
+    >
+      <ImageOff aria-hidden="true" className="size-4" />
+    </span>
+  ) : (
+    <img src={url} alt="" className="size-8 shrink-0 rounded object-cover" />
+  );
+}
+
+/** The product, a link to it, over the variant's name and SKU. */
+function ProductName({
+  row,
+}: {
+  row: Pick<SummaryRow, 'product_id' | 'product_name' | 'variant_name' | 'sku'>;
+}) {
+  const base = useStoreBase();
+  const variant = [row.variant_name, row.sku].filter(Boolean).join(' · ');
+  return (
+    <span className="flex min-w-0 flex-col">
+      <a className="truncate hover:underline" href={`${base}/products/${row.product_id}`}>
+        {row.product_name}
+      </a>
+      {variant === '' ? null : <span className="text-muted-fg num text-xs">{variant}</span>}
+    </span>
+  );
+}
+
+const languageName = (code: string) =>
+  new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code;
+
 function RequestsView({
   environmentId,
   filter,
@@ -287,6 +403,9 @@ function RequestsView({
   onFilter,
   channelName,
   canWrite,
+  canSeePeople,
+  canSeeMessages,
+  timeZone,
 }: {
   environmentId: string;
   filter: NotifyMeRequestsFilter;
@@ -294,12 +413,21 @@ function RequestsView({
   onFilter: (patch: Partial<NotifyMeRequestsFilter>) => void;
   channelName: (id: string) => string;
   canWrite: boolean;
+  canSeePeople: boolean;
+  canSeeMessages: boolean;
+  timeZone: string;
 }) {
   const t = useT();
   const format = useFormat();
   const { show } = useToast();
   const router = useRouter();
   const queryClient = useQueryClient();
+  const base = useStoreBase();
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  /** Midnight of a calendar day in the store's time zone. */
+  const startOf = (day: string) =>
+    day === '' ? null : (instantFromWallTime(`${day}T00:00`, timeZone)?.toISOString() ?? null);
   const { api } = router.options.context;
   const client = { ...api, environmentId };
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -340,6 +468,26 @@ function RequestsView({
             ]}
           />
         </div>
+        <DatePicker
+          className="w-40"
+          aria-label={t(m.createdFrom)}
+          placeholder={t(m.createdFrom)}
+          value={from}
+          onChange={(day) => {
+            setFrom(day);
+            onFilter({ from: startOf(day) });
+          }}
+        />
+        <DatePicker
+          className="w-40"
+          aria-label={t(m.createdTo)}
+          placeholder={t(m.createdTo)}
+          value={to}
+          onChange={(day) => {
+            setTo(day);
+            onFilter({ to: startOf(day === '' ? '' : addDays(day, 1)) });
+          }}
+        />
         {filter.variantId === null ? null : (
           <Button
             onClick={() => {
@@ -368,10 +516,13 @@ function RequestsView({
             <tr className="text-muted-fg text-left">
               {canWrite ? <th className="w-8 py-1" /> : null}
               <th className="py-1 font-normal">{t(m.column.recipient)}</th>
+              {canSeePeople ? <th className="py-1 font-normal">{t(m.column.customer)}</th> : null}
+              <th className="py-1 font-normal">{t(m.column.variant)}</th>
               <th className="py-1 font-normal">{t(m.column.channel)}</th>
               <th className="py-1 font-normal">{t(m.column.status)}</th>
               <th className="py-1 font-normal">{t(m.column.created)}</th>
               <th className="py-1 font-normal">{t(m.column.notified)}</th>
+              {canSeeMessages ? <th className="py-1 font-normal">{t(m.column.message)}</th> : null}
               <th className="py-1 font-normal">{t(m.column.source)}</th>
             </tr>
           </thead>
@@ -395,6 +546,18 @@ function RequestsView({
                   </td>
                 ) : null}
                 <td className="py-1.5">{row.email ?? row.phone ?? ''}</td>
+                {canSeePeople ? (
+                  <td className="py-1.5">
+                    {row.customer_id === null ? null : (
+                      <a className="hover:underline" href={`${base}/customers/${row.customer_id}`}>
+                        {row.customer_name ?? row.customer_id}
+                      </a>
+                    )}
+                  </td>
+                ) : null}
+                <td className="py-1.5">
+                  <ProductName row={row} />
+                </td>
                 <td className="py-1.5">{channelName(row.channel_id)}</td>
                 <td className="py-1.5">
                   <StatusBadge tone={STATUS_TONE[row.status]}>
@@ -405,6 +568,15 @@ function RequestsView({
                 <td className="py-1.5">
                   {row.notified_at === null ? '' : format.dateTime(row.notified_at)}
                 </td>
+                {canSeeMessages ? (
+                  <td className="py-1.5">
+                    {row.message_id === null ? null : (
+                      <a className="underline" href={`${base}/messages?message=${row.message_id}`}>
+                        {t(m.openMessage)}
+                      </a>
+                    )}
+                  </td>
+                ) : null}
                 <td className="py-1.5">{row.source}</td>
               </tr>
             ))}
@@ -444,10 +616,12 @@ type ConsentSource = (typeof CONSENT_SOURCES)[number];
 function CreateDialog({
   environmentId,
   channels,
+  locales,
   onClose,
 }: {
   environmentId: string;
   channels: readonly { id: string; name: string }[];
+  locales: readonly string[];
   onClose: () => void;
 }) {
   const t = useT();
@@ -455,9 +629,11 @@ function CreateDialog({
   const router = useRouter();
   const queryClient = useQueryClient();
   const { api } = router.options.context;
-  const [variantId, setVariantId] = useState('');
+  const [variant, setVariant] = useState<PickerOption | null>(null);
   const [channelId, setChannelId] = useState(channels[0]?.id ?? '');
-  const [email, setEmail] = useState('');
+  const [delivery, setDelivery] = useState<'email' | 'sms'>('email');
+  const [contact, setContact] = useState('');
+  const [locale, setLocale] = useState(ALL);
   const [consent, setConsent] = useState<ConsentSource | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const consentLabel: Record<ConsentSource, string> = {
@@ -468,6 +644,10 @@ function CreateDialog({
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
+    if (variant === null) {
+      setProblem(t(m.variantRequired));
+      return;
+    }
     if (consent === null) {
       setProblem(t(m.consentRequired));
       return;
@@ -475,10 +655,11 @@ function CreateDialog({
     setProblem(null);
     try {
       await callOperation({ ...api, environmentId }, stockNotificationRequestCreate, {
-        variant_id: variantId.trim(),
+        variant_id: variant.id,
         channel_id: channelId,
-        email: email.trim(),
-        delivery_channel: 'email',
+        ...(delivery === 'email' ? { email: contact.trim() } : { phone: contact.trim() }),
+        delivery_channel: delivery,
+        ...(locale === ALL ? {} : { locale }),
         consent: { source: consent },
       });
       show({ message: t(m.created) });
@@ -503,16 +684,28 @@ function CreateDialog({
           void submit(event);
         }}
       >
-        <label className="flex flex-col gap-1 text-sm">
-          {t(m.variantId)}
-          <Input
-            required
-            value={variantId}
-            onChange={(event) => {
-              setVariantId(event.target.value);
+        <div className="flex flex-col gap-1 text-sm">
+          <span aria-hidden="true">{t(m.findVariant)}</span>
+          <EntityPicker
+            label={t(m.findVariant)}
+            value={variant === null ? [] : [variant]}
+            queryKey={['notify-me-variant-picker']}
+            search={async (query) => {
+              const page = await callOperation({ ...api, environmentId }, variantList, {
+                first: 20,
+                search: query,
+              });
+              return page.items.map((item) => ({
+                id: item.id,
+                label: item.display_name,
+                secondary: item.sku ?? undefined,
+              }));
+            }}
+            onChange={(picked) => {
+              setVariant(picked[0] ?? null);
             }}
           />
-        </label>
+        </div>
         <label className="flex flex-col gap-1 text-sm">
           {t(m.channel)}
           <Select
@@ -522,14 +715,39 @@ function CreateDialog({
           />
         </label>
         <label className="flex flex-col gap-1 text-sm">
-          {t(m.email)}
+          {t(m.deliveryChannel)}
+          <Select
+            value={delivery}
+            onValueChange={(value) => {
+              setDelivery(value as typeof delivery);
+              setContact('');
+            }}
+            options={[
+              { value: 'email', label: t(m.byEmail) },
+              { value: 'sms', label: t(m.bySms) },
+            ]}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          {t(delivery === 'email' ? m.email : m.phone)}
           <Input
             required
-            type="email"
-            value={email}
+            type={delivery === 'email' ? 'email' : 'tel'}
+            value={contact}
             onChange={(event) => {
-              setEmail(event.target.value);
+              setContact(event.target.value);
             }}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          {t(m.language)}
+          <Select
+            value={locale}
+            onValueChange={setLocale}
+            options={[
+              { value: ALL, label: t(m.channelLanguage) },
+              ...locales.map((code) => ({ value: code, label: languageName(code) })),
+            ]}
           />
         </label>
         <label className="flex flex-col gap-1 text-sm">

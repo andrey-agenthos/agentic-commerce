@@ -7,7 +7,7 @@ import { inventoryMessages as m } from '../lib/messages';
 
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
 
-const STATE: Record<string, { label: MessageDescriptor; tone: StatusTone }> = {
+export const AVAILABILITY_STATE: Record<string, { label: MessageDescriptor; tone: StatusTone }> = {
   in_stock: { label: m.variantCard.stateInStock, tone: 'ok' },
   low_stock: { label: m.variantCard.stateLowStock, tone: 'warn' },
   out_of_stock: { label: m.variantCard.stateOutOfStock, tone: 'bad' },
@@ -58,7 +58,7 @@ export function VariantStockCard({ variantId, channels }: Props) {
       <ul className="flex flex-col gap-1 text-sm">
         {channels.map((channel, index) => {
           const item = availability[index]?.data?.items[0];
-          const state = item === undefined ? undefined : STATE[item.state];
+          const state = item === undefined ? undefined : AVAILABILITY_STATE[item.state];
           return (
             <li key={channel.id} className="flex items-center gap-2">
               <span className="text-muted-fg">{channel.name}</span>

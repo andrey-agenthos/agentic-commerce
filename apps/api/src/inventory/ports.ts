@@ -334,7 +334,7 @@ export interface ProductImages {
 
 export class NoProductImages implements ProductImages {
   urls(): Promise<Map<string, string>> {
-    return Promise.resolve(new Map());
+    return Promise.resolve(new Map<string, string>());
   }
 }
 
