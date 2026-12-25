@@ -1,6 +1,6 @@
 # Build tracking
 
-GitHub Issues track build status. The spec stays the source for what to build: each issue links to its slice row in `spec/features/*.md` and does not copy the acceptance criteria.
+`STATUS.md` says what is built, partly built and missing, per slice; every pull request updates the slices it changes. GitHub Issues mirror the slices for planning. The spec stays the source for what to build: each issue links to its slice row in `spec/features/*.md` and does not copy the acceptance criteria.
 
 | Spec | GitHub |
 |---|---|
@@ -11,6 +11,7 @@ GitHub Issues track build status. The spec stays the source for what to build: e
 
 ## Files
 
+- `STATUS.md`: build status per slice, edited by hand in the pull request that changes it.
 - `tracks.yaml`: which milestone and track each slice belongs to, in build order. Edit this file to change the plan.
 - `MAPPING.md`: generated from `tracks.yaml` for review. It lists every track and the dependencies that land later than the slice that needs them.
 - `spec_slices.py`: reads the §16 tables out of the feature specs.

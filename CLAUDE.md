@@ -9,10 +9,13 @@ Multi-tenant commerce platform (org → store → environment), built slice by s
 2. Read `spec/01-conventions.md`, `02-entity-registry.md`, `03-cross-module-contracts.md`, `04-tech-stack.md`, the feature doc, and the docs of every dependency the slice names.
 3. Database work also follows `spec/06-auth-and-tenancy.md` §2–3. React work follows `spec/05-frontend-conventions.md`.
 4. Its GitHub issue (label `slice`) links back to the row; `tracking/` maps slices to tracks and milestones.
+5. `tracking/STATUS.md` says what is built, partly built and missing, per slice.
 
 ## Definition of done (91 ground rules)
 
 Migrations, operations (Admin + Storefront where specified), MCP exposure through the operation registry, events through the outbox, audit entries, permission checks, the slice's acceptance criteria as automated tests, and the slice's dashboard UI when it has one. `pnpm check` is green.
+
+**Every PR that builds or changes a slice updates `tracking/STATUS.md` in the same PR**: a finished slice moves to "Built", a partly built one says what is still missing.
 
 ## Hard rules
 
@@ -41,7 +44,7 @@ packages/api-client Typed client over the operation registry + TanStack Query op
 packages/events     emitEvent (the only way to publish a domain event), relay, BullMQ bus, consumer SDK, event type seeding
 packages/db         Drizzle schema + migrations, scoped transaction, test harness (@commerce/db/testing)
 spec/               the specification
-tracking/           slice → track → GitHub issue mapping
+tracking/           STATUS.md (what is built and missing), slice → track → GitHub issue mapping
 ```
 
 Created by later slices, not by hand: `packages/messages` (F26.1), `packages/auth` (F01.1). Layout target: `04-tech-stack.md` §2.
