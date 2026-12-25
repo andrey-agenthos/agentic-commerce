@@ -1205,7 +1205,7 @@ Provider config (site key, secret) lives in F04 environment bot-protection setti
   "locale": "pl-PL",
   "lines": [
     { "id": "chl_1", "line_kind": "standard", "quantity": 2,
-      "variant": { "id": "var_…", "sku": "TEE-NV-M", "name": "Navy / M", "product": { "id": "prd_…", "name": "Classic Tee", "slug": "classic-tee", "thumbnail": { "url": "…", "alt": "…" } } },
+      "variant": { "id": "var_…", "sku": "TEE-NV-M", "name": "Navy / M", "product": { "id": "prd_…", "name": "Classic Tee", "slug": "classic-tee" }, "thumbnail_asset_id": "ast_…" },
       "is_gift": false, "gift_promotion_rule_id": null, "bundle_parent_line_id": null,
       "unit_price": { "net": "64.39", "gross": "79.20", "tax": "14.81", "currency": "PLN" },
       "undiscounted_unit_price": { "net": "80.49", "gross": "99.00" },

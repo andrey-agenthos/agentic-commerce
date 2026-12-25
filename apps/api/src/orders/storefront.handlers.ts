@@ -109,6 +109,7 @@ async function present(row: OrderRow, full: boolean, now: Date): Promise<Storefr
   return {
     id: order.id,
     number: order.number,
+    channel_id: order.channel.id,
     status_label: statusLabel(order),
     placed_at: order.placed_at,
     cancelled_at: order.cancelled_at,
@@ -130,6 +131,7 @@ async function present(row: OrderRow, full: boolean, now: Date): Promise<Storefr
       total_price: line.total_price.gross,
       order_discount_allocated: line.order_discount_allocated,
       bundle_parent_line_id: line.bundle_parent_line_id,
+      thumbnail_asset_id: line.thumbnail_asset_id,
     })),
     totals: order.totals,
     discounts: order.discounts

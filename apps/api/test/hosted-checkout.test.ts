@@ -3,7 +3,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateToken } from '../src/api-keys/token.js';
 import { DbEnvironmentLocales } from '../src/channels/db-ports.js';
 import { handoffKey, signHandoff, verifyHandoff } from '../src/hosted-checkout/handoff.js';
-import { contrastRatio, resolveColors } from '../src/hosted-checkout/theme.js';
+import {
+  contrastProblems,
+  contrastRatio,
+  resolveColors,
+  type ColorKey,
+} from '../src/hosted-checkout/theme.js';
 import { provisionStoreSettings } from '../src/store-settings/provisioning.js';
 import {
   errorOf,
@@ -212,6 +217,18 @@ describe('theme (§8.8)', () => {
     // An inherited pair that fails falls back to the neutral pair, with a warning.
     const weak = resolveColors({}, { primary: '#FFFF00', button_text: '#FFFFFF' });
     expect(weak.warnings.map((w) => w.detail)).toContain('accent_text/accent');
+  });
+
+  it('gives the header the surface color, or a readable text on its own color (AC-F30-23)', () => {
+    const plain = resolveColors({}, {}).colors;
+    expect([plain.header, plain.header_text]).toEqual([plain.surface, plain.text]);
+    expect(resolveColors({ header: '#0D0E10' }, {}).colors.header_text).toBe('#FFFFFF');
+    const pairs = (own: Parameters<typeof resolveColors>[0]) =>
+      contrastProblems(resolveColors(own, {}).colors, new Set(Object.keys(own) as ColorKey[])).map(
+        (problem) => problem.pair,
+      );
+    expect(pairs({ background: '#E9E9E6', accent: '#FBCC00', accent_text: '#111214' })).toEqual([]);
+    expect(pairs({ header: '#0D0E10', header_text: '#333333' })).toEqual(['header_text/header']);
   });
 });
 

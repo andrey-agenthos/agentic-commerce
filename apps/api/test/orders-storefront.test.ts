@@ -19,6 +19,7 @@ import {
  */
 
 type StorefrontOrder = {
+  channel_id: string;
   id: string;
   number: string;
   status_label: string;
@@ -141,6 +142,8 @@ describe('order by link (AC-F18-37)', () => {
   it('masks addresses unless the email matches', async () => {
     const order = await placed();
     const masked = ok<StorefrontOrder>(await t.sf(`/orders/by-token/${order.token}`));
+    expect(masked.channel_id).toMatch(/^chn_/);
+    expect(masked.lines[0]).toHaveProperty('thumbnail_asset_id', null);
     expect(masked.id).toBe(order.id);
     expect(masked.full_details).toBe(false);
     expect(masked.customer_email).toBe('g***@example.com');

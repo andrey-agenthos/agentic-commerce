@@ -1,0 +1,2 @@
+ALTER TABLE "hosted_checkout_settings" DROP CONSTRAINT "hcs_font_enum";--> statement-breakpoint
+ALTER TABLE "hosted_checkout_settings" ADD CONSTRAINT "hcs_font_enum" CHECK ("hosted_checkout_settings"."font" IN ('system_sans', 'system_serif', 'inter', 'work_sans', 'lora', 'source_serif', 'barlow'));

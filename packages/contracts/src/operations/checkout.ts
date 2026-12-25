@@ -165,6 +165,8 @@ export const CheckoutLineSchema = z.object({
       sku: z.string().nullable(),
       name: z.string().nullable(),
       product: z.object({ id: z.string().nullable(), name: z.string().nullable() }),
+      /** The picture of the variant or its product, for F09 `media.assets`; null without one. */
+      thumbnail_asset_id: z.string().nullable(),
     })
     .nullable(),
   is_gift: z.boolean(),
@@ -1363,6 +1365,7 @@ const sampleCheckout: AdminCheckout = {
         sku: 'TEE-NV-M',
         name: 'Navy / M',
         product: { id: 'prd_0F1x7nA2b3C4d5E6f7G8h9', name: 'Classic Tee' },
+        thumbnail_asset_id: null,
       },
       is_gift: false,
       gift_promotion_rule_id: null,

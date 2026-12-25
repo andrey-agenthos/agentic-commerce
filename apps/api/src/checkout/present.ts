@@ -124,6 +124,7 @@ function build(
               sku: line.sku,
               name: line.variant_name,
               product: { id: pub('prd', line.product_id), name: line.product_name },
+              thumbnail_asset_id: pub('ast', line.thumbnail_asset_id),
             },
       is_gift: line.is_gift,
       gift_promotion_rule_id: pub('prr', line.gift_promotion_rule_id),

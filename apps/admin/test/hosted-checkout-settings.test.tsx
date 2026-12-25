@@ -41,6 +41,8 @@ const THEME_COLORS = {
   accent: '#111827',
   accent_text: '#FFFFFF',
   error: '#B91C1C',
+  header: '#111827',
+  header_text: '#FFFFFF',
 };
 
 const SETTINGS = hostedCheckoutSettingsGet.output.parse({
@@ -126,9 +128,9 @@ describe('hosted checkout theme helpers', () => {
     expect(colors.accent).toBe('#FFFF00');
     expect(colors.text).toBe('#111827');
     const accent = pairsOf('accent', colors);
-    expect(accent.find((pair) => pair.fg === 'accent' && pair.bg === 'background')?.passes).toBe(
-      false,
-    );
+    expect(accent.map((pair) => [pair.fg, pair.passes])).toEqual([['accent_text', false]]);
+    const header = pairsOf('header', colors);
+    expect(header.map((pair) => [pair.fg, pair.passes])).toEqual([['header_text', true]]);
   });
 
   it('sends only explicit colors, so the rest keep inheriting the store branding', () => {

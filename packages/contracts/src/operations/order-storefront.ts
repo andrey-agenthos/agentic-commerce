@@ -36,6 +36,7 @@ const Decimal = z.string();
 export const StorefrontOrderSchema = z.object({
   id: z.string(),
   number: z.string().nullable(),
+  channel_id: z.string(),
   status_label: z.enum(STOREFRONT_ORDER_STATUS_LABELS),
   placed_at: z.iso.datetime().nullable(),
   cancelled_at: z.iso.datetime().nullable(),
@@ -63,6 +64,8 @@ export const StorefrontOrderSchema = z.object({
       order_discount_allocated: Decimal,
       /** A bundle component names its bundle's line (F11.14); the bundle line is the sum of them. */
       bundle_parent_line_id: z.string().nullable(),
+      /** The line's picture, for F09 `media.assets`; null without one. */
+      thumbnail_asset_id: z.string().nullable(),
     }),
   ),
   totals: OrderTotalsSchema,

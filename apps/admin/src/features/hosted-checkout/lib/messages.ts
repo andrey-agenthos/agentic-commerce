@@ -128,6 +128,8 @@ export const hostedCheckoutMessages = {
     muted_text: m('color.muted_text', 'Secondary text'),
     accent: m('color.accent', 'Accent (buttons)'),
     accent_text: m('color.accent_text', 'Text on accent'),
+    header: m('color.header', 'Header and order summary'),
+    header_text: m('color.header_text', 'Text on the header'),
     error: m('color.error', 'Errors'),
   },
   fonts: {
@@ -137,6 +139,7 @@ export const hostedCheckoutMessages = {
     work_sans: m('font.work_sans', 'Work Sans'),
     lora: m('font.lora', 'Lora'),
     source_serif: m('font.source_serif', 'Source Serif'),
+    barlow: m('font.barlow', 'Barlow'),
   },
   corners: {
     sharp: m('corner.sharp', 'Sharp'),
@@ -160,7 +163,7 @@ export const hostedCheckoutMessages = {
     email: m('preview.email', 'Email'),
     sampleEmail: m('preview.sample_email', 'shopper@'),
     delivery: m('preview.delivery', 'Delivery'),
-    pay: m('preview.pay', 'Pay now'),
+    pay: m('preview.pay', 'Place order'),
     summary: m('preview.summary', 'Order summary'),
     sampleItem: m('preview.sample_item', 'Sample product × 1'),
     total: m('preview.total', 'Total'),

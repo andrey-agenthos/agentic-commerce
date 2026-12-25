@@ -16,9 +16,11 @@ export const CONTRAST_RULES: readonly [ColorKey, ColorKey, number][] = [
   ['text', 'background', 4.5],
   ['text', 'surface', 4.5],
   ['muted_text', 'background', 4.5],
+  ['muted_text', 'surface', 4.5],
   ['accent_text', 'accent', 4.5],
-  ['accent', 'background', 3],
   ['error', 'background', 4.5],
+  ['error', 'surface', 4.5],
+  ['header_text', 'header', 4.5],
 ];
 
 /** The platform's neutral pair, used when an inherited pair fails (BR-F30-60). */
@@ -29,6 +31,8 @@ const NEUTRAL: Record<ColorKey, string> = {
   muted_text: '#4B5563',
   accent: '#111827',
   accent_text: '#FFFFFF',
+  header: '#F5F5F6',
+  header_text: '#111827',
   error: '#B91C1C',
 };
 
@@ -51,6 +55,16 @@ function luminance(color: string): number {
 export function contrastRatio(a: string, b: string): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
   return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+}
+
+/** White or black, whichever reads better on the color. */
+const readableOn = (color: string): string =>
+  contrastRatio('#FFFFFF', color) >= contrastRatio('#000000', color) ? '#FFFFFF' : '#000000';
+
+/** §8.8: without a header color the header looks like the steps (surface and text). */
+function headerPair(own: Colors, surface: string, text: string) {
+  const header_text = own.header === undefined ? text : readableOn(own.header);
+  return { header: own.header ?? surface, header_text: own.header_text ?? header_text };
 }
 
 /** `a` mixed with `share` of `b`. */
@@ -90,22 +104,21 @@ export function resolveColors(
   const background = own.background ?? store.background ?? '#FFFFFF';
   const text = own.text ?? store.text ?? '#111827';
   const accent = own.accent ?? store.primary ?? '#111827';
+  const surface = own.surface ?? mix(background, text, 0.04);
   const colors: Record<ColorKey, string> = {
     background,
-    surface: own.surface ?? mix(background, text, 0.04),
+    surface,
     text,
     muted_text: own.muted_text ?? mix(text, background, 0.35),
     accent,
-    accent_text:
-      own.accent_text ??
-      store.button_text ??
-      (contrastRatio('#FFFFFF', accent) >= contrastRatio('#000000', accent)
-        ? '#FFFFFF'
-        : '#000000'),
+    accent_text: own.accent_text ?? store.button_text ?? readableOn(accent),
+    ...headerPair(own, surface, text),
     error: own.error ?? '#B91C1C',
   };
   const warnings: { code: string; detail: string }[] = [];
   for (const [fg, bg, minimum] of CONTRAST_RULES) {
+    // The rules before may have replaced the surface and text the header inherits.
+    if (bg === 'header') Object.assign(colors, headerPair(own, colors.surface, colors.text));
     if (contrastRatio(colors[fg], colors[bg]) >= minimum) continue;
     // Explicit pairs were checked on save; an inherited one is replaced.
     if (own[fg] !== undefined && own[bg] !== undefined) continue;

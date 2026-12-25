@@ -3,8 +3,8 @@ import type { Checkout } from '@commerce/contracts';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { saveAddress } from '../src/app/[env]/c/[checkoutId]/actions';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { chooseDelivery, saveAddress, saveEmail } from '../src/app/[env]/c/[checkoutId]/actions';
 import {
   CheckoutForm,
   type DeliveryOption,
@@ -18,8 +18,9 @@ import type { GiftOptions, LoyaltyQuote } from '../src/lib/summary';
 // left out (jsdom has no layout): `hosted_checkout_settings.update` refuses colors below AA
 // (AC-F30-15).
 
+const refresh = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: () => undefined, push: () => undefined }),
+  useRouter: () => ({ refresh, push: () => undefined }),
 }));
 vi.mock('../src/app/[env]/c/[checkoutId]/actions', () => ({
   saveAddress: vi.fn(() =>
@@ -28,10 +29,19 @@ vi.mock('../src/app/[env]/c/[checkoutId]/actions', () => ({
       errors: [{ code: 'INVALID', message: 'Invalid', field: 'phone' }],
     }),
   ),
+  saveEmail: vi.fn(() => Promise.resolve({ ok: true })),
+  chooseDelivery: vi.fn(() => Promise.resolve({ ok: true })),
   checkPendingPayment: vi.fn(() => Promise.resolve({ state: 'waiting' })),
 }));
 
-afterEach(cleanup);
+beforeAll(() => {
+  // jsdom has no layout to scroll.
+  Element.prototype.scrollIntoView = () => undefined;
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
 const UI = { locale: 'bs', messages: {} };
 const price = (gross: string) => ({ net: gross, gross, tax: '0.00', tax_rate: '0' });
@@ -40,7 +50,7 @@ function line(id: string, name: string, extra: object = {}) {
   return {
     id,
     quantity: 1,
-    variant: { name: null, product: { name } },
+    variant: { name: null, product: { name }, thumbnail_asset_id: 'ast_1' },
     is_gift: false,
     gift_promotion_rule_id: null,
     bundle_parent_line_id: null,
@@ -104,7 +114,13 @@ const DELIVERY: DeliveryOption[] = [
   },
 ];
 const PAYMENT: PaymentOption[] = [
-  { id: 'pm_1', display_name: 'Pouzeće', description: 'Plaćanje kuriru', is_default: true },
+  {
+    id: 'pm_1',
+    display_name: 'Pouzeće',
+    description: 'Plaćanje kuriru',
+    is_default: true,
+    method_type: 'manual',
+  },
 ];
 const REWARD = {
   id: 'lrw_1',
@@ -145,7 +161,11 @@ const GIFTS = {
   message: { enabled: true, max_length: 500 },
 } as unknown as GiftOptions;
 
-function checkoutPage(checkout: Checkout, defaultCountry = 'BA') {
+function checkoutPage(
+  checkout: Checkout,
+  defaultCountry = 'BA',
+  deliveryOptions: DeliveryOption[] = DELIVERY,
+) {
   return (
     <CheckoutForm
       environment="env_1"
@@ -154,7 +174,7 @@ function checkoutPage(checkout: Checkout, defaultCountry = 'BA') {
       paymentNotice="failed"
       declineReason="card"
       skipped={1}
-      deliveryOptions={DELIVERY}
+      deliveryOptions={deliveryOptions}
       paymentOptions={PAYMENT}
       locale="bs"
       ui={UI}
@@ -162,6 +182,8 @@ function checkoutPage(checkout: Checkout, defaultCountry = 'BA') {
       defaultCountry={defaultCountry}
       loyalty={LOYALTY}
       giftOptions={GIFTS}
+      images={{ ast_1: 'https://media.test/klupa.jpg' }}
+      summaryOnMobile="collapsed"
     />
   );
 }
@@ -211,11 +233,109 @@ describe('the checkout page (AC-F30-16, 19)', () => {
     expect(screen.getByRole('button', { name: /Order with obligation to pay/ })).toBeDefined();
     cleanup();
     render(checkoutPage(CHECKOUT));
-    expect(screen.getByRole('button', { name: /Pay now/ })).toBeDefined();
+    expect(screen.getByRole('button', { name: /Place order/ })).toBeDefined();
   });
 
   it('sets the language of the document to the one of the texts', () => {
     render(<Handoff environment="env_1" checkoutId="chk_1" redeemed={false} ui={UI} />);
     expect(document.documentElement.lang).toBe('bs');
+  });
+});
+
+describe('step by step (§8.4.1)', () => {
+  /** `done`, `open` or `next` of each step. */
+  const states = () =>
+    [...document.querySelectorAll('.hc-step')].map((step) => step.getAttribute('data-state'));
+  const heading = (name: string) => screen.getByRole('heading', { name, level: 2 });
+  const submit = (button: string) => {
+    fireEvent.click(screen.getByRole('button', { name: button }));
+  };
+  const READY = {
+    ...CHECKOUT,
+    problems: [],
+    delivery: { is_valid: true },
+  } as unknown as Checkout;
+  const NEW = {
+    ...READY,
+    email: null,
+    customer: null,
+    shipping_address: null,
+    delivery: null,
+  } as unknown as Checkout;
+  const payButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Place order' });
+
+  it('opens contact first, then delivery with focus once the email is saved (AC-F30-21)', async () => {
+    const page = render(checkoutPage(NEW));
+    expect(states()).toEqual(['open', 'next', 'next']);
+    expect(payButton().disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'mia@example.com' } });
+    submit('Continue');
+    await vi.waitFor(() => {
+      expect(refresh).toHaveBeenCalledOnce();
+    });
+    expect(saveEmail).toHaveBeenCalledWith('env_1', 'chk_1', 'mia@example.com');
+
+    page.rerender(checkoutPage({ ...NEW, email: 'mia@example.com' }));
+    expect(states()).toEqual(['done', 'open', 'next']);
+    expect(document.activeElement).toBe(heading('Delivery'));
+    expect(screen.getByRole('button', { name: 'Edit: Contact' })).toBeDefined();
+    expect(payButton().disabled).toBe(true);
+  });
+
+  it('keeps delivery open until one of several methods is chosen and confirmed (AC-F30-22)', async () => {
+    const [first] = DELIVERY as [DeliveryOption];
+    const several = (selected: string | null): DeliveryOption[] =>
+      ['dm_1', 'dm_2'].map((id) => ({ ...first, id, name: id, is_selected: id === selected }));
+    const page = render(checkoutPage({ ...READY, delivery: null }, 'BA', several(null)));
+    expect(states()).toEqual(['done', 'open', 'next']);
+    submit('Continue to payment');
+    expect(screen.getAllByText('Choose a delivery method.')).toHaveLength(1);
+    expect(saveAddress).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('radio', { name: /dm_2/ }));
+    await vi.waitFor(() => {
+      expect(refresh).toHaveBeenCalledOnce();
+    });
+    expect(chooseDelivery).toHaveBeenCalledWith('env_1', 'chk_1', 'dm_2', '+38765111222');
+    page.rerender(checkoutPage(READY, 'BA', several('dm_2')));
+    expect(states()).toEqual(['done', 'open', 'next']);
+    submit('Continue to payment');
+    expect(states()).toEqual(['done', 'done', 'open']);
+    expect(saveAddress).not.toHaveBeenCalled();
+  });
+
+  it('pays only from the payment step, and edits a finished one', () => {
+    render(checkoutPage(READY));
+    expect(states()).toEqual(['done', 'done', 'open']);
+    expect(payButton().disabled).toBe(false);
+    submit('Edit: Contact');
+    expect(states()).toEqual(['open', 'done', 'next']);
+    expect(document.activeElement).toBe(heading('Contact'));
+    expect(payButton().disabled).toBe(true);
+  });
+
+  it('has two steps when nothing is shipped', () => {
+    render(checkoutPage({ ...READY, requires_shipping: false }));
+    expect(states()).toEqual(['done', 'open']);
+  });
+
+  it('marks a total that changed, not the first one', () => {
+    const page = render(checkoutPage(READY));
+    expect(document.querySelector('.hc-changed')).toBeNull();
+    const totals = { ...READY.totals, total: { net: '99.00', gross: '99.00' } };
+    page.rerender(checkoutPage({ ...READY, totals }));
+    expect(document.querySelector('.hc-bar .hc-changed')?.textContent).toContain('99');
+  });
+
+  it('opens the bar for a line with a problem and shows pictures', () => {
+    render(checkoutPage(READY));
+    const bar = () => screen.getByRole('button', { name: /Order summary/ });
+    expect(bar().getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector('img.hc-item-image')?.getAttribute('src')).toContain('klupa');
+    cleanup();
+    const problems = [{ code: 'INSUFFICIENT_STOCK', severity: 'blocking', message: '' }];
+    const lines = [line('cl_1', 'Bučica 10 kg', { problems })];
+    render(checkoutPage({ ...READY, lines } as unknown as Checkout));
+    expect(bar().getAttribute('aria-expanded')).toBe('true');
   });
 });

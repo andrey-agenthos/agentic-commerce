@@ -264,6 +264,8 @@ Environments: production, staging, and Railway PR environments for previews (Pos
 
 **Decided for F18.13:** `pdfkit` 0.21.0 (MIT, pure JavaScript, no browser and no native add-on) joins `apps/api` for the internal invoice renderer, with `@types/pdfkit` 0.17.7 as a devDependency and `@expo-google-fonts/noto-sans` 0.4.2 (the OFL Noto Sans TTF files; the PDF standard fonts have no č, ć, š, đ, ž or Cyrillic), whose used glyphs are embedded in each file. Recorded before the dependencies were added.
 
+**Decided for the F30 step by step design:** `@fontsource/barlow` and `@fontsource/barlow-condensed` 5.3.0 (OFL font files, no code) join `apps/hosted-checkout`, so the page serves Barlow itself.
+
 **Decided earlier:** TanStack Table, Geist / Geist Mono, lucide-react, cmdk and class-variance-authority join the admin stack (§1, §3) so that the dashboards follow the accepted design in `design/admin-ui/`; recorded before the dependencies were added.
 
 | # | Question | Default if not decided | Needed by |

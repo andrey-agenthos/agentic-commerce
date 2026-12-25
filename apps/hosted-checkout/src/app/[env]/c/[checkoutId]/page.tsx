@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { storefront } from '../../../../lib/api';
 import { callerFor, getCheckout } from '../../../../lib/page';
 import { parseDeclineReason } from '../../../../lib/payment';
+import { lineImages } from '../../../../lib/images';
 import { m } from '../../../../lib/messages';
 import type { GiftOptions, LoyaltyQuote } from '../../../../lib/summary';
 import { themeStyle, type Theme } from '../../../../lib/theme';
@@ -12,6 +13,7 @@ import { CheckoutForm, type DeliveryOption, type PaymentOption } from './checkou
 import { Handoff } from './handoff';
 import { PendingPayment } from './pending-payment';
 import { PageLanguage } from '../../../../shared/ui/page-language';
+import { StoreHeader } from '../../../../shared/ui/store-header';
 
 // F30 §8.3–§8.5: one page per checkout. Without a readable checkout the page first redeems the
 // handoff fragment (client side); a customer-owned checkout without a session shows only the
@@ -23,6 +25,7 @@ type Config = {
   notice: string | null;
   store_url: string | null;
   cart_url: string | null;
+  summary_on_mobile: 'collapsed' | 'expanded';
   test_mode: boolean;
 };
 
@@ -81,73 +84,58 @@ export default async function CheckoutPage({
       </main>
     );
   }
-  const theme = config.data.theme;
-  const style = themeStyle(theme);
-  // §8.8 logo: the store's asset through F09 `media.asset`; without one the store has its name.
-  const logo = theme.logo_asset_id
-    ? await storefront<{ url: string; alt: string | null }>(
-        caller,
-        'GET',
-        `/media/asset?id=${encodeURIComponent(theme.logo_asset_id)}`,
-      )
-    : null;
-
-  // F15 `checkout.delivery_options`: only available options are listed.
-  const delivery = c.shipping_address
-    ? await storefront<{ options: DeliveryOption[] }>(
-        caller,
-        'GET',
-        `/checkout/${encodeURIComponent(c.id)}/delivery-options`,
-      )
-    : null;
-  // The address form's country list: the channel's countries, its default first (F05).
-  const channel = await storefront<{
-    default_country: string;
-    countries: { code: string; name: string }[];
-  }>(caller, 'GET', `/channel/${encodeURIComponent(c.channel.id)}`);
-  // F20.9 points of a signed-in shopper (`checkout.loyalty_quote`); a guest has none.
-  const loyalty =
-    c.customer === null
-      ? null
-      : await storefront<LoyaltyQuote>(
+  const { theme } = config.data;
+  const path = `/checkout/${encodeURIComponent(c.id)}`;
+  const [logo, delivery, channel, loyalty, gifts, payment, images] = await Promise.all([
+    // §8.8 logo: the store's asset through F09 `media.asset`; without one the title stands there.
+    theme.logo_asset_id
+      ? storefront<{ url: string; alt: string | null }>(
           caller,
           'GET',
-          `/checkout/${encodeURIComponent(c.id)}/loyalty`,
-        );
-  // F15 `checkout.gift_options`: gifts to choose among and whether a gift message is offered.
-  const gifts = await storefront<GiftOptions>(
-    caller,
-    'GET',
-    `/checkout/${encodeURIComponent(c.id)}/gift-options`,
-  );
-  const payment = await storefront<{ items: PaymentOption[] }>(
-    caller,
-    'GET',
-    `/payment/methods?checkout_id=${encodeURIComponent(c.id)}`,
-  );
+          `/media/asset?id=${encodeURIComponent(theme.logo_asset_id)}`,
+        )
+      : null,
+    // F15 `checkout.delivery_options`: only available options are listed.
+    c.shipping_address
+      ? storefront<{ options: DeliveryOption[] }>(caller, 'GET', `${path}/delivery-options`)
+      : null,
+    // The address form's country list: the channel's countries, its default first (F05).
+    storefront<{ default_country: string; countries: { code: string; name: string }[] }>(
+      caller,
+      'GET',
+      `/channel/${encodeURIComponent(c.channel.id)}`,
+    ),
+    // F20.9 points of a signed-in shopper (`checkout.loyalty_quote`); a guest has none.
+    c.customer === null ? null : storefront<LoyaltyQuote>(caller, 'GET', `${path}/loyalty`),
+    // F15 `checkout.gift_options`: gifts to choose among and whether a gift message is offered.
+    storefront<GiftOptions>(caller, 'GET', `${path}/gift-options`),
+    storefront<{ items: PaymentOption[] }>(
+      caller,
+      'GET',
+      `/payment/methods?checkout_id=${encodeURIComponent(c.id)}`,
+    ),
+    lineImages(
+      caller,
+      c.lines.map((line) => line.variant?.thumbnail_asset_id),
+    ),
+  ]);
 
   return (
-    <div className="hc-theme" style={style} lang={ui.locale}>
+    <div className="hc-theme" style={themeStyle(theme)} lang={ui.locale}>
       <PageLanguage locale={ui.locale} />
       {config.data.test_mode ? (
         <div className="hc-banner" role="status">
           {t.t(m.test_banner)}
         </div>
       ) : null}
-      <header className="hc-header">
-        <h1 className="hc-brand">
-          {logo?.ok ? (
-            <img className="hc-logo" src={logo.data.url} alt={logo.data.alt ?? t.t(m.title)} />
-          ) : (
-            t.t(m.title)
-          )}
-        </h1>
-        {config.data.cart_url ? (
-          <a href={config.data.cart_url}>{t.t(m.back_to_cart)}</a>
-        ) : config.data.store_url ? (
-          <a href={config.data.store_url}>{t.t(m.return_to_store)}</a>
-        ) : null}
-      </header>
+      <StoreHeader
+        t={t}
+        logo={logo?.ok ? logo.data : null}
+        alignment={theme.header_alignment}
+        cartUrl={config.data.cart_url}
+        storeUrl={config.data.store_url}
+      />
+      <h1 className="hc-sr">{t.t(m.title)}</h1>
       {paymentNotice === 'pending' && c.status === 'active' ? (
         <PendingPayment
           environment={env}
@@ -171,6 +159,8 @@ export default async function CheckoutPage({
           defaultCountry={channel.ok ? channel.data.default_country : null}
           loyalty={loyalty?.ok ? loyalty.data : null}
           giftOptions={gifts.ok ? gifts.data : null}
+          images={images}
+          summaryOnMobile={config.data.summary_on_mobile}
         />
       )}
     </div>
