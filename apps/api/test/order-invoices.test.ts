@@ -1,8 +1,16 @@
 import { decodePublicId, encodePublicId } from '@commerce/contracts';
-import { db, newId, schema } from '@commerce/db';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { db, newId, schema, sql } from '@commerce/db';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { provisionMedia } from '../src/media/provisioning.js';
+import { InMemoryMediaStorage } from '../src/media/storage.memory.js';
+import { invoiceJob } from '../src/orders/invoice-job.js';
 import { recomputePayment } from '../src/orders/payment-status.js';
-import type { InvoiceProviderAnswer, InvoiceProviders } from '../src/orders/ports.js';
+import {
+  resolveOrderDependencies,
+  type InvoiceProviderAnswer,
+  type InvoiceProviders,
+  type OrdersModuleOptions,
+} from '../src/orders/ports.js';
 import {
   errorOf,
   startCatalogApp,
@@ -15,7 +23,8 @@ import { MemoryPayments, numbering } from './support/order-fixtures.js';
 /**
  * F18.13 invoices and credit notes (§5.13, §8.16, §9.7): the internal provider issues on payment
  * and corrects with a credit note on refund (AC-F18-34), one issued invoice per order
- * (BR-F18-68), uploads, invoice apps (`invoice.generate`), retries, sending and downloads.
+ * (BR-F18-68), the PDF of the internal renderer, uploads, invoice apps (`invoice.generate`), the
+ * invoice job, sending and downloads.
  */
 
 let app: CatalogApp;
@@ -35,6 +44,26 @@ const invoiceProviders: InvoiceProviders = {
   },
   createWithConnector: () => Promise.reject(new Error('no connectors')),
 };
+
+class Storage extends InMemoryMediaStorage {
+  isDown = false;
+  override copy(...input: Parameters<InMemoryMediaStorage['copy']>) {
+    return this.isDown ? Promise.reject(new Error('storage down')) : super.copy(...input);
+  }
+  pdfs = () => [...this.objects.values()].filter((o) => o.contentType === 'application/pdf');
+}
+const storage = new Storage();
+
+const orders: OrdersModuleOptions = {
+  payments,
+  invoiceProviders,
+  numbering: { numbering: () => Promise.resolve(numbering) },
+};
+/** One run of the worker's `orders.invoices` job, `minutes` from now. */
+const runJob = (minutes = 0) =>
+  invoiceJob(resolveOrderDependencies(orders), app.handlers).tick(
+    new Date(Date.now() + minutes * 60_000),
+  );
 
 const post = (url: string, body: Json = {}, key = staff) => app.call(key, 'POST', url, body);
 const get = (url: string, key = staff) => app.call(key, 'GET', url);
@@ -194,12 +223,10 @@ const invoicesOf = async (orderId: string) =>
 beforeAll(async () => {
   app = await startCatalogApp({
     slug: 'order-invoices',
-    orders: {
-      payments,
-      invoiceProviders,
-      numbering: { numbering: () => Promise.resolve(numbering) },
-    },
+    media: { storage, pipelineIntervalMs: 100 },
+    orders,
   });
+  await app.inEnvironment(() => provisionMedia());
   channel = await app.seedChannel('INV', 'BAM');
   staff = await app.seedKey([
     'orders:read',
@@ -260,7 +287,7 @@ describe('requesting invoices', () => {
     expect(issued.content?.tax_summary).toEqual([
       expect.objectContaining({ tax_rate: '17.00', gross: '100.00' }),
     ]);
-    expect(issued.available_actions).toEqual(['send', 'void']);
+    expect(issued.available_actions).toEqual(['download', 'send', 'void']);
 
     // BR-F18-68: one issued invoice; voiding keeps the number and frees the order.
     const again = await post('/order-invoice', { order_id: order.id });
@@ -277,8 +304,50 @@ describe('requesting invoices', () => {
       await post(`/order-invoice/${second.id}/send`, { to_email: 'books@example.com' }),
     );
     expect(sent).toMatchObject({ sent_to: 'books@example.com', sent_count: 1 });
-    // No PDF renderer yet: the internal document has no file to download.
-    expect((await get(`/order-invoice/${second.id}/download`)).status).toBe(404);
+    // The media pipeline checks the new file first.
+    await vi.waitFor(
+      async () => {
+        expect((await get(`/order-invoice/${second.id}/download`)).status).toBe(200);
+      },
+      { timeout: 10_000, interval: 100 },
+    );
+    const file = ok<{ url: string; expires_at: string | null }>(
+      await get(`/order-invoice/${second.id}/download`),
+    );
+    expect(file.url).toMatch(/^https?:/);
+    expect(file.expires_at).not.toBeNull();
+    expect(
+      Buffer.from(storage.pdfs().at(-1)?.body ?? [])
+        .subarray(0, 5)
+        .toString(),
+    ).toBe('%PDF-');
+    // Mailed to the address it was sent to, with what the message says about the order.
+    const [event] = (
+      await app.eventsOf('order.invoice.sent', decodePublicId('oin', second.id))
+    ).slice(-1);
+    expect(event?.data).toMatchObject({
+      sent_to: 'books@example.com',
+      order: { id: order.id, customer_locale: 'en' },
+    });
+  });
+
+  it('keeps the number when the PDF fails and draws it later (BR-F18-71)', async () => {
+    await settings({ invoice_provider: 'internal', auto_send_invoice: false });
+    const order = await seedOrder();
+    storage.isDown = true;
+    const issued = ok<InvoiceOut>(await post('/order-invoice', { order_id: order.id }), 201);
+    expect(issued).toMatchObject({ status: 'issued', has_document: false });
+    expect(issued.available_actions).toEqual(['send', 'void']);
+    expect((await get(`/order-invoice/${issued.id}/download`)).status).toBe(404);
+    storage.isDown = false;
+    // Not at once after a failure.
+    await runJob();
+    expect((await invoicesOf(order.id))[0]?.has_document).toBe(false);
+    await runJob(3);
+    expect((await invoicesOf(order.id))[0]).toMatchObject({
+      number: issued.number,
+      has_document: true,
+    });
   });
 
   it('AC-F18-34: issues on payment, sends it, and a refund creates a correcting credit note', async () => {
@@ -294,6 +363,10 @@ describe('requesting invoices', () => {
     const [invoice] = await invoicesOf(order.id);
     expect(invoice).toMatchObject({ kind: 'invoice', status: 'issued', sent_count: 1 });
     expect(invoice?.sent_to).toMatch(/^invoice\d+@example\.com$/);
+    // Issued inside the payment's transaction; the job draws its PDF.
+    expect(invoice?.has_document).toBe(false);
+    await runJob();
+    expect((await invoicesOf(order.id))[0]?.has_document).toBe(true);
 
     ok(
       await post('/order-refund', {
@@ -370,13 +443,84 @@ describe('uploads and invoice apps', () => {
     expect(errorOf(duplicate)?.code).toBe('UNIQUE');
   });
 
+  it('takes a private file only', async () => {
+    const order = await seedOrder();
+    const media = await app.seedKey(['assets:read', 'assets:read_private', 'assets:write']);
+    const file = async (visibility: 'private' | 'public') =>
+      ok<{ asset: { id: string } }>(
+        await post(
+          '/asset/upload-inline',
+          {
+            filename: `${visibility}.pdf`,
+            content_base64: Buffer.from(`%PDF-1.4 ${visibility}`).toString('base64'),
+            declared_mime_type: 'application/pdf',
+            intended_kind: 'document',
+            visibility,
+          },
+          media,
+        ),
+      ).asset.id;
+    const upload = async (assetId: string) =>
+      post('/order-invoice/upload', {
+        order_id: order.id,
+        number: `PAPER-${assetId}`.slice(0, 64),
+        asset_id: assetId,
+        issued_on: '2026-12-01',
+        total_gross_amount: '100.00',
+      });
+    const refused = await upload(await file('public'));
+    expect(refused.status).toBe(422);
+    expect(errorOf(refused)).toMatchObject({ code: 'INVALID', field: 'asset_id' });
+
+    const assetId = await file('private');
+    const uploaded = ok<InvoiceOut>(await upload(assetId), 201);
+    expect(uploaded).toMatchObject({
+      provider: 'manual_upload',
+      has_document: true,
+      total_gross_amount: '100.00',
+    });
+    // The media library knows that the file is in use.
+    const usage = await app.inEnvironment(() =>
+      db.execute<{ n: number }>(sql`select count(*)::int as n from asset_usage
+        where asset_id = ${decodePublicId('ast', assetId)}::uuid and entity_type = 'order_invoice'`),
+    );
+    expect(usage.rows[0]?.n).toBe(1);
+  });
+
+  it('the job hands an automatic invoice to the app and asks again three times', async () => {
+    await settings({
+      invoice_provider: 'app',
+      invoice_app_id: newId(),
+      auto_issue_invoice_on: 'order_paid',
+    });
+    const order = await seedOrder();
+    await charge(order, '100.00');
+    const current = async () => (await invoicesOf(order.id))[0];
+    expect(await current()).toMatchObject({ status: 'requested', available_actions: ['update'] });
+    answer = new Error('timeout');
+    await runJob();
+    expect(await current()).toMatchObject({ status: 'failed', error_message: 'timeout' });
+    const calls = () =>
+      generated.filter((payload) => (payload['order'] as { id: string }).id === order.id).length;
+    expect(calls()).toBe(1);
+    await runJob();
+    expect(calls()).toBe(1);
+    for (const minutes of [2, 6, 31, 600]) await runJob(minutes);
+    expect(calls()).toBe(4);
+    await settings({
+      invoice_provider: 'internal',
+      invoice_app_id: null,
+      auto_issue_invoice_on: 'never',
+    });
+  });
+
   it('asks the invoice app; a failure can be retried', async () => {
     await settings({ invoice_provider: 'app', invoice_app_id: newId() });
     const order = await seedOrder();
     answer = new Error('timeout');
     const failed = ok<InvoiceOut>(await post('/order-invoice', { order_id: order.id }), 201);
     expect(failed).toMatchObject({ status: 'failed', provider: 'app' });
-    expect(failed.available_actions).toEqual(['retry']);
+    expect(failed.available_actions).toEqual(['retry', 'update']);
     expect(generated.at(-1)).toMatchObject({ kind: 'invoice', invoice_id: failed.id });
 
     answer = { status: 'issued', number: 'APP-77', pdf_url: 'https://app.example.com/77.pdf' };

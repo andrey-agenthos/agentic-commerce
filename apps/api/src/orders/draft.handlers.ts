@@ -978,6 +978,19 @@ export async function deleteDraft(
   context: Context,
   row: OrderRow,
 ): Promise<void> {
+  // The number of an issued invoice may not disappear (BR-F18-71); proformas go with the draft.
+  const [invoice] = await db
+    .select({ id: schema.orderInvoice.id })
+    .from(schema.orderInvoice)
+    .where(
+      and(
+        eq(schema.orderInvoice.order_id, row.id),
+        eq(schema.orderInvoice.kind, 'invoice'),
+        sql`${schema.orderInvoice.number} is not null`,
+      ),
+    )
+    .limit(1);
+  if (invoice) throw new ApiError({ code: 'CONFLICT', details: { reason: 'has_invoice' } });
   await writeAudit(deps.audit, context, {
     operation: 'draft_order.delete',
     action: 'delete',

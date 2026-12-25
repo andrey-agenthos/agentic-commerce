@@ -49,6 +49,7 @@ import {
   draftOrderRefreshPrices,
   draftOrderRemoveManualDiscount,
   draftOrderRemoveVoucher,
+  draftOrderSendInvoice,
   draftOrderSetDelivery,
   draftOrderSetManualDiscount,
   draftOrderUpdate,
@@ -91,6 +92,7 @@ import {
   orderUpdateNote,
   orderInvoiceCreateCreditNote,
   orderInvoiceDownload,
+  orderInvoiceDownloadMine,
   orderInvoiceGet,
   orderInvoiceList,
   orderInvoiceRequest,
@@ -105,6 +107,7 @@ import {
   Inject,
   Logger,
   Module,
+  Optional,
   type DynamicModule,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
@@ -112,6 +115,8 @@ import {
 } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import { ModuleRef } from '@nestjs/core';
+import { SERVER_MESSAGES } from '../i18n/i18n.module.js';
+import type { ServerMessages } from '../i18n/server-messages.js';
 import { OperationHandlers } from '../gateway/handlers.js';
 import { OfflinePayments } from '../payments/offline.js';
 import { OrderPaymentService } from '../payments/order-payments.js';
@@ -133,6 +138,7 @@ import { editHandlers } from './edit.handlers.js';
 import { importHandlers } from './import.handlers.js';
 import { privacyHandlers } from './privacy.handlers.js';
 import { invoiceHandlers } from './invoice.handlers.js';
+import { ORDERS_INVOICES_JOB, invoiceJob } from './invoice-job.js';
 import { ORDERS_RISK_JOB, riskService } from './risk.js';
 import { returnHandlers } from './returns.js';
 import { storefrontReturnHandlers } from './return-storefront.handlers.js';
@@ -150,6 +156,7 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
   readonly #log = new Logger(OrdersModule.name);
   #unpaid: RunningJobs | undefined;
   #returnDeadlines: RunningJobs | undefined;
+  #invoices: RunningJobs | undefined;
   #risk: RunningJobs | undefined;
   #autoFulfill: RunningJobs | undefined;
 
@@ -158,6 +165,7 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     @Inject(ORDER_DEPENDENCIES) private readonly deps: OrderDependencies,
     @Inject(ModuleRef) private readonly moduleRef: ModuleRef,
     @Inject(ORDER_JOBS) private readonly jobs: { connection: Redis | undefined },
+    @Optional() @Inject(SERVER_MESSAGES) private readonly messages?: ServerMessages,
   ) {}
 
   static forRoot(options: OrdersModuleOptions = {}): DynamicModule {
@@ -195,6 +203,15 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
       },
       { connection, onError },
     );
+    // F18.13 §8.16: PDFs, invoice apps and retries.
+    const invoices = invoiceJob(this.deps, this.handlers, this.messages);
+    this.#invoices = startJobProcessor(
+      ORDERS_INVOICES_JOB,
+      async () => {
+        await invoices.tick();
+      },
+      { connection, onError },
+    );
     // F18.15 §8.15: risk assessment of new orders.
     const risk = riskService(this.deps);
     this.#risk = startJobProcessor(
@@ -218,6 +235,7 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
   async onApplicationShutdown(): Promise<void> {
     await this.#unpaid?.stop();
     await this.#returnDeadlines?.stop();
+    await this.#invoices?.stop();
     await this.#risk?.stop();
     await this.#autoFulfill?.stop();
   }
@@ -265,10 +283,11 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     this.handlers.implement(fulfillmentMarkDelivered, f.markDelivered);
     this.handlers.implement(fulfillmentCancel, f.cancel);
     const c = cancelHandlers(this.deps, f.cancelPending);
-    const sf = storefrontOrderHandlers(this.deps, c.cancelWhole);
+    const sf = storefrontOrderHandlers(this.deps, c.cancelWhole, this.handlers);
     this.handlers.implement(orderGetMine, sf.getMine);
     this.handlers.implement(orderGetByToken, sf.getByToken);
     this.handlers.implement(orderCancelMine, sf.cancelMine);
+    this.handlers.implement(orderInvoiceDownloadMine, sf.invoiceDownload);
     this.handlers.implement(orderConfirm, c.confirm);
     this.handlers.implement(orderCancel, c.cancel);
     this.handlers.implement(orderCancelLines, c.cancelLines);
@@ -310,7 +329,8 @@ export class OrdersModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     this.handlers.implement(orderRefundRetry, r.retry);
     this.handlers.implement(orderRefundCancel, r.cancel);
     this.handlers.implement(orderRefundRecordManual, r.recordManual);
-    const iv = invoiceHandlers(this.deps, this.handlers);
+    const iv = invoiceHandlers(this.deps, this.handlers, this.messages);
+    this.handlers.implement(draftOrderSendInvoice, iv.sendDraftInvoice);
     this.handlers.implement(orderInvoiceList, iv.list);
     this.handlers.implement(orderInvoiceGet, iv.get);
     this.handlers.implement(orderInvoiceRequest, iv.request);

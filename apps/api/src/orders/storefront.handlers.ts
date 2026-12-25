@@ -6,19 +6,22 @@ import {
   type orderCancelMine,
   type orderGetByToken,
   type orderGetMine,
+  type orderInvoiceDownloadMine,
 } from '@commerce/contracts';
-import { and, db, eq, schema } from '@commerce/db';
+import { and, db, desc, eq, schema, sql } from '@commerce/db';
 import { ApiError, customerError } from '@commerce/contracts';
 import { environmentOf } from '../attributes/support.js';
-import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
+import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import type { cancelHandlers } from './cancel.js';
+import { invoiceUrl } from './invoice-files.js';
+import { oin } from './invoices.js';
 import type { OrderDependencies } from './ports.js';
 import { loadView, presentOrder } from './present.js';
 import { loadOrderSettings } from './settings.js';
-import { notFound, uuidOf, type OrderRow } from './support.js';
+import { notFound, ordId, uuidOf, type OrderRow } from './support.js';
 
 // F18 §9.11 storefront order API (slice F18.16, partial): an order seen by its shopper through the
-// customer token or the order link, and self-cancellation (AC-F18-37, AC-F18-38).
+// customer token or the order link, its invoices, and self-cancellation (AC-F18-37, AC-F18-38).
 
 type Canceller = ReturnType<typeof cancelHandlers>['cancelWhole'];
 
@@ -83,6 +86,23 @@ async function cancelUntil(row: OrderRow): Promise<Date | null> {
   return new Date(row.placed_at.getTime() + window * MINUTE_MS);
 }
 
+/** Issued documents with a file; they show the buyer's address, so not while it is masked. */
+async function invoicesOf(orderId: string) {
+  const i = schema.orderInvoice;
+  const rows = await db
+    .select({ id: i.id, kind: i.kind, number: i.number, issued_on: i.issued_on })
+    .from(i)
+    .where(
+      and(
+        eq(i.order_id, orderId),
+        eq(i.status, 'issued'),
+        sql`(${i.asset_id} is not null or ${i.external_url} is not null)`,
+      ),
+    )
+    .orderBy(desc(i.created_at));
+  return rows.map((row) => ({ ...row, id: oin(row.id) }));
+}
+
 async function present(row: OrderRow, full: boolean, now: Date): Promise<StorefrontOrder> {
   const order = await presentOrder(await loadView(row), new Set());
   const until = await cancelUntil(row);
@@ -132,6 +152,7 @@ async function present(row: OrderRow, full: boolean, now: Date): Promise<Storefr
     },
     delivery: { type: order.delivery.type, method_name: order.delivery.method?.name ?? null },
     shipment_status: order.shipment_status,
+    invoices: full ? await invoicesOf(row.id) : [],
     available_actions: {
       cancel: until !== null && until.getTime() > now.getTime(),
       cancel_until: until === null ? null : until.toISOString(),
@@ -181,7 +202,11 @@ async function byToken(context: OperationContext, token: string, lock = false) {
   return row;
 }
 
-export function storefrontOrderHandlers(deps: OrderDependencies, cancelWhole: Canceller) {
+export function storefrontOrderHandlers(
+  deps: OrderDependencies,
+  cancelWhole: Canceller,
+  handlers: OperationHandlers,
+) {
   const getMine: OperationHandler<typeof orderGetMine> = async (input, context) =>
     present(await mine(context, input.id), true, deps.now());
 
@@ -221,5 +246,43 @@ export function storefrontOrderHandlers(deps: OrderDependencies, cancelWhole: Ca
     return present(cancelled, true, now);
   };
 
-  return { getMine, getByToken, cancelMine };
+  const invoiceDownload: OperationHandler<typeof orderInvoiceDownloadMine> = async (
+    input,
+    context,
+  ) => {
+    const environment = environmentOf(context);
+    const id = uuidOf('oin', input.invoice_id);
+    const [invoice] =
+      id === undefined
+        ? []
+        : await db
+            .select()
+            .from(schema.orderInvoice)
+            .where(
+              and(
+                eq(schema.orderInvoice.id, id),
+                eq(schema.orderInvoice.environment_id, environment.id),
+                eq(schema.orderInvoice.status, 'issued'),
+              ),
+            )
+            .limit(1);
+    if (!invoice) throw notFound('invoice_id');
+    if (input.token === undefined) {
+      await mine(context, ordId(invoice.order_id)).catch((error: unknown) => {
+        if (error instanceof ApiError && error.items[0]?.code === 'NOT_FOUND') {
+          throw notFound('invoice_id');
+        }
+        throw error;
+      });
+    } else {
+      const order = await byToken(context, input.token);
+      if (order.id !== invoice.order_id) throw notFound('invoice_id');
+      if (!sameEmail(input.email, order.customer_email)) throw notFound('token');
+    }
+    const url = await invoiceUrl(handlers, context, invoice, deps.now());
+    if (url === null) throw notFound('invoice_id');
+    return url;
+  };
+
+  return { getMine, getByToken, cancelMine, invoiceDownload };
 }

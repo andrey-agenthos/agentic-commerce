@@ -52,6 +52,8 @@ const isoDate = (value: string | null) => value;
 
 /** Actions the document's state allows (the dashboard shows these). */
 function availableActions(row: InvoiceRow): string[] {
+  // Staff can finish what the invoice app did not (`order_invoice.update`).
+  const byProvider = row.provider === 'app' || row.provider === 'integration';
   const hasDocument = row.asset_id !== null || row.external_url !== null;
   switch (row.status) {
     case 'issued':
@@ -61,9 +63,9 @@ function availableActions(row: InvoiceRow): string[] {
         ...(row.kind === 'credit_note' ? [] : ['void']),
       ];
     case 'failed':
-      return ['retry'];
+      return ['retry', 'update'];
     case 'requested':
-      return [];
+      return byProvider ? ['update'] : [];
     case 'voided':
       return hasDocument ? ['download'] : [];
   }
@@ -365,7 +367,18 @@ export async function recordInvoiceStep(
     data: { invoice_id: output.id, kind: row.kind, number: row.number, ...extra },
     occurred_at: now,
   });
-  await emitOrder(context, EVENT_OF[step], row.id, output, {
+  const data =
+    step === 'sent'
+      ? {
+          ...output,
+          order: {
+            id: output.order_id,
+            number: order.number ?? order.draft_number,
+            customer_locale: order.customer_locale,
+          },
+        }
+      : output;
+  await emitOrder(context, EVENT_OF[step], row.id, data, {
     channelId: order.channel_id,
     isTest: order.is_test,
   });
@@ -579,7 +592,7 @@ export async function afterIssued(
 }
 
 /**
- * Sending (§8.16 `send_invoice`): the F19 `order_invoice` notification reacts to
+ * Sending (§8.16 `send_invoice`): the F19 `order.invoice_available` notification reacts to
  * `order.invoice.sent` with the recipient; the document keeps who and when.
  */
 export async function sendInvoice(
@@ -604,8 +617,8 @@ export async function sendInvoice(
 
 /**
  * `auto_issue_invoice_on`: the order reached the trigger. The internal provider issues at once;
- * an app or connector gets a `requested` document that `order_invoice.retry` hands over, so a
- * provider never runs inside the order's transaction. Nothing happens when an invoice exists.
+ * its PDF follows from the invoice job; an app or connector gets a `requested` document that the job
+ * hands over, so a provider never runs inside the order's transaction. Nothing happens when an invoice exists.
  */
 export async function autoIssueInvoice(
   deps: InvoiceDeps,
