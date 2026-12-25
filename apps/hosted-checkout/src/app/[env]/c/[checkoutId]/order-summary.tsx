@@ -10,9 +10,16 @@ import {
   loyaltyView,
   pointsToUse,
   tendersOf,
+  totalsView,
   type LoyaltyQuote,
 } from '../../../../lib/summary';
-import { errorText, money, translator, type UiMessages } from '../../../../lib/translate';
+import {
+  errorText,
+  money,
+  problemText,
+  translator,
+  type UiMessages,
+} from '../../../../lib/translate';
 import { Input } from '../../../../shared/ui/input';
 import {
   acceptPrices,
@@ -118,6 +125,7 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui, loy
     return typeof value === 'string' || typeof value === 'number' ? String(value) : null;
   };
   const tenders = tendersOf(c.totals);
+  const sums = totalsView(c);
 
   return (
     <aside className="hc-summary" aria-labelledby="hc-summary">
@@ -160,7 +168,7 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui, loy
                 <br />
                 <span className="hc-muted">{t.t(m.quantity, { quantity: line.quantity })}</span>
               </span>
-              <span>{fmt(line.total.gross)}</span>
+              <span>{fmt(String(sums.lineAmounts.get(line.id) ?? line.total.gross))}</span>
             </div>
             {editable ? (
               <div className="hc-line-actions">
@@ -216,7 +224,7 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui, loy
             ) : null}
             {problems.map((p) => (
               <p className="hc-field-error" key={p.code}>
-                {errorText(t, p.code, p.message, p.details)}
+                {problemText(t, p)}
               </p>
             ))}
           </div>
@@ -331,8 +339,8 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui, loy
           {points === 'applied' ? (
             <div className="hc-line">
               <span>{t.t(m.loyalty_applied, { points: loyalty.applied_points })}</span>
+              {/* The amount is the loyalty row under the subtotal; shown once (F30.6). */}
               <span className="hc-line-end">
-                {fmt(String(-Number(loyalty.discount_amount)))}
                 <button
                   type="button"
                   className="hc-link"
@@ -382,7 +390,7 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui, loy
 
       <div className="hc-line">
         <span>{t.t(m.subtotal)}</span>
-        <span>{fmt(c.totals.subtotal.gross)}</span>
+        <span>{fmt(String(sums.subtotal))}</span>
       </div>
       {c.delivery ? (
         <div className="hc-line">
@@ -390,12 +398,12 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui, loy
           <span>{fmt(c.totals.shipping.gross)}</span>
         </div>
       ) : null}
-      {Number(c.totals.discount_total) > 0 && (
-        <div className="hc-line">
-          <span>{t.t(m.discount)}</span>
-          <span>{fmt(String(-Number(c.totals.discount_total)))}</span>
+      {sums.orderDiscounts.map((discount) => (
+        <div className="hc-line" key={discount.id} data-testid="hc-order-discount">
+          <span>{discount.name === '' ? t.t(m.discount) : discount.name}</span>
+          <span>{fmt(String(-discount.amount))}</span>
         </div>
-      )}
+      ))}
       <div className="hc-total">
         <span>{t.t(m.total)}</span>
         <span>{fmt(c.totals.total.gross)}</span>

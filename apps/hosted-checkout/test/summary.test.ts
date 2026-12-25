@@ -6,6 +6,7 @@ import {
   loyaltyView,
   pointsToUse,
   tendersOf,
+  totalsView,
   type LoyaltyQuote,
 } from '../src/lib/summary';
 
@@ -48,6 +49,39 @@ describe('order summary (F30.6)', () => {
       storeCredit: 0,
       showAmountDue: true,
     });
+  });
+});
+
+describe('summary sums (F30.6, shop spec 01 §4.6 #7)', () => {
+  it('shows lines and the subtotal before order discounts, each discount once', () => {
+    // A 69,00 line with 5,00 of loyalty points: F15 gives line and subtotal 64,00 after them.
+    const view = totalsView({
+      lines: [
+        {
+          id: 'cl_1',
+          undiscounted_total: { net: '59.00', gross: '69.00' },
+          line_discount: '0.00',
+          total: { net: '54.70', gross: '64.00', tax: '9.30', tax_rate: '17' },
+        },
+        {
+          id: 'cl_2',
+          undiscounted_total: { net: '17.09', gross: '20.00' },
+          line_discount: '2.00',
+          total: { net: '15.38', gross: '18.00', tax: '2.62', tax_rate: '17' },
+        },
+      ],
+      discounts: [
+        { id: 'd1', scope: 'order', name: 'Olymp Klub', amount: '5.00' },
+        { id: 'd2', scope: 'line', name: '3 za 2', amount: '2.00' },
+      ],
+      totals: { subtotal: { net: '70.09', gross: '82.00' } },
+    } as unknown as Parameters<typeof totalsView>[0]);
+    expect(view.lineAmounts.get('cl_1')).toBe(69);
+    expect(view.lineAmounts.get('cl_2')).toBe(18);
+    expect(view.subtotal).toBe(87);
+    expect(view.orderDiscounts).toEqual([{ id: 'd1', name: 'Olymp Klub', amount: 5 }]);
+    // Subtotal + delivery − discounts = total (87 + 10 − 5 = 92 = 82 + 10).
+    expect(view.subtotal + 10 - 5).toBe(82 + 10);
   });
 });
 

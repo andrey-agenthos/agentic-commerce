@@ -26,6 +26,34 @@ export async function changeQuantity(
   await call('POST', `${base}/lines/update`, { lines: [{ line_id: line.id, quantity }] });
 }
 
+const cents = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * The sums as the shop cart shows them (shop spec 01 §4.6 #7): each line before order discounts
+ * (its own line offers already taken off), the subtotal before order discounts, each order
+ * discount on its own row (promotions, codes, loyalty points). F15 line totals and its subtotal
+ * are after order discounts, so showing them next to the discount rows would count those twice.
+ * Subtotal + delivery − order discounts = total.
+ */
+export function totalsView(c: Pick<Checkout, 'lines' | 'discounts' | 'totals'>) {
+  const lineAmounts = new Map(
+    c.lines.map(
+      (line) =>
+        [
+          line.id,
+          cents(Number(line.undiscounted_total.gross) - Number(line.line_discount)),
+        ] as const,
+    ),
+  );
+  const orderDiscounts = c.discounts
+    .filter((discount) => discount.scope === 'order' && Number(discount.amount) > 0)
+    .map((discount) => ({ id: discount.id, name: discount.name, amount: Number(discount.amount) }));
+  const subtotal = cents(
+    Number(c.totals.subtotal.gross) + orderDiscounts.reduce((sum, entry) => sum + entry.amount, 0),
+  );
+  return { lineAmounts, subtotal, orderDiscounts };
+}
+
 /** The tender rows under the total and whether the amount due differs from it. */
 export function tendersOf(
   totals: Pick<Checkout['totals'], 'gift_card_applied' | 'store_credit_applied'>,
