@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseRedirectCsv, redirectsToCsv } from '../src/features/content';
 import { renderDashboard } from './dashboard-fixture';
 
@@ -58,6 +58,17 @@ function render(path: string, permissions: string[]) {
     handle: (url, init) => {
       if (!url.startsWith('/env/api/url-redirect')) return undefined;
       const method = init?.method ?? 'GET';
+      if (url.includes('/export-edge')) {
+        sent.push({ url, method, body: null });
+        return json(200, {
+          filename: 'vercel.json',
+          content_type: 'application/json',
+          rules: 12,
+          truncated: false,
+          skipped: [{ id: 'rdr_9', source_path: '/ended', reason: 'gone' }],
+          content: '{}',
+        });
+      }
       if (method !== 'GET') {
         const body: unknown = init?.body ? JSON.parse(init.body as string) : null;
         sent.push({ url, method, body });
@@ -75,6 +86,10 @@ function render(path: string, permissions: string[]) {
                 : { index, status: 'created', redirect_id: `rdr_${index}`, error: null },
             ),
           });
+        }
+        if (url.includes('/purge-unused')) {
+          const dry = (body as { dry_run?: boolean }).dry_run === true;
+          return json(200, { count: 1, deleted: dry ? 0 : 1, sample: [REDIRECT] });
         }
         if (url.includes('/test')) {
           return json(200, {
@@ -254,6 +269,44 @@ describe('redirect CSV (F21.14)', () => {
       on_conflict: 'update',
       origin: 'import',
     });
+  });
+
+  it('shows how many redirects are unused before it deletes them', async () => {
+    const user = userEvent.setup();
+    const { sent } = render(`${BASE}/marketing/seo`, ['seo:read', 'seo:write']);
+    await user.click(await screen.findByRole('button', { name: 'Clean up' }));
+    expect(await screen.findByText('1 unused redirect.')).toBeTruthy();
+    expect(sent.map(({ body }) => body)).toEqual([{ no_hits_days: 180, dry_run: true }]);
+    await user.click(screen.getByRole('button', { name: 'Delete 1 redirect' }));
+    await waitFor(() => {
+      expect(sent[1]?.body).toEqual({ no_hits_days: 180 });
+    });
+    expect(await screen.findByText('1 redirect deleted')).toBeTruthy();
+  });
+
+  it('downloads the redirects for a platform and names what it cannot hold', async () => {
+    const user = userEvent.setup();
+    const saved: string[] = [];
+    URL.createObjectURL = () => 'blob:x';
+    URL.revokeObjectURL = () => undefined;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function save(
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(this.download);
+    });
+    try {
+      const { sent } = render(`${BASE}/marketing/seo`, ['seo:read', 'exports:run']);
+      await user.click(await screen.findByRole('button', { name: 'Export' }));
+      await user.click(await screen.findByRole('combobox', { name: 'File' }));
+      await user.click(await screen.findByRole('option', { name: 'Vercel (vercel.json)' }));
+      await user.click(screen.getByRole('button', { name: 'Download' }));
+      expect(await screen.findByText('12 rules written to vercel.json.')).toBeTruthy();
+      expect(screen.getByText('/ended')).toBeTruthy();
+      expect(sent[0]?.url).toContain('format=vercel');
+      expect(saved).toEqual(['vercel.json']);
+    } finally {
+      click.mockRestore();
+    }
   });
 
   it('offers no import without seo:write', async () => {

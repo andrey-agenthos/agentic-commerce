@@ -196,8 +196,8 @@ export async function exportRedirects(client: ApiClientOptions): Promise<string>
 }
 
 /** Hands text to the browser as a file download (client side, nothing is sent anywhere). */
-export function downloadText(filename: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+export function downloadText(filename: string, text: string, type = 'text/csv'): void {
+  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;

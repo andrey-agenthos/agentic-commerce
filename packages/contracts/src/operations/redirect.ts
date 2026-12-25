@@ -259,6 +259,30 @@ export const urlRedirectBulkDisable = bulkIds(
   'Disables up to 100 redirects by id (`disabled_reason` manual).',
 );
 
+/** The most redirects one `url_redirect.purge_unused` call deletes. */
+export const MAX_REDIRECT_PURGE = 500;
+
+export const urlRedirectPurgeUnused = registry.define({
+  name: 'url_redirect.purge_unused',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Delete unused redirects',
+  summary:
+    'Deletes the redirects without a hit for `no_hits_days` (90 or more) that are also older than that and unchanged since, optionally of one origin. `count` is how many there are and `sample` the first 20; `dry_run` deletes none. One call deletes at most 500: repeat it while `count` is larger than `deleted`.',
+  input: z.object({
+    no_hits_days: z.number().int().min(90).max(3650),
+    origin: z.enum(REDIRECT_ORIGIN_VALUES).optional(),
+    dry_run: z.boolean().optional(),
+  }),
+  output: z.object({
+    count: z.number().int(),
+    deleted: z.number().int(),
+    sample: z.array(UrlRedirectSchema),
+  }),
+  permissions: ['seo:write'],
+  destructive: true,
+});
+
 export const RedirectResultSchema = z.object({
   status: z.number().int(),
   /** Relative path or absolute URL; null for 410. */
@@ -288,6 +312,40 @@ export const urlRedirectTest = registry.define({
   permissions: ['seo:read'],
   http: { method: 'POST', path: '/url-redirect/test' },
 });
+
+export const REDIRECT_EXPORT_FORMAT_VALUES = ['json', 'nginx', 'netlify', 'vercel'] as const;
+export const REDIRECT_EXPORT_SKIP_VALUES = ['query', 'gone', 'pattern'] as const;
+
+export const urlRedirectExportEdge = registry.define({
+  name: 'url_redirect.export_edge',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Export redirects for an edge platform',
+  summary:
+    'The redirects that apply in a channel now, as a file for the platform in front of the storefront: `json`, `nginx` (maps and conditions), `netlify` (`_redirects`) or `vercel` (`vercel.json`). Entity targets are written as their current paths, with one rule per language that has its own path prefix. At most 10 000 rules (2 048 for vercel); `skipped` names the ones the platform cannot express.',
+  input: z.object({
+    format: z.enum(REDIRECT_EXPORT_FORMAT_VALUES),
+    /** Slug or `chn_…`; optional with one channel. */
+    channel: z.string().min(1).max(100).optional(),
+  }),
+  output: z.object({
+    filename: z.string(),
+    content_type: z.enum(['application/json', 'text/plain']),
+    rules: z.number().int(),
+    truncated: z.boolean(),
+    skipped: z.array(
+      z.object({
+        id: z.string(),
+        source_path: z.string(),
+        reason: z.enum(REDIRECT_EXPORT_SKIP_VALUES),
+      }),
+    ),
+    content: z.string(),
+  }),
+  permissions: ['seo:read', 'exports:run'],
+  http: { method: 'GET', path: '/url-redirect/export-edge' },
+});
+export type RedirectEdgeExport = z.infer<typeof urlRedirectExportEdge.output>;
 
 export const storefrontRedirectLookup = registry.define({
   name: 'storefront_redirect.lookup',

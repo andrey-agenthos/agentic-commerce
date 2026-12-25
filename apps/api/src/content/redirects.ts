@@ -142,7 +142,7 @@ export type EntityPathResolver = (
   locale?: string,
 ) => Promise<string | null>;
 
-const live = (now: Date) => sql`is_enabled
+export const live = (now: Date) => sql`is_enabled
   and (starts_at is null or starts_at <= ${now}) and (expires_at is null or expires_at > ${now})`;
 const scoped = (channelId: string | null, locale: string | null) =>
   sql`(channel_id is null ${channelId ? sql`or channel_id = ${channelId}` : sql``})

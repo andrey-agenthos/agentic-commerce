@@ -655,6 +655,39 @@ describe('bulk operations (F21.14, dashboard CSV import)', () => {
     expect(await lookup('/wp/dupli')).toMatchObject({ location: '/akcija' });
   });
 
+  it('deletes the redirects nobody used for a while (purge_unused)', async () => {
+    const ids: string[] = [];
+    for (const name of ['unused', 'used', 'changed', 'new']) {
+      const made = await post('/url-redirect', {
+        source_path: `/purge-${name}`,
+        target_type: 'path',
+        target_path: '/x',
+      });
+      ids.push(made.body['id'] as string);
+    }
+    await app.inEnvironment(async () => {
+      await db.execute(sql`update url_redirect
+        set created_at = now() - interval '200 days',
+          updated_at = case when source_path = '/purge-changed' then now()
+            else now() - interval '200 days' end,
+          last_hit_at = case when source_path = '/purge-used' then now() - interval '10 days' end
+        where source_path in ('/purge-unused', '/purge-used', '/purge-changed')`);
+    });
+    const purge = (body: Json) => post('/url-redirect/purge-unused', body);
+    const dry = await purge({ no_hits_days: 180, dry_run: true });
+    expect(dry.status, JSON.stringify(dry.body)).toBe(200);
+    expect(dry.body).toMatchObject({
+      count: 1,
+      deleted: 0,
+      sample: [{ source_path: '/purge-unused' }],
+    });
+    expect((await purge({ no_hits_days: 180, origin: 'import' })).body).toMatchObject({ count: 0 });
+    expect((await purge({ no_hits_days: 180 })).body).toMatchObject({ count: 1, deleted: 1 });
+    const left = await Promise.all(ids.map((id) => app.call(editor, 'GET', `/url-redirect/${id}`)));
+    expect(left.map(({ status }) => status)).toEqual([404, 200, 200, 200]);
+    expect((await purge({ no_hits_days: 30 })).status).toBe(422);
+  });
+
   it('disables, enables and deletes by ids, each id on its own', async () => {
     const created = (
       await post('/url-redirect/bulk-create', {
