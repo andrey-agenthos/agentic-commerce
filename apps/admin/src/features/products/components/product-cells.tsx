@@ -64,7 +64,7 @@ export function AvailabilityCell({ row, context }: { row: ProductRow; context: C
       </StatusBadge>
     );
   }
-  const entry = row.channels.find((item) => item.channel === context.channel);
+  const entry = row.channels.find((item) => item.channel === context.channelId);
   if (!entry) return <span className="text-muted-fg">{t(m.cells.notListed)}</span>;
   const state = AVAILABILITY[entry.availability] ?? AVAILABILITY.hidden;
   const date = entry.published_at
@@ -79,7 +79,7 @@ export function AvailabilityCell({ row, context }: { row: ProductRow; context: C
 /** Min–max effective price of the channel; the base price struck through when on sale. */
 export function PriceCell({ row, context }: { row: ProductRow; context: CellContext }) {
   const t = useT();
-  const entry = channelEntry(row.channels, context.channel);
+  const entry = channelEntry(row.channels, context.channelId);
   if (!entry?.price_min) return <span className="text-muted-fg">{DASH}</span>;
   const range = (min: string, max: string | null) =>
     max && max !== min

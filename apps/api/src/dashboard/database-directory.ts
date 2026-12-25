@@ -1,5 +1,5 @@
 import { encodePublicId, type DashboardContext, type SwitchTargets } from '@commerce/contracts';
-import { db, eq, schema, sql } from '@commerce/db';
+import { and, asc, db, desc, eq, ne, schema, sql } from '@commerce/db';
 import type { DashboardDirectory } from './ports.js';
 
 type TargetRow = {
@@ -17,14 +17,17 @@ type TargetRow = {
   environment_status: 'active' | 'maintenance' | 'suspended' | null;
 };
 
+/** A channel without a colour of its own. */
+const DEFAULT_CHANNEL_COLOR = '#5B5BD6';
+
 function dashboardStatus(status: string): DashboardContext['environment']['status'] {
   return status === 'maintenance' || status === 'suspended' ? status : 'active';
 }
 
 /**
  * F02.13: the organizations, stores, environments and the user the dashboard shows, read from the
- * tables of F02 and F01. Channels (F05.3), the plan (F03), content locales (F05.3) and the F26
- * manifest are not built yet: they answer their empty or default values (91 rule 3).
+ * tables of F02 and F01, with the channels and content locales of F05. The plan (F03) and the F26
+ * manifest are not built yet: they answer their default values (91 rule 3).
  */
 export const databaseDirectory: DashboardDirectory = {
   async context({ environment, principal }) {
@@ -52,6 +55,34 @@ export const databaseDirectory: DashboardDirectory = {
           .limit(1)
       : [];
     const [settings] = await db.select().from(schema.storeSettings).limit(1);
+    const channels = await db
+      .select()
+      .from(schema.channel)
+      .where(
+        and(
+          eq(schema.channel.environment_id, environment.id),
+          ne(schema.channel.status, 'deleting'),
+        ),
+      )
+      .orderBy(
+        desc(schema.channel.is_default),
+        asc(schema.channel.sort_order),
+        asc(schema.channel.name),
+      );
+    const locales = await db
+      .select()
+      .from(schema.environmentLocale)
+      .where(
+        and(
+          eq(schema.environmentLocale.environment_id, environment.id),
+          eq(schema.environmentLocale.is_active, true),
+        ),
+      )
+      .orderBy(
+        desc(schema.environmentLocale.is_default),
+        asc(schema.environmentLocale.sort_order),
+        asc(schema.environmentLocale.locale),
+      );
     const language = user?.dashboard_language ?? 'en';
     return {
       organization: { id: encodePublicId('org', environment.organizationId), ...organization },
@@ -80,8 +111,19 @@ export const databaseDirectory: DashboardDirectory = {
         catalog_manifest: {},
         overrides_etag: null,
       },
-      channel_scope: { restricted: false, channel_ids: [] },
-      channels: [],
+      channel_scope: {
+        restricted: false,
+        channel_ids: channels.map((channel) => encodePublicId('chn', channel.id)),
+      },
+      channels: channels.map((channel) => ({
+        id: encodePublicId('chn', channel.id),
+        name: channel.name,
+        slug: channel.slug,
+        code: channel.code,
+        currency: channel.currency_code,
+        color: channel.color ?? DEFAULT_CHANNEL_COLOR,
+        status: channel.status === 'active' ? ('active' as const) : ('inactive' as const),
+      })),
       plan: { key: 'starter', entitlements: {} },
       store_settings: {
         store_name: settings?.store_name ?? store.name,
@@ -91,8 +133,8 @@ export const databaseDirectory: DashboardDirectory = {
         weight_unit: settings?.weight_unit ?? 'kg',
         dimension_unit: settings?.dimension_unit ?? 'cm',
       },
-      content_locales: ['en'],
-      default_locale: 'en',
+      content_locales: locales.length > 0 ? locales.map((locale) => locale.locale) : ['en'],
+      default_locale: locales[0]?.locale ?? 'en',
       feature_flags: {},
     };
   },

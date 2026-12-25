@@ -29,7 +29,7 @@ import { variantMessages as v } from '../../lib/variant-messages';
 import { productMessages } from '../../lib/messages';
 import { GeneratorDialog } from './generator-dialog';
 
-type Channel = { slug: string; name: string; code: string; currency: string };
+type Channel = { id: string; name: string; code: string; currency: string };
 
 type VariantsCardProps = {
   client: ApiClientOptions;
@@ -77,10 +77,10 @@ export function VariantsCard({
   const t = useT();
   const variants = sorted(product.variants);
   const listed = channels.filter((channel) =>
-    product.channel_listings.some((listing) => listing.channel === channel.slug),
+    product.channel_listings.some((listing) => listing.channel === channel.id),
   );
-  const [channel, setChannel] = useState(listed[0]?.slug ?? '');
-  const selected = listed.find((item) => item.slug === channel) ?? listed[0];
+  const [channel, setChannel] = useState(listed[0]?.id ?? '');
+  const selected = listed.find((item) => item.id === channel) ?? listed[0];
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [generating, setGenerating] = useState(false);
@@ -109,7 +109,7 @@ export function VariantsCard({
 
   const save = useMutation({
     mutationFn: async () => {
-      const channelSlug = selected?.slug ?? '';
+      const channelId = selected?.id ?? '';
       const updates = variants.flatMap((variant) => {
         const draft = drafts[variant.id];
         if (!draft) return [];
@@ -130,17 +130,17 @@ export function VariantsCard({
         )
           return [];
         const text = (cell: 'price' | 'compare_at' | 'cost') => {
-          const value = String(valueOf(variant, channelSlug, draft, cell)).trim();
+          const value = String(valueOf(variant, channelId, draft, cell)).trim();
           return value === '' ? null : value;
         };
         return [
           {
             variant: variant.id,
-            channel: channelSlug,
+            channel: channelId,
             price: text('price'),
             compare_at: text('compare_at'),
             ...(canReadCost ? { cost: text('cost') } : {}),
-            is_available_for_purchase: valueOf(variant, channelSlug, draft, 'available') === true,
+            is_available_for_purchase: valueOf(variant, channelId, draft, 'available') === true,
           },
         ];
       });
@@ -232,13 +232,13 @@ export function VariantsCard({
 
   const purchasable = selected
     ? variants.filter((variant) =>
-        variant.channel_listings.some((item) => item.channel === selected.slug && item.purchasable),
+        variant.channel_listings.some((item) => item.channel === selected.id && item.purchasable),
       ).length
     : 0;
   const failure = [save, reorder, setDefault, remove].find((mutation) => mutation.isError)?.error;
 
   const cellInput = (variant: Variant, cell: Cell, label: string, numeric: boolean) => {
-    const value = String(valueOf(variant, selected?.slug ?? '', drafts[variant.id], cell));
+    const value = String(valueOf(variant, selected?.id ?? '', drafts[variant.id], cell));
     const problem = invalid(variant.id, cell, value);
     return (
       <Input
@@ -263,11 +263,11 @@ export function VariantsCard({
           <label className="flex items-center gap-2 text-sm">
             {t(v.grid.channel)}
             <Select
-              value={selected?.slug ?? ''}
+              value={selected?.id ?? ''}
               onValueChange={setChannel}
               className="w-auto"
               options={listed.map((item) => ({
-                value: item.slug,
+                value: item.id,
                 label: t(productMessages.channelLabel, { name: item.name, code: item.code }),
               }))}
             />
@@ -336,9 +336,9 @@ export function VariantsCard({
             {variants.map((variant, index) => {
               const draft = drafts[variant.id];
               const warnings = priceWarnings({
-                price: String(valueOf(variant, selected?.slug ?? '', draft, 'price')),
-                compare_at: String(valueOf(variant, selected?.slug ?? '', draft, 'compare_at')),
-                cost: String(valueOf(variant, selected?.slug ?? '', draft, 'cost')),
+                price: String(valueOf(variant, selected?.id ?? '', draft, 'price')),
+                compare_at: String(valueOf(variant, selected?.id ?? '', draft, 'compare_at')),
+                cost: String(valueOf(variant, selected?.id ?? '', draft, 'cost')),
               });
               return (
                 <tr key={variant.id} className={cn('align-top', errors[variant.id] && 'bg-bad-bg')}>
@@ -387,7 +387,7 @@ export function VariantsCard({
                           column: t(v.grid.available),
                           name: variant.display_name,
                         })}
-                        checked={valueOf(variant, selected.slug, draft, 'available') === true}
+                        checked={valueOf(variant, selected.id, draft, 'available') === true}
                         disabled={!canWrite}
                         onCheckedChange={(checked) => {
                           set(variant.id, 'available', checked);

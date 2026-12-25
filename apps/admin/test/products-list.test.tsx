@@ -192,7 +192,7 @@ describe('product list', () => {
       operations: [
         {
           op: 'adjust_price',
-          channel: 'pl',
+          channel: 'chn_pl_prod',
           mode: 'percent',
           value: '-10',
           rounding: 'none',

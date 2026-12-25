@@ -204,7 +204,7 @@ describe('variants grid', () => {
       (item) => item.path === '/env/api/variant-channel-listing/bulk-update',
     );
     expect(prices?.body['items']).toEqual([
-      expect.objectContaining({ variant: 'var_1', channel: 'pl', price: '24.50' }),
+      expect.objectContaining({ variant: 'var_1', channel: 'chn_pl_prod', price: '24.50' }),
     ]);
   });
 

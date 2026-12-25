@@ -72,21 +72,22 @@ function OptionSelect<T extends string>({
 export function AdjustPricesDialog(props: BulkDialogProps) {
   const t = useT();
   const { channels } = useStoreContext(props.api);
-  const [channel, setChannel] = useState(
-    props.request.kind === 'all_matching' ? (props.request.channel ?? '') : '',
-  );
+  const [channel, setChannel] = useState('');
+  // The list is scoped by slug; the operation takes the id.
+  const scoped = props.request.kind === 'all_matching' ? props.request.channel : undefined;
   const [mode, setMode] = useState<(typeof ADJUST_PRICE_MODES)[number]>('percent');
   const [value, setValue] = useState('');
   const [rounding, setRounding] = useState<(typeof ADJUST_PRICE_ROUNDING)[number]>('none');
   const [applyTo, setApplyTo] = useState<(typeof ADJUST_PRICE_TARGETS)[number]>('price');
   const [confirmed, setConfirmed] = useState(false);
-  const channelSlug = channel || channels[0]?.slug || '';
+  const channelId =
+    channel || (channels.find((item) => item.slug === scoped) ?? channels[0])?.id || '';
   const input = (dryRun: boolean) => ({
     ...selectionInput(props.request),
     operations: [
       {
         op: 'adjust_price' as const,
-        channel: channelSlug,
+        channel: channelId,
         mode,
         value,
         rounding,
@@ -105,14 +106,14 @@ export function AdjustPricesDialog(props: BulkDialogProps) {
     <BulkDialog
       title={t(m.bulk.adjustTitle, { count: props.count })}
       confirmLabel={t(m.bulk.apply)}
-      canRun={VALUE_PATTERN.test(value) && channelSlug !== '' && (!large || confirmed)}
+      canRun={VALUE_PATTERN.test(value) && channelId !== '' && (!large || confirmed)}
       rows={props.rows}
       onClose={props.onClose}
       onDone={props.onDone}
       run={() => callOperation(props.api, productBulkUpdate, input(false))}
       extraActions={
         <Button
-          disabled={!VALUE_PATTERN.test(value) || channelSlug === '' || preview.isPending}
+          disabled={!VALUE_PATTERN.test(value) || channelId === '' || preview.isPending}
           onClick={() => {
             preview.mutate();
           }}
@@ -124,10 +125,10 @@ export function AdjustPricesDialog(props: BulkDialogProps) {
       <label className="flex flex-col gap-1">
         {t(m.bulk.channel)}
         <Select
-          value={channelSlug}
+          value={channelId}
           onValueChange={setChannel}
           options={channels.map((item) => ({
-            value: item.slug,
+            value: item.id,
             label: t(m.channelLabel, { name: item.name, code: item.code }),
           }))}
         />

@@ -24,7 +24,7 @@ const MAX_PER_RUN = 500;
 const MAX_PER_PRODUCT = 2000;
 const TOKENS = ['{product_slug}', '{seq}', '{seq:3}'].join(', ');
 
-type Channel = { slug: string; name: string; code: string; currency: string };
+type Channel = { id: string; name: string; code: string; currency: string };
 type Tab = 'all' | 'new' | 'skipped' | 'errors';
 type Prices = Record<string, { price: string; compare_at: string; cost: string }>;
 
@@ -337,7 +337,7 @@ export function GeneratorDialog({
           </label>
           {channels.map((channel) => (
             <fieldset
-              key={channel.slug}
+              key={channel.id}
               className="border-border grid grid-cols-3 gap-2 rounded-md border p-3"
             >
               <legend className="px-1 font-medium">
@@ -360,12 +360,12 @@ export function GeneratorDialog({
                   <Input
                     className="num text-right"
                     inputMode="decimal"
-                    value={prices[channel.slug]?.[field] ?? ''}
+                    value={prices[channel.id]?.[field] ?? ''}
                     onChange={(event) => {
-                      const row = prices[channel.slug] ?? { price: '', compare_at: '', cost: '' };
+                      const row = prices[channel.id] ?? { price: '', compare_at: '', cost: '' };
                       setPrices({
                         ...prices,
-                        [channel.slug]: { ...row, [field]: event.target.value },
+                        [channel.id]: { ...row, [field]: event.target.value },
                       });
                     }}
                   />

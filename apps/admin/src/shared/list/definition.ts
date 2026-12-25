@@ -36,6 +36,8 @@ export type CellContext = {
   onOpen: (href: string) => void;
   /** The channel the list is scoped to (first slug), when there is one. */
   channel: string | undefined;
+  /** The id of that channel, as rows name it. */
+  channelId: string | undefined;
 };
 
 export type ListColumn = {

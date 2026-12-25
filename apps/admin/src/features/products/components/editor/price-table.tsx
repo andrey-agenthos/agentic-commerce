@@ -8,7 +8,7 @@ import { marginPercent, priceWarnings } from '../../lib/money';
 import { productMessages } from '../../lib/messages';
 import type { PriceRow } from '../../lib/variant-form';
 
-export type PricedChannel = { slug: string; name: string; code: string; currency: string };
+export type PricedChannel = { id: string; name: string; code: string; currency: string };
 
 type PriceTableProps = {
   /** Form path of the variant values: `variant.` in the product editor, empty on the variant page. */
@@ -101,13 +101,13 @@ export function PriceTable({
       </thead>
       <tbody>
         {channels.map((channel) => {
-          const index = rows.findIndex((row) => row.channel === channel.slug);
+          const index = rows.findIndex((row) => row.channel === channel.id);
           const row = rows[index];
           const label = t(productMessages.channelLabel, { name: channel.name, code: channel.code });
-          const server = listings.find((item) => item.channel === channel.slug);
+          const server = listings.find((item) => item.channel === channel.id);
           if (!row) {
             return (
-              <tr key={channel.slug}>
+              <tr key={channel.id}>
                 <th scope="row" className="py-1 pr-2 text-left font-normal">
                   {label}
                 </th>
@@ -119,7 +119,7 @@ export function PriceTable({
                       field.onChange([
                         ...rows,
                         {
-                          channel: channel.slug,
+                          channel: channel.id,
                           currency: channel.currency,
                           price: '',
                           compare_at: '',
@@ -139,7 +139,7 @@ export function PriceTable({
           const margin = marginPercent(row.price, row.cost);
           const at = `${name}.${String(index)}`;
           return (
-            <tr key={channel.slug} className="align-top">
+            <tr key={channel.id} className="align-top">
               <th scope="row" className="py-1 pr-2 text-left font-normal">
                 {label}
                 <span className="text-muted-fg block text-xs">{channel.currency}</span>

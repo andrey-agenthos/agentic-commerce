@@ -8,7 +8,7 @@ import { editorMessages as m } from '../../lib/editor-messages';
 import { productMessages } from '../../lib/messages';
 import type { ListingValue } from '../../lib/product-form';
 
-type Channel = { slug: string; code: string; name: string; currency: string };
+type Channel = { id: string; code: string; name: string; currency: string };
 
 type AvailabilityCardProps = {
   channels: readonly Channel[];
@@ -56,11 +56,11 @@ export function AvailabilityCard({
       ) : null}
       <ul className="flex flex-col gap-3">
         {channels.map((channel) => {
-          const row = rows.find((item) => item.channel === channel.slug);
+          const row = rows.find((item) => item.channel === channel.id);
           const label = t(productMessages.channelLabel, { name: channel.name, code: channel.code });
           return (
             <li
-              key={channel.slug}
+              key={channel.id}
               className="border-border flex flex-col gap-2 rounded-md border p-3"
             >
               <label className="flex items-center gap-2 text-sm font-medium">
@@ -70,14 +70,14 @@ export function AvailabilityCard({
                   onCheckedChange={(checked) => {
                     field.onChange(
                       checked
-                        ? [...rows, blank(channel.slug)]
-                        : rows.filter((item) => item.channel !== channel.slug),
+                        ? [...rows, blank(channel.id)]
+                        : rows.filter((item) => item.channel !== channel.id),
                     );
                   }}
                 />
                 {t(m.availability.listed, { channel: label })}
               </label>
-              {row === undefined && priced.has(channel.slug) ? (
+              {row === undefined && priced.has(channel.id) ? (
                 <p role="status" className="text-warn-fg text-xs">
                   {t(m.availability.removeWarning, { channel: label })}
                 </p>
@@ -89,7 +89,7 @@ export function AvailabilityCard({
                       checked={row.is_published}
                       disabled={!writable || !canPublish}
                       onCheckedChange={(checked) => {
-                        change(channel.slug, { is_published: checked });
+                        change(channel.id, { is_published: checked });
                       }}
                     />
                     {t(m.availability.published)}
@@ -103,7 +103,7 @@ export function AvailabilityCard({
                         timeZone={timeZone}
                         disabled={!writable || !canPublish}
                         onChange={(value) => {
-                          change(channel.slug, { published_at: value });
+                          change(channel.id, { published_at: value });
                         }}
                       />
                       <DateTimeInput
@@ -113,7 +113,7 @@ export function AvailabilityCard({
                         timeZone={timeZone}
                         disabled={!writable || !canPublish}
                         onChange={(value) => {
-                          change(channel.slug, { unpublish_at: value });
+                          change(channel.id, { unpublish_at: value });
                         }}
                       />
                       <DateTimeInput
@@ -123,7 +123,7 @@ export function AvailabilityCard({
                         timeZone={timeZone}
                         disabled={!writable || !canPublish}
                         onChange={(value) => {
-                          change(channel.slug, { available_for_purchase_at: value });
+                          change(channel.id, { available_for_purchase_at: value });
                         }}
                       />
                     </>
@@ -133,15 +133,15 @@ export function AvailabilityCard({
                       checked={row.visible_in_listings}
                       disabled={!writable || !canPublish}
                       onCheckedChange={(checked) => {
-                        change(channel.slug, { visible_in_listings: checked });
+                        change(channel.id, { visible_in_listings: checked });
                       }}
                     />
                     {t(m.availability.inListings)}
                   </label>
                   <p className="text-muted-fg text-xs">{t(m.availability.inListingsHelp)}</p>
-                  {ranges[channel.slug] ? (
+                  {ranges[channel.id] ? (
                     <StatusBadge tone="neutral">
-                      {t(m.availability.priceRange, { range: ranges[channel.slug] ?? '' })}
+                      {t(m.availability.priceRange, { range: ranges[channel.id] ?? '' })}
                     </StatusBadge>
                   ) : null}
                 </div>

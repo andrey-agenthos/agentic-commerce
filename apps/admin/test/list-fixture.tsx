@@ -111,7 +111,7 @@ export function renderList({
           environmentType={environmentType}
           base="/demo/webshop/production"
           formatting={{ locale: 'en', timeZone: 'UTC' }}
-          channels={[{ slug: 'pl', code: 'PL' }]}
+          channels={[{ id: 'chn_pl_prod', slug: 'pl', code: 'PL' }]}
           now={Date.parse('2026-01-06T10:00:00.000Z')}
           onOpen={(href) => harness.opened.push(href)}
           onExport={(request) => harness.exported.push(request)}
