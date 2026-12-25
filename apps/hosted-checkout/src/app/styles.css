@@ -936,6 +936,12 @@ select.hc-input {
   stroke-dashoffset: 0;
   animation: hc-draw 0.4s 0.2s ease-out backwards;
 }
+@media (max-width: 899px) {
+  .hc-thanks {
+    align-items: center;
+    text-align: center;
+  }
+}
 .hc-order .hc-step {
   display: flex;
   flex-direction: column;

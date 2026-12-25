@@ -517,7 +517,7 @@ GET /o/{order_token}:
           "Continue shopping" → context.rt ?? cs.store_url (hidden if none)
 ```
 
-The order page has the theme and header of the checkout: a check that draws itself, the thanks, the order number and the address the confirmation goes to, the lines with pictures and the sums, then delivery, delivery method and payment.
+The order page has the theme and header of the checkout: a check that draws itself, the thanks, the order number and the address the confirmation goes to, the lines with pictures and the sums, then delivery, delivery method and payment. On phones the check, the thanks and the lines under it are centered.
 
 ### 8.7 Cart permalinks
 
