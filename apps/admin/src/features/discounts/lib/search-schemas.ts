@@ -25,3 +25,9 @@ export const voucherSearchSchema = z.object({
 export const voucherCreateSearchSchema = z.object({
   preset: z.enum(['welcome', 'free_shipping', 'influencer', 'blank']).optional().catch(undefined),
 });
+
+/** `/promotions/simulator`: opened from a promotion's Test button or with a code to try. */
+export const simulatorSearchSchema = z.object({
+  promotion: z.string().max(300).optional().catch(undefined),
+  code: z.string().max(100).optional().catch(undefined),
+});

@@ -411,7 +411,7 @@ On main and usable, without the parts listed here.
 | Slice | Still missing |
 |---|---|
 | F13.13 Gift card purchase, delivery, expiry, bulk, liability | Editor for the default expiry of gift cards and store credit in Settings |
-| F13.18 UI: simulator & performance | Dashboard screen (the API is there), performance columns (need F13.15) |
+| F13.18 UI: simulator & performance | Performance columns on the promotions list (need F13.15); the simulator page and the promotion Test button are built |
 
 ### F14 Customers, wishlists, reviews: partly built
 

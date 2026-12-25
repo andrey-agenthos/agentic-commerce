@@ -10,6 +10,7 @@ import {
 import type { BulkRequest, ListDefinition } from '../../../shared/list';
 import { TypeCell } from '../components/type-cell';
 import { discountsMessages as m } from './messages';
+import { simulatorMessages } from './simulator-messages';
 
 export type PromotionRow = {
   id: string;
@@ -123,6 +124,13 @@ export const promotionsList: ListDefinition<PromotionRow> = {
     href: (base) => `${base}/promotions/new`,
     permission: 'discounts:write',
   },
+  secondaryActions: [
+    {
+      label: simulatorMessages.open,
+      href: (base) => `${base}/promotions/simulator`,
+      permission: 'discounts:read',
+    },
+  ],
   emptyState: {
     title: m.emptyTitle,
     body: m.emptyBody,
