@@ -855,6 +855,13 @@
       "when": 1798153196953,
       "tag": "0121_search_query_log",
       "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1798184384423,
+      "tag": "0122_tier_free_shipping",
+      "breakpoints": true
     }
   ]
 }

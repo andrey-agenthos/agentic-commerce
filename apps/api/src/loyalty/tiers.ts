@@ -19,9 +19,10 @@ import {
 import { and, asc, db, desc, eq, inArray, newId, schema, sql } from '@commerce/db';
 import { diffFields, emit, environmentOf, notFound, writeAudit } from '../attributes/support.js';
 import { jobContext } from '../checkout/auto-complete.js';
-import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
+import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import { creditPoints, lle } from './points.js';
 import type { LoyaltyDependencies } from './ports.js';
+import { syncTierFreeShipping } from './tier-shipping.js';
 
 // F20 §5.3, §5.4, §8.7 tiers (slice F20.6, part 1): the tier ladder, the qualifying value of a
 // member, the immediate upgrade after a credit (BR-F20-41), the daily validity, grace and
@@ -87,6 +88,9 @@ export function presentTier(row: TierRow, memberCount: number): LoyaltyTier {
     earn_multiplier: row.earn_multiplier,
     benefits: row.benefits,
     color_hex: row.color_hex,
+    free_shipping_promotion_id: row.free_shipping_promotion_id
+      ? encodePublicId('prm', row.free_shipping_promotion_id)
+      : null,
     status: row.status,
     member_count: memberCount,
     version: row.version,
@@ -564,7 +568,7 @@ const tierEventData = (row: TierRow) => ({
   status: row.status,
 });
 
-export function tierHandlers(deps: LoyaltyDependencies) {
+export function tierHandlers(deps: LoyaltyDependencies, handlers: OperationHandlers) {
   async function programOf(environmentId: string, lock = false): Promise<ProgramRow> {
     const query = db
       .select()
@@ -649,6 +653,23 @@ export function tierHandlers(deps: LoyaltyDependencies) {
     }
   }
 
+  /** BR-F20-46: the tier's F13 free shipping promotion follows its benefit and status. */
+  async function syncShipping(context: OperationContext, row: TierRow): Promise<TierRow> {
+    const promotionId = await syncTierFreeShipping(
+      { handlers, channels: deps.channels },
+      context,
+      environmentOf(context).id,
+      row,
+    );
+    if (promotionId === row.free_shipping_promotion_id) return row;
+    const [updated] = await db
+      .update(schema.loyaltyTier)
+      .set({ free_shipping_promotion_id: promotionId })
+      .where(eq(schema.loyaltyTier.id, row.id))
+      .returning();
+    return updated ?? row;
+  }
+
   const by = (context: OperationContext) => ({
     type: context.principal.actor.type as TierRow['updated_by_type'],
     id: context.principal.actor.id,
@@ -719,7 +740,7 @@ export function tierHandlers(deps: LoyaltyDependencies) {
         updated_by_id: by(context).id,
       });
       await rerank(program.id);
-      const row = await findTier(ltr(id));
+      const row = await syncShipping(context, await findTier(ltr(id)));
       await writeAudit(deps.audit, context, {
         operation: 'loyalty_tier.create',
         action: 'create',
@@ -772,7 +793,8 @@ export function tierHandlers(deps: LoyaltyDependencies) {
         .where(eq(schema.loyaltyTier.id, before.id));
       const ladderChanged = 'threshold_value' in changes || 'is_invite_only' in changes;
       if (ladderChanged) await rerank(program.id);
-      const row = await findTier(input.id);
+      let row = await findTier(input.id);
+      if ('benefits' in changes || 'name' in changes) row = await syncShipping(context, row);
       await writeAudit(deps.audit, context, {
         operation: 'loyalty_tier.update',
         action: 'update',
@@ -824,6 +846,7 @@ export function tierHandlers(deps: LoyaltyDependencies) {
         .returning();
       if (!row) throw notFound('id');
       await rerank(program.id);
+      await syncShipping(context, row);
       const now = new Date();
       const members = await db
         .select()

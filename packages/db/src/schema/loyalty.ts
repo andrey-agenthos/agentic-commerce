@@ -25,7 +25,7 @@ import {
 } from '../columns.js';
 import { channel } from './channels.js';
 import { customer } from './customers.js';
-import { giftCard, storeCreditAccount, voucher, voucherCode } from './discounts.js';
+import { giftCard, promotion, storeCreditAccount, voucher, voucherCode } from './discounts.js';
 import { citext } from './identity.js';
 import { environment } from './tenancy.js';
 
@@ -669,8 +669,11 @@ export const loyaltyTier = pgTable(
       .default('1.000'),
     benefits: jsonb('benefits').$type<Record<string, unknown>>().notNull().default({}),
     color_hex: char('color_hex', { length: 7 }),
-    // `icon_asset_id`, `segment_id` (F19) and `free_shipping_promotion_id` (F13) come with the
-    // integrations (F20.7).
+    // BR-F20-46: the F13 shipping promotion F20 manages for `benefits.free_shipping` (F20.7).
+    free_shipping_promotion_id: uuid('free_shipping_promotion_id').references(() => promotion.id, {
+      onDelete: 'set null',
+    }),
+    // `icon_asset_id` and `segment_id` (F19) come with their integrations.
     status: text('status')
       .$type<(typeof LOYALTY_TIER_STATUSES)[number]>()
       .notNull()

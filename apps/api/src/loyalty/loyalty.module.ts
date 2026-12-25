@@ -126,7 +126,7 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
   }
 
   onModuleInit(): void {
-    const h = loyaltyHandlers(this.deps);
+    const h = loyaltyHandlers(this.deps, this.handlers);
     this.handlers.implement(loyaltyProgramGet, h.programGet);
     this.handlers.implement(loyaltyProgramCreate, h.programCreate);
     this.handlers.implement(loyaltyProgramUpdate, h.programUpdate);
@@ -150,7 +150,7 @@ export class LoyaltyModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(loyaltyEarnRuleCreate, rules.ruleCreate);
     this.handlers.implement(loyaltyEarnRuleUpdate, rules.ruleUpdate);
     this.handlers.implement(loyaltyEarnRuleDelete, rules.ruleDelete);
-    const tiers = tierHandlers(this.deps);
+    const tiers = tierHandlers(this.deps, this.handlers);
     this.handlers.implement(loyaltyTierList, tiers.tierList);
     this.handlers.implement(loyaltyTierGet, tiers.tierGet);
     this.handlers.implement(loyaltyTierCreate, tiers.tierCreate);

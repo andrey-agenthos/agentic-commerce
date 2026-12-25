@@ -46,7 +46,7 @@ import {
   notFound,
   writeAudit,
 } from '../attributes/support.js';
-import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
+import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { createSystemRule, ler } from './earn-rules.js';
 import { liveRewards, rewardsAvailable, storefrontReward } from './rewards.js';
@@ -381,8 +381,8 @@ function presentLot(row: schema.LoyaltyPointsLotRow): LoyaltyLot {
   };
 }
 
-export function loyaltyHandlers(deps: LoyaltyDependencies) {
-  const tiers = tierHandlers(deps);
+export function loyaltyHandlers(deps: LoyaltyDependencies, registered: OperationHandlers) {
+  const tiers = tierHandlers(deps, registered);
   async function resolveChannel(environmentId: string, ref: string, field: string) {
     const id = await deps.channels.resolve(environmentId, ref);
     if (!id) throw notFound(field);

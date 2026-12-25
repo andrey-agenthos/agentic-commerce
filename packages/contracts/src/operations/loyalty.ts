@@ -1315,6 +1315,8 @@ export const LoyaltyTierSchema = z.object({
   earn_multiplier: z.string(),
   benefits: LoyaltyTierBenefitsSchema,
   color_hex: z.string().nullable(),
+  /** BR-F20-46: the F13 shipping promotion that gives this tier free shipping (`prm_…`). */
+  free_shipping_promotion_id: z.string().nullable(),
   status: z.enum(['active', 'archived']),
   member_count: z.number().int(),
   version: z.number().int(),

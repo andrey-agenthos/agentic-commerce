@@ -10,6 +10,7 @@ import { productPricing } from '../products/pricing.js';
 import { resolveInventoryDependencies } from '../inventory/ports.js';
 import { EngineStockAvailability } from '../inventory/storefront-availability.js';
 import { DbCheckoutSnapshots } from '../checkout/discount-snapshot.js';
+import { loyaltyTierOfCustomer } from '../loyalty/discount-links.js';
 import { DbGiftCatalog, type GiftCatalog } from './engine/config.js';
 import { DbCatalogueFacts, type CatalogueFactsSource } from './facts.js';
 import { DerivedGiftCardKeys, type GiftCardKeys } from './gift-card-codes.js';
@@ -128,7 +129,7 @@ export interface DiscountCustomers {
   groupsOf(customerId: string): Promise<string[]>;
   /** F19 segment membership; none until F19 exists. */
   segmentsOf(customerId: string): Promise<string[]>;
-  /** F20 loyalty tier; none until F20 exists. */
+  /** F20 loyalty tier of the customer's active membership (raw id). */
   loyaltyTierOf(customerId: string): Promise<string | null>;
   /** F18 placed orders of the customer or email (BR-F13-21 first order); 0 until F18 exists. */
   priorOrders(customerId: string | null, email: string | null): Promise<number>;
@@ -145,8 +146,8 @@ export class DefaultDiscountCustomers implements DiscountCustomers {
     return Promise.resolve([]);
   }
 
-  loyaltyTierOf(): Promise<string | null> {
-    return Promise.resolve(null);
+  loyaltyTierOf(customerId: string): Promise<string | null> {
+    return loyaltyTierOfCustomer(customerId);
   }
 
   priorOrders(): Promise<number> {
