@@ -450,4 +450,23 @@ describe('co-purchase mining run (F11.6)', () => {
     expect((await relations(belt)).filter((row) => row.origin === 'algorithm')).toEqual([]);
     expect((await app.eventsOf('merchandising.relation.deleted')).length).toBeGreaterThanOrEqual(4);
   });
+
+  it('keeps new edges for review where people rejected most of them (§8.7.1)', async () => {
+    // One decision is enough here; the removed Suit → Tie edge is a rejection of its categories.
+    await app.inEnvironment(() =>
+      db.execute(sql`
+        insert into merchandising_settings (environment_id, feedback)
+        values (${app.env.id}, '{"min_decisions": 1}')
+        on conflict (environment_id) do update set feedback = excluded.feedback`),
+    );
+    await baskets(400, raw(suitA.id), raw(tie.id));
+    await mine();
+    const status = async (from: Product, to: Product) =>
+      (await relations(from)).find(
+        (row) =>
+          row.target_product.id === to.id && row.relation_type === 'frequently_bought_together',
+      )?.status;
+    expect(await status(suitA, tie)).toBe('suggested');
+    expect(await status(tie, suitA)).toBe('active');
+  });
 });

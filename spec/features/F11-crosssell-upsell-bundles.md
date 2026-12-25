@@ -1162,7 +1162,7 @@ adaptive thresholds (if feedback.adaptive_thresholds):
 few-shot memory: last 5 approved & 5 rejected (with reason codes) per category pair feed §8.6.2 prompts
 rejection_reason_code = substitute_not_complement ⇒ also write/approve an 'alternative' suggestion for the pair
 ```
-Bucket state is stored in `merchandising_settings.feedback.buckets` (jsonb map, ≤ 5 000 buckets; LRU).
+Buckets are not stored: they are counted from the reviewed relations themselves when a run needs them (the latest 20 000 decisions, up to 200 per bucket).
 
 #### 8.7.2 Implicit feedback (shopper behaviour)
 
@@ -1592,7 +1592,7 @@ Conventions per 01 §11. MCP tool names = op names with `_`.
 
 | Operation | Input | Output | Permission | Events | Errors |
 |---|---|---|---|---|---|
-| `relation.list` | filter `{ source_product_id, target_product_id, relation_type[], origin[], origin_detail[], status[], rule_id, channel_id, pinned, conflict: bool, min_score, created_from/to }`, sort `sort_order|score|created_at|performance_factor`, pagination | page of Relation (with source/target product summary) | `merchandising:read` | — | — |
+| `relation.list` | filter `{ source_product_id, target_product_id, relation_type[], origin[], origin_detail[], status[], rule_id, source_category_id, target_category_id, channel_id, pinned, conflict: bool, min_score, created_from/to }` (a category includes its subcategories), sort `sort_order|score|created_at|performance_factor`, pagination | page of Relation (with source/target product summary and `conflicts[]`: `complement_and_alternative`, `substitute`, `inverse_rejected`) | `merchandising:read` | — | — |
 | `relation.get` | `id` | Relation + evidence (`copurchase_stat` rows for the pair, rule, LLM reason, performance) | `merchandising:read` | — | `NOT_FOUND` |
 | `relation.list_for_product` | `product_id`, `channel_id?`, `include_suggested`, `include_rejected`, `group_by_type: true` | `{ by_type: { complementary: [...], ... }, counts }` | `merchandising:read` | — | |
 | `relation.create` | `{ source_product_id, source_variant_id?, target_product_id, target_variant_id?, relation_type, sort_order?, is_pinned?, channel_ids?, valid_from?, valid_until?, suggested_quantity?, reason_code?, create_inverse? }` | Relation (+ inverse) | `merchandising:write` | `merchandising.relation.created` | `INVALID` (BR-F11-02/05/06), `UNIQUE` (exists → `details.existing_id`), `PLAN_LIMIT_EXCEEDED` |
@@ -1600,8 +1600,9 @@ Conventions per 01 §11. MCP tool names = op names with `_`.
 | `relation.update` | `id`, `expected_version`, `{ sort_order, is_pinned, target_variant_id, channel_ids, valid_*, suggested_quantity, reason_code, relation_type }` | Relation | `merchandising:write` | `merchandising.relation.updated` | `CONFLICT` |
 | `relation.reorder` | `source_product_id`, `relation_type`, `ordered_ids[]` | ordered list | `merchandising:write` | `merchandising.relation.updated` (batched) | `INVALID` (ids not of this source/type) |
 | `relation.delete` | `id`, `cascade_inverse = true` | `{ deleted | tombstoned }` | `merchandising:delete` | `merchandising.relation.deleted` | |
-| `relation.approve` | `ids[] ≤ 500` (or filter + `select_all`, async) | results | `merchandising:write` | `merchandising.relation.updated` | `STATE_TRANSITION` (not suggested) |
+| `relation.approve` | `ids[] ≤ 500`, or a `relation.list` `filter` (up to 500 suggested relations per call) | results, `remaining` (still matching; call again while it falls) | `merchandising:write` | `merchandising.relation.updated` | `STATE_TRANSITION` (not suggested) |
 | `relation.reject` | `ids[]`, `rejection_reason_code`, `note?`, `create_alternative?: bool` | results | `merchandising:write` | same | |
+| `relation.review_stats` | — | `{ sources: [{ origin_detail, suggested, approved, rejected }], held_buckets }` | `merchandising:read` | — | |
 | `relation.unreject` | `ids[]` | results | `merchandising:write` | | |
 | `relation.evidence` | `source_product_id`, `target_product_id` | `{ copurchase: {...}, coview: {...}, classification, rules_matching: [...], embedding_cosine, llm: {confidence, reason} }` | `merchandising:read` | — | |
 | `relation.export` | filter | F23 export job | `merchandising:read` + `exports:run` | — | |
@@ -2115,8 +2116,8 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
   - `copurchase.run` (`POST /copurchase/run`, `merchandising:write`) queues a run; `CONFLICT` with `details.job_run_id` while one is queued or running. `full` is accepted, and every run is full.
   - `copurchase.stats` (`GET /product/{product_id}/copurchase-stats`, `signal`, `window_days` default the long window of the signal, `limit ≤ 100`).
   - Runs are listed, read and cancelled (while queued) with F11.4's `merchandising_job.list/get/cancel`; filter `job_type = copurchase_mining`.
-  - `relation.evidence` (`GET /relation-evidence`) returns the long-window co-purchase, co-view, co-cart and view-then-buy rows and the classification. `rules_matching`, `embedding_cosine` and `llm` are empty: the F11.4 rules matching the pair are not looked up yet, and embeddings and the LLM judge come with F11.10 and F11.11.
-- **Not built.** The F19 session adapter; per-channel statistics; per-day incremental buckets and the separate weekly full run; `rules_matching` in `relation.evidence`; BR-F11-07 re-suggestion after a fingerprint change; the §8.7.1 feedback buckets (F11.12); the co-purchase settings section of the dashboard (F11.18); and the E8 small-store notice.
+  - `relation.evidence` (`GET /relation-evidence`) returns the long-window co-purchase, co-view, co-cart and view-then-buy rows and the classification. `rules_matching` has the rules whose edges link the pair (F11.12 part 2). `embedding_cosine` and `llm` are empty: embeddings and the LLM judge come with F11.10 and F11.11.
+- **Not built.** The F19 session adapter; per-channel statistics; per-day incremental buckets and the separate weekly full run; BR-F11-07 re-suggestion after a fingerprint change; the co-purchase settings section of the dashboard (F11.18); and the E8 small-store notice.
 
 **F11.7 recommendation read path as built.** Builds on the MVP above (same `recommendations.get` contract, only fields added) in `apps/api/src/merchandising/recommend.ts` (pipeline and handlers), `recommend-rank.ts` (pure ordering, diversity, variant and reason choice) and `recommend-cache.ts`.
 
@@ -2255,7 +2256,7 @@ Parallel tracks after F11.2: {F11.4→F11.5}, {F11.6}, {F11.7→F11.8→F11.9}, 
 **Merchandising page as built (with F11.15/F11.16).** `/merchandising` is one page with tabs, following the F25 short-sidebar pattern: *Overview* · *Relation rules* (§12.4) · *Placements* (§12.6); related products stay under Products › More (§12.1 on its own page until the product page takes the card). The Overview is a light §12.9 built from existing operations only: active and suggested relation counts (`relation.list` with `include_total`), rules and placements with how many are active and how many experiments run, the five latest job runs, and links to create a rule or a placement. With it `merchandising` is no longer `planned`.
 
 Not built yet:
-- The rest of the §12.3 suggestions inbox (see the F11.12 note below).
+- The Underperforming tab of the §12.3 suggestions inbox (see the F11.12 note below).
 - §12.7 merchandising analytics (F11.9, needs F19 event tracking).
 - The §12.8 sections the engine does not read yet (see the F11.18 note below).
 - The full §12.9 health checklist: share of products with ≥ 3 complements, products without relations, opportunities and the AI budget (F11.18, and F11.11 for the budget).
@@ -2273,12 +2274,14 @@ Not built yet:
   - `origin_weights` and `default_cache_ttl_seconds` (recommend.ts);
   - `copurchase` and `coview` (mining.ts), including co-view's `auto_status` (default `suggested`, §8.5.2), which the engine already had;
   - `cart_nudges` (F11.16).
-- **Sections not in this part.** `relation_types`, `ai`, `feedback`, `attribution`, `post_purchase` and `request_log_sample_rate` join the operation with the slices that read them: inverse types with BR-F11-04, F11.10/11 for AI (also the `merchandising:ai` permission, which does not exist yet), F11.12, F11.9 and F11.17.
+- **Added with F11.12 part 2.** `feedback` with `adaptive_thresholds` and `min_decisions` (5–200), read by mining.
+- **Sections not in this part.** `relation_types`, `ai`, `attribution`, `post_purchase` and `request_log_sample_rate` join the operation with the slices that read them: inverse types with BR-F11-04, F11.10/11 for AI (also the `merchandising:ai` permission, which does not exist yet), F11.9 and F11.17.
 - **Event and audit.** `merchandising.settings.updated` (subject: the environment) carries `{ changed_sections, version }`, with `changes` as [old, new] per section. The audit entry has the before and after rows.
 - **Page.** `/merchandising/settings` is a tab of the Merchandising page (navigation child `merchandising_settings`) on the shared settings layout. It has sections for:
   - blend weights;
   - co-purchase, with *Run now* (`copurchase.run`);
   - co-view;
+  - learning from reviews (`feedback`);
   - cart nudges;
   - the recommendation cache;
   - reason labels as a reason × content locale table. An empty field uses the built-in F26 text, and a locale the store no longer shows keeps its label.
@@ -2302,12 +2305,26 @@ Not built yet:
   - Bulk: Approve selected and Reject selected (one call, up to the 500 ids an operation takes).
   - The toast counts what went through and names the first refusal.
 - **Empty and read-only.** The empty state offers *Recompute co-purchase*. Without `merchandising:write` there are no checkboxes or actions.
-- **Not built (part 2, with F11.11).**
-  - Conflicts and Underperforming tabs; Change type.
-  - The evidence hover card (`relation.evidence`).
-  - Grouping by source product; keyboard shortcuts.
-  - Approve all ≥ confidence; source/target category, date and channel filters.
-  - The header insights (approval rate by origin, adaptive thresholds, AI budget).
+
+**F11.12 part 2 as built: conflicts, evidence and feedback.** No migration.
+
+- **Conflicts.** `conflicts` on every relation, computed on read, and the `conflict` filter:
+  - `complement_and_alternative`: active as a complement type and active as an alternative, in either direction;
+  - `substitute`: a complement type whose co-purchase classification is `substitute` (not rejected);
+  - `inverse_rejected`: active, symmetric, and rejected the other way.
+
+  The *Conflicts* tab lists them in any status with the reasons. A live link can only be rejected there.
+- **Evidence.** Row button (or `e`) opens a dialog over the page: orders and visits with both products, share, lift, the classification, and how many relation rules link the two.
+- **Approve all.** For the tab and filters, after a confirmation with the count. The page repeats `relation.approve` with the filter while `remaining` is above 0 and something still goes through.
+- **Type.** The type of a suggestion is a select in its row (`relation.update`). *Bought together* stays only where mining set it (BR-F11-06).
+- **Filters.** Also product category, suggested product category, and suggested in the last 1, 7 or 30 days. *Group by product* puts the loaded rows under their source product.
+- **Keyboard.** With a row in focus: `j`/`k`, `a`, `r`, `space`, `e`. Keys typed in a control of the row belong to the control.
+- **Reject as substitute.** With `substitute_not_complement` the dialog offers to link the pair as alternatives (`create_alternative`, on by default): it creates, approves or revives the `alternative` relation of the pair.
+- **Feedback (§8.7.1).** Mining counts the reviewed co-purchase and co-view edges per bucket. With at least `feedback.min_decisions` decisions and more than half rejected, new edges of the bucket start as `suggested` even when `auto_status` is `active`; edges that exist keep their status.
+- **Header insights.** Share approved per source and how many buckets are held (`relation.review_stats`).
+- **Not built.**
+  - Underperforming tab (needs F11.9 tracking); channel filter.
+  - AI thresholds, few-shot memory, auto-approve prompts and the AI budget (F11.10/F11.11).
 
 ---
 

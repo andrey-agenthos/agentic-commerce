@@ -76,6 +76,17 @@ export const REJECTION_REASON_CODE_VALUES = [
   'low_quality',
   'other',
 ] as const;
+/**
+ * §8.7.3 why an edge needs a look: the pair is both a complement and an alternative (BR-F11-10),
+ * the order history says the complement is a substitute, or the opposite edge was rejected.
+ */
+export const RELATION_CONFLICT_VALUES = [
+  'complement_and_alternative',
+  'substitute',
+  'inverse_rejected',
+] as const;
+/** `relation.approve` / `relation.reject`: edges handled in one call. */
+export const MAX_RELATION_REVIEW = 500;
 /** §5.1 limits: active manual edges per (source product, relation type). */
 export const MAX_MANUAL_RELATIONS_PER_TYPE = 100;
 
@@ -117,6 +128,8 @@ export const ProductRelationSchema = z.object({
   rejection_reason_code: z.enum(REJECTION_REASON_CODE_VALUES).nullable(),
   /** BR-F11-10: an active complement-class edge and an active `alternative` edge on one pair. */
   conflict: z.boolean(),
+  /** Every §8.7.3 conflict of the edge; rejected edges have none. */
+  conflicts: z.array(z.enum(RELATION_CONFLICT_VALUES)),
   performance_factor: z.string(),
   version: z.number().int(),
   created_at: z.iso.datetime(),
@@ -150,7 +163,7 @@ export const relationList = registry.define({
   kind: 'list',
   title: 'List product relations',
   summary:
-    'Relations with their source and target products. Filter by source_product_id, target_product_id, relation_type, origin, origin_detail, status, rule_id, is_pinned and score; sort by sort_order, score, created_at or performance_factor.',
+    'Relations with their source and target products. Filter by source_product_id, target_product_id, relation_type, origin, origin_detail, status, rule_id, is_pinned, score, created_at, conflict (true: any §8.7.3 conflict), source_category_id and target_category_id (with subcategories); sort by sort_order, score, created_at or performance_factor.',
   input: listInput(),
   output: listOutput(ProductRelationSchema),
   permissions: ['merchandising:read'],
@@ -288,9 +301,12 @@ export const relationApprove = registry.define({
   kind: 'action',
   title: 'Approve suggested relations',
   summary:
-    'Makes suggested edges active; an edge that is not suggested fails with STATE_TRANSITION.',
-  input: z.object({ ids: z.array(Ref).min(1).max(500) }),
-  output: ReviewResults,
+    'Makes suggested edges active; an edge that is not suggested fails with STATE_TRANSITION. Give `ids`, or a `filter` of `relation.list`: then the suggested edges it matches are approved, highest score first, at most 500 per call; `remaining` counts those left for the next call.',
+  input: z.object({
+    ids: z.array(Ref).min(1).max(MAX_RELATION_REVIEW).optional(),
+    filter: z.record(z.string(), z.unknown()).optional(),
+  }),
+  output: ReviewResults.extend({ remaining: z.number().int() }),
   permissions: ['merchandising:write'],
 });
 
@@ -300,11 +316,12 @@ export const relationReject = registry.define({
   kind: 'action',
   title: 'Reject relations',
   summary:
-    'Turns edges into rejected tombstones with a reason, so the same source does not suggest them again (BR-F11-07).',
+    'Turns edges into rejected tombstones with a reason, so the same source does not suggest them again (BR-F11-07). With `create_alternative`, the pair of a rejected complement-class edge becomes an active alternative (both ways).',
   input: z.object({
-    ids: z.array(Ref).min(1).max(500),
+    ids: z.array(Ref).min(1).max(MAX_RELATION_REVIEW),
     rejection_reason_code: z.enum(REJECTION_REASON_CODE_VALUES),
     note: z.string().max(500).optional(),
+    create_alternative: z.boolean().optional(),
   }),
   output: ReviewResults,
   permissions: ['merchandising:write'],
@@ -319,6 +336,29 @@ export const relationUnreject = registry.define({
   input: z.object({ ids: z.array(Ref).min(1).max(500) }),
   output: ReviewResults,
   permissions: ['merchandising:write'],
+});
+
+export const relationReviewStats = registry.define({
+  name: 'relation.review_stats',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Review statistics of suggested relations',
+  summary:
+    'Per automated source: suggestions waiting, approved and rejected by people. `held_buckets` are the source, relation type and category pairs whose new edges wait for review because most of the last ones were rejected (§8.7.1).',
+  input: z.object({}),
+  output: z.object({
+    sources: z.array(
+      z.object({
+        origin_detail: z.enum(RELATION_ORIGIN_DETAIL_VALUES),
+        suggested: z.number().int(),
+        approved: z.number().int(),
+        rejected: z.number().int(),
+      }),
+    ),
+    held_buckets: z.number().int(),
+  }),
+  permissions: ['merchandising:read'],
+  http: { method: 'GET', path: '/relation-review-stats' },
 });
 
 const RelationEventData = z.object({

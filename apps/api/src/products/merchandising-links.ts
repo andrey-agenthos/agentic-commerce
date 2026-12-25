@@ -1,8 +1,12 @@
 import { db, inArray, schema, sql } from '@commerce/db';
+import { DatabaseCategoryTree } from '../categories/category-tree.js';
 import type { MerchandisingProducts, RelationProduct } from '../merchandising/ports.js';
+import type { CategoryTree } from './ports.js';
 
 /** What F11 reads of products and variants for relations (F07 owns the rows). */
 export class DatabaseMerchandisingProducts implements MerchandisingProducts {
+  constructor(private readonly categories: CategoryTree = new DatabaseCategoryTree()) {}
+
   async find(
     environmentId: string,
     ids: readonly string[],
@@ -152,6 +156,19 @@ export class DatabaseMerchandisingProducts implements MerchandisingProducts {
       )
       .orderBy(schema.product.id)
       .limit(limit);
+    return rows.map((row) => row.id);
+  }
+
+  async inCategoryTree(environmentId: string, categoryId: string): Promise<string[]> {
+    const categoryIds = await this.categories.descendants([categoryId]);
+    const rows = await db
+      .select({ id: schema.product.id })
+      .from(schema.product)
+      .where(
+        sql`${schema.product.environment_id} = ${environmentId}
+          and ${inArray(schema.product.primary_category_id, categoryIds)}
+          and ${schema.product.deleted_at} is null`,
+      );
     return rows.map((row) => row.id);
   }
 

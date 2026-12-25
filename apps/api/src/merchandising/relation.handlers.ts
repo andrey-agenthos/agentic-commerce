@@ -5,10 +5,14 @@ import {
   decodePublicId,
   encodePublicId,
   MAX_MANUAL_RELATIONS_PER_TYPE,
+  MAX_RELATION_REVIEW,
+  RELATION_CONFLICT_VALUES,
   RELATION_TYPE_VALUES,
+  resolveFilter,
   resolveList,
   SYMMETRIC_RELATION_TYPES,
   type ListSpec,
+  type Predicate,
   type ProductRelation,
   type RelationTypeValue,
   type relationApprove,
@@ -20,10 +24,11 @@ import {
   type relationListForProduct,
   type relationReject,
   type relationReorder,
+  type relationReviewStats,
   type relationUnreject,
   type relationUpdate,
 } from '@commerce/contracts';
-import { and, db, eq, inArray, newId, schema, sql } from '@commerce/db';
+import { and, db, eq, inArray, newId, schema, sql, type SQL } from '@commerce/db';
 import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
 import {
   diffFields,
@@ -35,13 +40,16 @@ import {
 } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
+import { loadMiningSettings } from './mining.js';
 import type { MerchandisingDependencies, RelationProduct } from './ports.js';
+import { heldBuckets } from './review-feedback.js';
 
 // F11 §9.1.1 relations (slice F11.2): manual edges, inverses (BR-F11-03/04), tombstones
 // (BR-F11-07/08), review of suggestions and the conflict flag (BR-F11-10). Products and variants
 // are F07's: they are read through the `products` port, never from their tables.
 
 type RelationRow = schema.ProductRelationRow;
+type RelationConflict = (typeof RELATION_CONFLICT_VALUES)[number];
 type Insert = typeof schema.productRelation.$inferInsert;
 type CreateInput = Parameters<OperationHandler<typeof relationCreate>>[0];
 type UpdateInput = Parameters<OperationHandler<typeof relationUpdate>>[0];
@@ -54,6 +62,36 @@ const iso = (value: Date | string | null) =>
 
 const COMPLEMENT = new Set<string>(COMPLEMENT_RELATION_TYPES);
 const SYMMETRIC = new Set<string>(SYMMETRIC_RELATION_TYPES);
+
+const COMPLEMENT_LIST = sql.join(
+  COMPLEMENT_RELATION_TYPES.map((type) => sql`${type}`),
+  sql`, `,
+);
+
+/** §8.7.3, for the row `r` of `product_relation`. */
+const CONFLICTS: Record<RelationConflict, SQL> = {
+  complement_and_alternative: sql`(r.status = 'active' and exists (
+    select 1 from product_relation o
+    where o.environment_id = r.environment_id and o.status = 'active'
+      and ((o.source_product_id = r.source_product_id and o.target_product_id = r.target_product_id)
+        or (o.source_product_id = r.target_product_id and o.target_product_id = r.source_product_id))
+      and ((r.relation_type in (${COMPLEMENT_LIST}) and o.relation_type = 'alternative')
+        or (r.relation_type = 'alternative' and o.relation_type in (${COMPLEMENT_LIST})))))`,
+  substitute: sql`(r.status <> 'rejected' and r.relation_type in (${COMPLEMENT_LIST}) and exists (
+    select 1 from copurchase_stat c
+    where c.environment_id = r.environment_id and c.level = 'product'
+      and c.antecedent_id = r.source_product_id and c.consequent_id = r.target_product_id
+      and c.classification = 'substitute'))`,
+  inverse_rejected: sql`(r.status = 'active' and r.relation_type in (${sql.join(
+    SYMMETRIC_RELATION_TYPES.map((type) => sql`${type}`),
+    sql`, `,
+  )}) and exists (
+    select 1 from product_relation o
+    where o.environment_id = r.environment_id and o.status = 'rejected'
+      and o.relation_type = r.relation_type
+      and o.source_product_id = r.target_product_id and o.target_product_id = r.source_product_id))`,
+};
+const ANY_CONFLICT = sql`(${sql.join(Object.values(CONFLICTS), sql` or `)})`;
 
 export const RELATION_CHANGE_FIELDS = [
   'relation_type',
@@ -81,6 +119,10 @@ const LIST_SPEC: ListSpec = {
     is_pinned: ['eq'],
     score: ['gte', 'lte', 'gt', 'lt'],
     created_at: ['gte', 'lte', 'gt', 'lt'],
+    rule_id: ['eq', 'in'],
+    conflict: ['eq'],
+    source_category_id: ['eq', 'in'],
+    target_category_id: ['eq', 'in'],
   },
   sortable: ['sort_order', 'score', 'created_at', 'performance_factor'],
   defaultSort: [{ field: 'created_at', direction: 'desc' }],
@@ -103,6 +145,14 @@ const FILTER_COLUMNS: FilterColumns = {
   is_pinned: { expr: sql`is_pinned`, type: 'boolean' },
   score: { expr: sql`score`, type: 'number' },
   created_at: { expr: sql`created_at`, type: 'timestamp' },
+  rule_id: { expr: sql`rule_id`, type: 'uuid', prefix: 'rlr' },
+  conflict: { expr: ANY_CONFLICT, type: 'boolean' },
+};
+
+/** Filters that need another module's data become ids of products first. */
+const CATEGORY_FILTERS: Readonly<Record<string, SQL>> = {
+  source_category_id: sql`source_product_id`,
+  target_category_id: sql`target_product_id`,
 };
 
 const actor = (context: OperationContext) => ({
@@ -110,36 +160,22 @@ const actor = (context: OperationContext) => ({
   updated_by_id: context.principal.actor.id,
 });
 
-/** Pairs (in both directions) with an active complement-class and an active alternative edge. */
-async function conflictsOf(
-  environmentId: string,
-  rows: readonly RelationRow[],
-): Promise<Set<string>> {
-  if (rows.length === 0) return new Set();
-  const found = await db.execute<{ a: string; b: string }>(sql`
-    select least(c.source_product_id, c.target_product_id)::text as a,
-           greatest(c.source_product_id, c.target_product_id)::text as b
-    from product_relation c
-    join product_relation s on s.environment_id = c.environment_id
-      and s.relation_type = 'alternative' and s.status = 'active'
-      and least(s.source_product_id, s.target_product_id) = least(c.source_product_id, c.target_product_id)
-      and greatest(s.source_product_id, s.target_product_id) = greatest(c.source_product_id, c.target_product_id)
-    where c.environment_id = ${environmentId} and c.status = 'active'
-      and c.relation_type in (${sql.join(
-        COMPLEMENT_RELATION_TYPES.map((type) => sql`${type}`),
-        sql`, `,
-      )})
-      and (c.source_product_id in (${sql.join(
-        rows.map((row) => sql`${row.source_product_id}::uuid`),
-        sql`, `,
-      )}))`);
-  return new Set(found.rows.map((row) => `${row.a}:${row.b}`));
+async function conflictsOf(rows: readonly RelationRow[]): Promise<Map<string, RelationConflict[]>> {
+  if (rows.length === 0) return new Map();
+  const found = await db.execute<{ id: string } & Record<RelationConflict, boolean>>(sql`
+    select r.id, ${sql.join(
+      RELATION_CONFLICT_VALUES.map((key) => sql`${CONFLICTS[key]} as ${sql.identifier(key)}`),
+      sql`, `,
+    )}
+    from product_relation r
+    where r.id in (${sql.join(
+      rows.map((row) => sql`${row.id}::uuid`),
+      sql`, `,
+    )})`);
+  return new Map(
+    found.rows.map((row) => [row.id, RELATION_CONFLICT_VALUES.filter((key) => row[key])]),
+  );
 }
-
-const pairKey = (row: RelationRow) =>
-  row.source_product_id < row.target_product_id
-    ? `${row.source_product_id}:${row.target_product_id}`
-    : `${row.target_product_id}:${row.source_product_id}`;
 
 export function relationHandlers(deps: MerchandisingDependencies) {
   async function present(
@@ -152,7 +188,7 @@ export function relationHandlers(deps: MerchandisingDependencies) {
       [...new Set(rows.flatMap((row) => [row.source_product_id, row.target_product_id]))],
       { includeDeleted: true },
     );
-    const conflicts = await conflictsOf(environmentId, rows);
+    const conflicts = await conflictsOf(rows);
     const summary = (id: string) => {
       const product: RelationProduct | undefined = products.get(id);
       return {
@@ -192,15 +228,41 @@ export function relationHandlers(deps: MerchandisingDependencies) {
       reviewed_at: iso(row.reviewed_at),
       review_note: row.review_note,
       rejection_reason_code: row.rejection_reason_code as ProductRelation['rejection_reason_code'],
-      conflict:
-        row.status === 'active' &&
-        (COMPLEMENT.has(row.relation_type) || row.relation_type === 'alternative') &&
-        conflicts.has(pairKey(row)),
+      conflict: conflicts.get(row.id)?.includes('complement_and_alternative') === true,
+      conflicts: conflicts.get(row.id) ?? [],
       performance_factor: row.performance_factor,
       version: row.version,
       created_at: new Date(row.created_at).toISOString(),
       updated_at: new Date(row.updated_at).toISOString(),
     }));
+  }
+
+  /** A list filter as SQL over the row `r`; a category filter reads its products first. */
+  async function filterSql(environmentId: string, filter: Predicate | undefined): Promise<SQL> {
+    if (filter === undefined) return sql`true`;
+    switch (filter.kind) {
+      case 'and':
+      case 'or': {
+        const parts: SQL[] = [];
+        for (const item of filter.items) parts.push(await filterSql(environmentId, item));
+        return sql`(${sql.join(parts, filter.kind === 'and' ? sql` and ` : sql` or `)})`;
+      }
+      case 'not':
+        return sql`not ${await filterSql(environmentId, filter.item)}`;
+      case 'compare': {
+        const column = CATEGORY_FILTERS[filter.path];
+        if (column === undefined) return predicateToSql(filter, FILTER_COLUMNS);
+        const products = new Set<string>();
+        for (const ref of Array.isArray(filter.value) ? filter.value : [filter.value]) {
+          const id = decodePublicId('cat', String(ref));
+          if (id === undefined) throw invalid(`filter.${filter.path}`, 'invalid_id');
+          for (const product of await deps.products.inCategoryTree(environmentId, id)) {
+            products.add(product);
+          }
+        }
+        return sql`${column} = any(${`{${[...products].join(',')}}`}::uuid[])`;
+      }
+    }
   }
 
   const eventData = (row: RelationRow) => ({
@@ -651,16 +713,52 @@ export function relationHandlers(deps: MerchandisingDependencies) {
   const transition = (from: string) =>
     new ApiError({ code: 'STATE_TRANSITION', field: 'ids', details: { from } });
 
+  const approveOne = (ref: string, context: OperationContext) =>
+    review(
+      context,
+      ref,
+      (row) => (row.status === 'suggested' ? { status: 'active' } : transition(row.status)),
+      'relation.approve',
+    );
+
+  /** §8.7.1 `substitute_not_complement`: the pair of a rejected complement becomes an alternative. */
+  async function makeAlternative(rejected: ProductRelation, context: OperationContext) {
+    const environment = environmentOf(context);
+    const existing = await db
+      .select()
+      .from(schema.productRelation)
+      .where(
+        sql`environment_id = ${environment.id} and relation_type = 'alternative'
+          and status <> 'rejected'
+          and source_product_id = ${decodePublicId('prd', rejected.source_product.id)}
+          and target_product_id = ${decodePublicId('prd', rejected.target_product.id)}`,
+      );
+    if (existing.length === 0) {
+      await createOne(
+        {
+          source_product_id: rejected.source_product.id,
+          target_product_id: rejected.target_product.id,
+          relation_type: 'alternative',
+        },
+        context,
+      );
+      return;
+    }
+    if (existing.some((row) => row.status === 'active')) return;
+    for (const row of existing) await approveOne(rel(row.id), context);
+  }
+
   return {
     list: (async (input, context) => {
       const environment = environmentOf(context);
       const list = resolveList(input, LIST_SPEC);
       const cursorQuery = { op: 'relation.list', filter: input.filter ?? null, sort: list.sort };
       const after = list.after ? context.cursors.verify(list.after, cursorQuery) : undefined;
+      const where = await filterSql(environment.id, list.filter);
       const found = await db.execute<RelationRow>(sql`
-        select * from product_relation
+        select * from product_relation r
         where environment_id = ${environment.id}
-          and ${predicateToSql(list.filter, FILTER_COLUMNS)}
+          and ${where}
           and ${after ? keysetWhere(list.sort, after, SORT_COLUMNS) : sql`true`}
         order by ${orderBy(list.sort, SORT_COLUMNS)}
         limit ${list.first + 1}`);
@@ -668,9 +766,8 @@ export function relationHandlers(deps: MerchandisingDependencies) {
       let total: number | undefined;
       if (list.includeTotal) {
         const counted = await db.execute<{ n: string }>(sql`
-          select count(*)::text as n from product_relation
-          where environment_id = ${environment.id}
-            and ${predicateToSql(list.filter, FILTER_COLUMNS)}`);
+          select count(*)::text as n from product_relation r
+          where environment_id = ${environment.id} and ${where}`);
         total = Number(counted.rows[0]?.n ?? 0);
       }
       return {
@@ -880,20 +977,28 @@ export function relationHandlers(deps: MerchandisingDependencies) {
       return { result };
     }) satisfies OperationHandler<typeof relationDelete>,
 
-    approve: (async (input, context) => ({
-      results: await sequential(input.ids, (ref) =>
-        review(
-          context,
-          ref,
-          (row) => (row.status === 'suggested' ? { status: 'active' } : transition(row.status)),
-          'relation.approve',
-        ),
-      ),
-    })) satisfies OperationHandler<typeof relationApprove>,
+    approve: (async (input, context) => {
+      if ((input.ids === undefined) === (input.filter === undefined)) {
+        throw invalid('ids', 'ids_or_filter');
+      }
+      let ids = input.ids ?? [];
+      let remaining = 0;
+      if (input.filter !== undefined) {
+        const environment = environmentOf(context);
+        const where = await filterSql(environment.id, resolveFilter(input.filter, LIST_SPEC));
+        const found = await db.execute<{ id: string; n: number }>(sql`
+          select id, count(*) over ()::int as n from product_relation r
+          where environment_id = ${environment.id} and status = 'suggested' and ${where}
+          order by score desc, id limit ${MAX_RELATION_REVIEW}`);
+        ids = found.rows.map((row) => rel(row.id));
+        remaining = (found.rows[0]?.n ?? 0) - ids.length;
+      }
+      return { results: await sequential(ids, (ref) => approveOne(ref, context)), remaining };
+    }) satisfies OperationHandler<typeof relationApprove>,
 
     reject: (async (input, context) => ({
-      results: await sequential(input.ids, (ref) =>
-        review(
+      results: await sequential(input.ids, async (ref) => {
+        const result = await review(
           context,
           ref,
           (row) =>
@@ -905,9 +1010,38 @@ export function relationHandlers(deps: MerchandisingDependencies) {
                   review_note: input.note ?? null,
                 },
           'relation.reject',
-        ),
-      ),
+        );
+        if (
+          input.create_alternative === true &&
+          result.relation !== null &&
+          COMPLEMENT.has(result.relation.relation_type)
+        ) {
+          await makeAlternative(result.relation, context);
+        }
+        return result;
+      }),
     })) satisfies OperationHandler<typeof relationReject>,
+
+    reviewStats: (async (_input, context) => {
+      const environment = environmentOf(context);
+      const { rows } = await db.execute<{
+        origin_detail: ProductRelation['origin_detail'];
+        suggested: number;
+        approved: number;
+        rejected: number;
+      }>(sql`
+        select origin_detail,
+               count(*) filter (where status = 'suggested')::int as suggested,
+               count(*) filter (where status = 'active' and reviewed_at is not null)::int as approved,
+               count(*) filter (where status = 'rejected' and reviewed_at is not null)::int as rejected
+          from product_relation
+         where environment_id = ${environment.id}
+           and origin_detail in ('rule', 'copurchase', 'coview', 'embedding_similarity', 'llm')
+         group by origin_detail order by origin_detail`);
+      const { feedback } = await loadMiningSettings();
+      const held = await heldBuckets(deps, environment.id, feedback);
+      return { sources: rows, held_buckets: held.size };
+    }) satisfies OperationHandler<typeof relationReviewStats>,
 
     unreject: (async (input, context) => ({
       results: await sequential(input.ids, (ref) =>

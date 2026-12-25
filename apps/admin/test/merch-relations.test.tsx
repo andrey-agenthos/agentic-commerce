@@ -37,6 +37,7 @@ function relation(id: string, target: string, extra: Record<string, unknown> = {
     review_note: null,
     rejection_reason_code: null,
     conflict: false,
+    conflicts: [],
     performance_factor: '1',
     version: 1,
     created_at: '2026-12-01T10:00:00.000Z',

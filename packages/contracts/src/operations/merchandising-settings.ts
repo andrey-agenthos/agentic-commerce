@@ -1,7 +1,7 @@
 // F11 §5.14 merchandising settings (slice F11.18, part 1): `merchandising_settings.get` and
 // `.update` over the sections the built engine reads (reason labels, blend weights, co-purchase,
-// co-view, cart nudges, the recommendation cache TTL), with their event. A missing row means the
-// defaults below. Relation types, AI, feedback, attribution, post-purchase and the request log
+// co-view, feedback, cart nudges, the recommendation cache TTL), with their event. A missing row means the
+// defaults below. Relation types, AI, attribution, post-purchase and the request log
 // sample rate join when the slices that read them are built (spec F11 "F11.18 as built").
 // Handlers: apps/api/src/merchandising/settings.handlers.ts.
 import { z } from 'zod';
@@ -54,6 +54,12 @@ export const CoviewSettingsSchema = z.object({
   min_pair_sessions: z.number().int().min(1).max(1000),
   auto_status: z.enum(['active', 'suggested']),
 });
+/** §8.7.1: hold back the edges of a source and category pair people mostly reject. */
+export const FeedbackSettingsSchema = z.object({
+  adaptive_thresholds: z.boolean(),
+  /** Decisions a pair of categories needs before it counts. */
+  min_decisions: z.number().int().min(5).max(200),
+});
 export const CartNudgesSettingsSchema = z.object({
   enabled: z.boolean(),
   filler_price_slack: z.number().min(1).max(10),
@@ -65,6 +71,7 @@ export const MERCHANDISING_SETTINGS_SECTIONS = [
   'origin_weights',
   'copurchase',
   'coview',
+  'feedback',
   'cart_nudges',
   'default_cache_ttl_seconds',
 ] as const;
@@ -75,6 +82,7 @@ export const EffectiveMerchandisingSettingsSchema = z.object({
   origin_weights: OriginWeightsSchema,
   copurchase: CopurchaseSettingsSchema,
   coview: CoviewSettingsSchema,
+  feedback: FeedbackSettingsSchema,
   cart_nudges: CartNudgesSettingsSchema,
   default_cache_ttl_seconds: z.number().int().min(0).max(86_400),
 });
@@ -112,6 +120,7 @@ export const DEFAULT_MERCHANDISING_SETTINGS: EffectiveMerchandisingSettings = {
     min_pair_sessions: 5,
     auto_status: 'suggested',
   },
+  feedback: { adaptive_thresholds: true, min_decisions: 30 },
   cart_nudges: { enabled: true, filler_price_slack: 1.5, max_fillers: 6 },
   default_cache_ttl_seconds: 300,
 };
@@ -130,7 +139,7 @@ export const merchandisingSettingsGet = registry.define({
   kind: 'read_action',
   title: 'Get the merchandising settings',
   summary:
-    'The merchandising settings of the environment (§5.14) with the defaults filled in: storefront reason labels, blend weights, co-purchase and co-view mining, cart nudges and the recommendation cache TTL.',
+    'The merchandising settings of the environment (§5.14) with the defaults filled in: storefront reason labels, blend weights, co-purchase and co-view mining, review feedback, cart nudges and the recommendation cache TTL.',
   input: z.object({}),
   output: MerchandisingSettingsSchema,
   permissions: ['merchandising:read'],
@@ -150,6 +159,7 @@ export const merchandisingSettingsUpdate = registry.define({
     origin_weights: OriginWeightsSchema.optional(),
     copurchase: CopurchaseSettingsSchema.optional(),
     coview: CoviewSettingsSchema.optional(),
+    feedback: FeedbackSettingsSchema.optional(),
     cart_nudges: CartNudgesSettingsSchema.optional(),
     default_cache_ttl_seconds: z.number().int().min(0).max(86_400).optional(),
   }),

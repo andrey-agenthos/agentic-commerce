@@ -30,7 +30,9 @@ import {
   type StoredOrder,
 } from './copurchase.js';
 import type { MerchandisingDependencies } from './ports.js';
+import { bucketOf, heldBuckets } from './review-feedback.js';
 import { jobEventData } from './rule-runs.js';
+import { feedbackOf } from './settings.handlers.js';
 
 // F11.6 co-purchase and co-view mining (§8.4–8.5, job `copurchase_mining` of §8.13): one run
 // recomputes the window from the order baskets the worker stored (`copurchase_order`, from F18
@@ -68,6 +70,7 @@ export type MiningSettings = {
   copurchase: CopurchaseSettings;
   coview: CoviewSettings;
   originWeights: Record<string, number>;
+  feedback: { adaptive_thresholds: boolean; min_decisions: number };
 };
 
 export async function loadMiningSettings(): Promise<MiningSettings> {
@@ -76,6 +79,7 @@ export async function loadMiningSettings(): Promise<MiningSettings> {
       copurchase: schema.merchandisingSettings.copurchase,
       coview: schema.merchandisingSettings.coview,
       origin_weights: schema.merchandisingSettings.origin_weights,
+      feedback: schema.merchandisingSettings.feedback,
     })
     .from(schema.merchandisingSettings)
     .limit(1);
@@ -83,6 +87,7 @@ export async function loadMiningSettings(): Promise<MiningSettings> {
     copurchase: withDefaults(COPURCHASE_DEFAULTS, row?.copurchase),
     coview: withDefaults(COVIEW_DEFAULTS, row?.coview),
     originWeights: { ...ORIGIN_WEIGHT_DEFAULTS, ...(row?.origin_weights ?? {}) },
+    feedback: feedbackOf(row?.feedback),
   };
 }
 
@@ -437,6 +442,17 @@ export async function computeMining(
       reasonCode: 'customers_also_viewed',
       reasonParams: { sessions: evidence.raw },
     });
+  }
+  // §8.7.1: where people reject most edges, new ones wait for review.
+  const held = await heldBuckets(deps, environmentId, settings.feedback);
+  for (const candidate of candidates) {
+    const bucket = bucketOf(
+      candidate.detail,
+      candidate.type,
+      kinds.get(candidate.source)?.category_id ?? null,
+      kinds.get(candidate.target)?.category_id ?? null,
+    );
+    if (held.has(bucket)) candidate.status = 'suggested';
   }
   const top: Candidate[] = [];
   for (const type of ['frequently_bought_together', 'cross_sell', 'alternative'] as const) {
