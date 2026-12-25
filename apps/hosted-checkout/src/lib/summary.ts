@@ -34,3 +34,37 @@ export function tendersOf(
   const storeCredit = Number(totals.store_credit_applied);
   return { giftCards, storeCredit, showAmountDue: giftCards > 0 || storeCredit > 0 };
 }
+
+/** The fields of F20 `checkout.loyalty_quote` (F20.9, `CheckoutLoyaltyQuote`) the summary reads. */
+export type LoyaltyQuote = {
+  eligible: boolean;
+  reason: string | null;
+  min_points: number;
+  max_points: number;
+  step: number;
+  spendable_points: number;
+  applied_points: number;
+  discount_amount: string;
+};
+
+/** Reasons a member can do something about; the others hide the section (§8.4). */
+const SHOWN_REASONS = new Set(['below_minimum_order', 'not_enough_points', 'points_debt']);
+
+/**
+ * What the summary shows for the signed-in shopper's points: points already used, the form to
+ * use them, why a member cannot use them now, or nothing (not a member, no program, guest).
+ */
+export function loyaltyView(quote: LoyaltyQuote | null): 'hidden' | 'applied' | 'form' | 'reason' {
+  if (quote === null) return 'hidden';
+  if (quote.applied_points > 0) return 'applied';
+  if (quote.eligible) return 'form';
+  return quote.reason !== null && SHOWN_REASONS.has(quote.reason) ? 'reason' : 'hidden';
+}
+
+/** The points the shopper typed when F20 would take them: in range and a multiple of the step. */
+export function pointsToUse(text: string, quote: LoyaltyQuote): number | null {
+  if (!/^\d{1,9}$/.test(text.trim())) return null;
+  const points = Number(text.trim());
+  if (points < quote.min_points || points > quote.max_points) return null;
+  return quote.step > 1 && points % quote.step !== 0 ? null : points;
+}

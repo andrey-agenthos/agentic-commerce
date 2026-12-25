@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Call } from '../src/lib/payment';
-import { changeQuantity, isEditable, tendersOf } from '../src/lib/summary';
+import {
+  changeQuantity,
+  isEditable,
+  loyaltyView,
+  pointsToUse,
+  tendersOf,
+  type LoyaltyQuote,
+} from '../src/lib/summary';
 
 // F30.6: the order summary's line steps and tender rows follow F15's own checkout.
 
@@ -41,5 +48,45 @@ describe('order summary (F30.6)', () => {
       storeCredit: 0,
       showAmountDue: true,
     });
+  });
+});
+
+describe('loyalty points in the summary (F30.6, F20.9)', () => {
+  const quote: LoyaltyQuote = {
+    eligible: true,
+    reason: null,
+    min_points: 100,
+    max_points: 1200,
+    step: 100,
+    spendable_points: 1450,
+    applied_points: 0,
+    discount_amount: '0.00',
+  };
+
+  it('shows the form to an eligible member and the used points once applied', () => {
+    expect(loyaltyView(quote)).toBe('form');
+    expect(loyaltyView({ ...quote, applied_points: 500, discount_amount: '5.00' })).toBe('applied');
+  });
+
+  it('tells a member why points cannot be used and hides the part from everyone else', () => {
+    const blocked = { ...quote, eligible: false };
+    expect(loyaltyView({ ...blocked, reason: 'below_minimum_order' })).toBe('reason');
+    expect(loyaltyView({ ...blocked, reason: 'not_enough_points' })).toBe('reason');
+    expect(loyaltyView({ ...blocked, reason: 'points_debt' })).toBe('reason');
+    for (const reason of ['not_signed_in', 'not_member', 'program_inactive', 'channel_disabled']) {
+      expect(loyaltyView({ ...blocked, reason })).toBe('hidden');
+    }
+    expect(loyaltyView(null)).toBe('hidden');
+  });
+
+  it('takes only points in range and on a step', () => {
+    expect(pointsToUse('500', quote)).toBe(500);
+    expect(pointsToUse(' 1200 ', quote)).toBe(1200);
+    expect(pointsToUse('50', quote)).toBeNull();
+    expect(pointsToUse('1300', quote)).toBeNull();
+    expect(pointsToUse('550', quote)).toBeNull();
+    expect(pointsToUse('5e2', quote)).toBeNull();
+    expect(pointsToUse('', quote)).toBeNull();
+    expect(pointsToUse('150', { ...quote, step: 1 })).toBe(150);
   });
 });

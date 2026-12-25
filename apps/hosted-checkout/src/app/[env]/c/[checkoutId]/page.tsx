@@ -4,6 +4,7 @@ import { storefront } from '../../../../lib/api';
 import { callerFor, getCheckout } from '../../../../lib/page';
 import { parseDeclineReason } from '../../../../lib/payment';
 import { m } from '../../../../lib/messages';
+import type { LoyaltyQuote } from '../../../../lib/summary';
 import { themeStyle, type Theme } from '../../../../lib/theme';
 import { translator } from '../../../../lib/translate';
 import { uiMessages } from '../../../../lib/ui-messages';
@@ -102,6 +103,15 @@ export default async function CheckoutPage({
     default_country: string;
     countries: { code: string; name: string }[];
   }>(caller, 'GET', `/channel/${encodeURIComponent(c.channel.id)}`);
+  // F20.9 points of a signed-in shopper (`checkout.loyalty_quote`); a guest has none.
+  const loyalty =
+    c.customer === null
+      ? null
+      : await storefront<LoyaltyQuote>(
+          caller,
+          'GET',
+          `/checkout/${encodeURIComponent(c.id)}/loyalty`,
+        );
   const payment = await storefront<{ items: PaymentOption[] }>(
     caller,
     'GET',
@@ -148,6 +158,7 @@ export default async function CheckoutPage({
           ui={ui}
           countries={channel.ok ? channel.data.countries : []}
           defaultCountry={channel.ok ? channel.data.default_country : null}
+          loyalty={loyalty?.ok ? loyalty.data : null}
         />
       )}
     </div>

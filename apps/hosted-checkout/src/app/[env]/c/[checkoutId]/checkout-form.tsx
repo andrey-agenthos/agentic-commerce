@@ -25,6 +25,7 @@ import {
   type StepResult,
 } from './actions';
 import { OrderSummary } from './order-summary';
+import type { LoyaltyQuote } from '../../../../lib/summary';
 
 // The sections of §8.4 (contact, delivery, payment) and the order summary. Each step calls one
 // server action; the page re-renders from the checkout after it.
@@ -63,6 +64,8 @@ type Props = {
   countries: { code: string; name: string }[];
   /** The channel's default country, preselected for a new address. */
   defaultCountry: string | null;
+  /** F20 points of a signed-in shopper (`checkout.loyalty_quote`), for the order summary. */
+  loyalty: LoyaltyQuote | null;
 };
 
 const PROBLEM_MESSAGES: Record<FieldProblem, (typeof m)[keyof typeof m]> = {
@@ -441,6 +444,7 @@ export function CheckoutForm(props: Props) {
         notice={props.notice}
         locale={locale}
         ui={props.ui}
+        loyalty={props.loyalty}
       />
     </main>
   );

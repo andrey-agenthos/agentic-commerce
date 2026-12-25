@@ -299,3 +299,19 @@ export async function setStoreCredit(env: string, id: string, use: boolean): Pro
     return { ok: true };
   });
 }
+
+/** F20 `checkout.loyalty_points_apply`: pays part of the order with `points` (F20.9). */
+export async function applyPoints(env: string, id: string, points: number): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    await call('POST', `${base(id)}/loyalty/points`, { points });
+    return { ok: true };
+  });
+}
+
+/** F20 `checkout.loyalty_points_remove`: releases the held points. */
+export async function removePoints(env: string, id: string): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    await call('POST', `${base(id)}/loyalty/points/remove`, {});
+    return { ok: true };
+  });
+}
