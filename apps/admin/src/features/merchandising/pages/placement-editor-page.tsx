@@ -600,6 +600,32 @@ function PlacementEditor({
                   {...register('filters.min_rating')}
                 />
               </Field>
+              <Field
+                id="placement-exclude-purchased"
+                label={t(e.filters.excludePurchased)}
+                hint={t(e.filters.excludePurchasedHint)}
+              >
+                <Input
+                  id="placement-exclude-purchased"
+                  className="num"
+                  inputMode="numeric"
+                  disabled={readOnly}
+                  {...register('filters.exclude_purchased_days')}
+                />
+              </Field>
+              <Field
+                id="placement-margin-floor"
+                label={t(e.filters.marginFloor)}
+                hint={t(e.filters.marginFloorHint)}
+              >
+                <Input
+                  id="placement-margin-floor"
+                  className="num"
+                  inputMode="decimal"
+                  disabled={readOnly}
+                  {...register('filters.margin_floor')}
+                />
+              </Field>
             </div>
             <div className="flex flex-wrap gap-6">
               {(
@@ -607,6 +633,7 @@ function PlacementEditor({
                   ['filters.exclude_in_cart', e.filters.excludeInCart],
                   ['filters.exclude_anchor_product', e.filters.excludeAnchor],
                   ['filters.exclude_gift_cards', e.filters.excludeGiftCards],
+                  ['filters.require_cost', e.filters.requireCost],
                 ] as const
               ).map(([name, label]) => (
                 <Controller

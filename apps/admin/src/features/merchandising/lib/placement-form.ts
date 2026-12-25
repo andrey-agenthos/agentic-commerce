@@ -29,6 +29,8 @@ const FIELD = {
   min_ratio: e.filters.minRatio,
   max_ratio: e.filters.maxRatio,
   min_rating: e.filters.minRating,
+  exclude_purchased_days: e.filters.excludePurchased,
+  margin_floor: e.filters.marginFloor,
 } as const;
 const numberIssue = (field: keyof typeof FIELD): DraftIssue => ({
   message: issue.number,
@@ -48,6 +50,11 @@ export const AVAILABLE_SOURCES: readonly RecommendationSource[] = [
   'ai_complements',
   'ai_similarity',
   'relations_any',
+  'bestsellers_in_category',
+  'bestsellers_in_complementary_categories',
+  'buy_again',
+  'promotion_offers',
+  'threshold_fillers',
 ];
 
 export type StepDraft = {
@@ -112,6 +119,10 @@ export type PlacementDraft = {
     min_ratio: string;
     max_ratio: string;
     min_rating: string;
+    /** Empty = products already bought may show. */
+    exclude_purchased_days: string;
+    margin_floor: string;
+    require_cost: boolean;
     /** Empty = every kind. */
     product_kinds: Kind[];
     exclude_selector: unknown;
@@ -208,7 +219,7 @@ export function emptyPlacementDraft(fromKey?: string): PlacementDraft {
               source: step.source,
               weight: String(step.weight),
               max: '',
-              fallback_only: false,
+              fallback_only: step.fallback_only === true,
               relation_types: [],
             })),
             boosts: [],
@@ -221,6 +232,9 @@ export function emptyPlacementDraft(fromKey?: string): PlacementDraft {
       min_ratio: '',
       max_ratio: '',
       min_rating: '',
+      exclude_purchased_days: '',
+      margin_floor: '',
+      require_cost: false,
       product_kinds: [],
       exclude_selector: null,
       include_selector: null,
@@ -245,6 +259,9 @@ export function draftFromPlacement(placement: Placement): PlacementDraft {
     product_kinds,
     exclude_selector,
     include_selector,
+    exclude_purchased_within_days,
+    margin_floor_percent,
+    require_cost,
     ...rest
   } = filters;
   const experiment = placement.experiment;
@@ -272,6 +289,9 @@ export function draftFromPlacement(placement: Placement): PlacementDraft {
       min_ratio: text(price_band?.min_ratio),
       max_ratio: text(price_band?.max_ratio),
       min_rating: text(min_rating),
+      exclude_purchased_days: text(exclude_purchased_within_days),
+      margin_floor: text(margin_floor_percent),
+      require_cost,
       product_kinds: [...(product_kinds ?? [])],
       exclude_selector,
       include_selector,
@@ -368,6 +388,14 @@ export function draftIssues(draft: PlacementDraft): DraftIssue[] {
       out.push(numberIssue(field));
     }
   }
+  const days = num(draft.filters.exclude_purchased_days);
+  if (days !== null && (!Number.isInteger(days) || days < 0)) {
+    out.push(numberIssue('exclude_purchased_days'));
+  }
+  const margin = num(draft.filters.margin_floor);
+  if (margin !== null && (Number.isNaN(margin) || margin < 0 || margin > 100)) {
+    out.push(numberIssue('margin_floor'));
+  }
   strategyIssues(draft.strategy, out);
   const locales = draft.translations.map((translation) => translation.locale);
   if (new Set(locales).size !== locales.length) out.push({ message: issue.translationLocale });
@@ -426,6 +454,9 @@ export function filtersToBody(draft: PlacementDraft): NonNullable<PlacementBody[
     price_band:
       minRatio === null && maxRatio === null ? null : { min_ratio: minRatio, max_ratio: maxRatio },
     min_rating: num(filters.min_rating),
+    exclude_purchased_within_days: num(filters.exclude_purchased_days),
+    margin_floor_percent: num(filters.margin_floor),
+    require_cost: filters.require_cost,
     product_kinds: filters.product_kinds.length === 0 ? null : filters.product_kinds,
     exclude_selector: (filters.exclude_selector ?? null) as Record<string, unknown> | null,
     include_selector: (filters.include_selector ?? null) as Record<string, unknown> | null,

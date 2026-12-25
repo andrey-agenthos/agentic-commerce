@@ -10,6 +10,7 @@ import {
   orderItems,
   pairScore,
   pairStats,
+  repurchaseIntervals,
   type BrowsingSession,
   type StoredOrder,
 } from '../src/merchandising/copurchase.js';
@@ -247,6 +248,28 @@ describe('basket building and statistics (§8.4.1–8.4.3)', () => {
       COPURCHASE_DEFAULTS,
     );
     expect(built.map((basket) => basket.items)).toEqual([['suit', 'tie']]);
+  });
+
+  it('takes the median days between purchases of one customer (§8.8.2)', () => {
+    const day = (n: number) => new Date(Date.UTC(2026, 0, n, 10)).toISOString();
+    const blades = [{ product_id: 'blades' }];
+    const orders = [
+      // 30, 40 and 50 days; the second order of the same day is not a repurchase.
+      ...[1, 31, 71, 121].map((n) => order(`a${String(n)}`, day(n), blades, 'k1')),
+      {
+        ...order('a-again', day(31), blades, 'k1'),
+        placed_at: new Date(Date.UTC(2026, 0, 31, 15)),
+      },
+      // 20 and 60 days.
+      ...[1, 21, 81].map((n) => order(`b${String(n)}`, day(n), blades, 'k2')),
+      // Guests have no key; a razor bought twice has too few intervals.
+      order('c', day(1), blades, null),
+      order('d1', day(1), [{ product_id: 'razor' }], 'k1'),
+      order('d2', day(90), [{ product_id: 'razor' }], 'k1'),
+    ];
+    expect(repurchaseIntervals(orders)).toEqual([
+      { productId: 'blades', medianDays: 40, intervals: 5 },
+    ]);
   });
 
   it('decays with the half-life and computes the AC-F11-07 figures', () => {

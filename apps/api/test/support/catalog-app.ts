@@ -26,6 +26,7 @@ import type { WebhooksModuleOptions } from '../../src/webhooks/ports.js';
 import type { SyncExtensionOptions } from '../../src/extensions/client.js';
 import type { CachePurger } from '@commerce/events';
 import type { CustomersModuleOptions } from '../../src/customers/ports.js';
+import type { MerchandisingModuleOptions } from '../../src/merchandising/ports.js';
 import type { OrdersModuleOptions } from '../../src/orders/ports.js';
 import type { DiscountsModuleConfig } from '../../src/discounts/discounts.module.js';
 
@@ -72,6 +73,8 @@ export async function startCatalogApp(options: {
   broadcasts?: BroadcastsModuleOptions;
   /** The environment kind; default `production`. */
   kind?: ResolvedEnvironment['kind'];
+  /** F11: ports of the merchandising module (purchases, stock). */
+  merchandising?: MerchandisingModuleOptions;
   attributes?: Parameters<typeof createApp>[1] extends infer O
     ? O extends { attributes?: infer A }
       ? A
@@ -147,6 +150,7 @@ export async function startCatalogApp(options: {
       ...(options.media ? { media: options.media } : {}),
       ...(options.customers ? { customers: options.customers } : {}),
       ...(options.orders ? { orders: options.orders } : {}),
+      ...(options.merchandising ? { merchandising: options.merchandising } : {}),
       ...(options.checkout ? { checkout: options.checkout } : {}),
       ...(options.discounts ? { discounts: options.discounts } : {}),
       integrations: { seedCatalog: true, ...options.integrations },

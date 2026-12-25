@@ -378,6 +378,39 @@ describe('placement form model', () => {
     expect(body.filters?.price_band).toBeNull();
   });
 
+  it('edits the purchased and margin filters and keeps the default fallback steps', () => {
+    const stored = draftFromPlacement({
+      ...LOOK,
+      filters: {
+        ...LOOK.filters,
+        exclude_purchased_within_days: 180,
+        margin_floor_percent: 20,
+        require_cost: true,
+      },
+    } as never);
+    expect(stored.filters).toMatchObject({
+      exclude_purchased_days: '180',
+      margin_floor: '20',
+      require_cost: true,
+    });
+    const edit = (filters: Partial<typeof stored.filters>) => ({
+      ...stored,
+      filters: { ...stored.filters, ...filters },
+    });
+    const body = placementDraftToBody(edit({ exclude_purchased_days: '30', margin_floor: '' }));
+    expect(body.filters).toMatchObject({
+      exclude_purchased_within_days: 30,
+      margin_floor_percent: null,
+      require_cost: true,
+    });
+    expect(placementDraftIssues(edit({ margin_floor: '120' }))).toHaveLength(1);
+    expect(placementDraftIssues(edit({ exclude_purchased_days: '1.5' }))).toHaveLength(1);
+    expect(emptyPlacementDraft('pdp_similar').strategy.steps.at(-1)).toMatchObject({
+      source: 'bestsellers_in_category',
+      fallback_only: true,
+    });
+  });
+
   it('previews the base placement or a variant override', () => {
     const draft = draftFromPlacement(LOOK as never);
     expect(draftToPreview(draft, null).strategy.steps?.map((step) => step.source)).toEqual([

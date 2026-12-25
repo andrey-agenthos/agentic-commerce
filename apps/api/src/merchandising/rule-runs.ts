@@ -346,7 +346,7 @@ async function affectedSources(
  * priority owns it and the scores merge (E4).
  */
 export async function materializeRule(
-  deps: Pick<MerchandisingDependencies, 'catalogue' | 'products' | 'stock'>,
+  deps: Pick<MerchandisingDependencies, 'catalogue' | 'products' | 'stock' | 'sales'>,
   environmentId: string,
   ruleRow: RuleRow,
   run: RunRow,
@@ -588,7 +588,7 @@ async function queueNightly(now: Date): Promise<void> {
 
 /** Runs one claimed run: materializes, records stats and the rule's cache columns. */
 export async function executeRun(
-  deps: Pick<MerchandisingDependencies, 'catalogue' | 'products' | 'stock'>,
+  deps: Pick<MerchandisingDependencies, 'catalogue' | 'products' | 'stock' | 'sales'>,
   environment: Environment,
   run: RunRow,
 ): Promise<RunRow> {
@@ -670,7 +670,7 @@ export async function executeRun(
 
 /** Queues due nightly runs and works through queued runs of one environment. */
 export async function drainEnvironment(
-  deps: Pick<MerchandisingDependencies, 'catalogue' | 'products' | 'stock'>,
+  deps: Pick<MerchandisingDependencies, 'catalogue' | 'products' | 'stock' | 'sales'>,
   environment: Environment,
   now: Date = new Date(),
   limit = RUNS_PER_TICK,
@@ -692,7 +692,7 @@ export async function drainEnvironment(
 
 /** The `merchandising.rules` job: every environment with active rules or queued runs. */
 export async function merchandisingRulesTick(
-  deps: Pick<MerchandisingDependencies, 'catalogue' | 'products' | 'stock'>,
+  deps: Pick<MerchandisingDependencies, 'catalogue' | 'products' | 'stock' | 'sales'>,
   now: Date = new Date(),
 ): Promise<number> {
   const environments = await runCrossEnv('merchandising_rules_scan', async () => {

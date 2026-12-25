@@ -452,7 +452,7 @@ describe('recommendations.get (F11.7)', () => {
         steps: [
           { source: 'manual' },
           { source: 'copurchase', fallback_only: true },
-          { source: 'bestsellers_in_category' },
+          { source: 'trending' },
         ],
       },
     });

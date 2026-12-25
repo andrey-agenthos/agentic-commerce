@@ -2,6 +2,7 @@ import { decodePublicId } from '@commerce/contracts';
 import { db, newId, schema, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { resolveMerchandisingDependencies } from '../src/merchandising/ports.js';
+import { rank, type RuleSpec, type Unit } from '../src/merchandising/rule-engine.js';
 import { drainEnvironment, queueProductChanges } from '../src/merchandising/rule-runs.js';
 import { startCatalogApp, uniqueName, type CatalogApp, type Json } from './support/catalog-app.js';
 
@@ -475,6 +476,48 @@ describe('relation_rule materialization (§8.3.2)', () => {
       ),
     ).toEqual([]);
     expect(after.find((edge) => edge.id === shoeEdge?.id)?.status).toBe('rejected');
+  });
+
+  it('ranks by sales, rating, margin and co-purchase lift, products without the data last (§5.2.2)', () => {
+    const unit = (productId: string) =>
+      ({ productId, variantId: null, variants: [] }) as unknown as Unit;
+    const candidates = ['a', 'b', 'c'].map((id) => ({
+      target: unit(id),
+      score: 1,
+      params: {},
+      conditions: [],
+    }));
+    const metrics = {
+      sales: new Map([
+        ['b', { units: 9, revenue: 90 }],
+        ['c', { units: 3, revenue: 300 }],
+      ]),
+      ratings: new Map([
+        ['a', 4],
+        ['c', 5],
+      ]),
+      margins: new Map([
+        ['a', 10],
+        ['b', 40],
+      ]),
+      lifts: new Map([['s:c', 2]]),
+    };
+    const by = (key: string, dir: 'asc' | 'desc') =>
+      rank(
+        { ranking: { order_by: [{ key, dir }] } } as unknown as RuleSpec,
+        unit('s'),
+        candidates,
+        new Map(),
+        metrics,
+      )
+        .map((candidate) => candidate.target.productId)
+        .join('');
+    expect(by('bestseller_rank_30d', 'asc')).toBe('bca');
+    expect(by('revenue_30d', 'desc')).toBe('cba');
+    expect(by('rating', 'desc')).toBe('cab');
+    expect(by('margin_pct', 'desc')).toBe('bac');
+    expect(by('margin_pct', 'asc')).toBe('abc');
+    expect(by('copurchase_lift', 'desc')).toBe('cab');
   });
 
   it('previews an unsaved rule with per-condition results', async () => {

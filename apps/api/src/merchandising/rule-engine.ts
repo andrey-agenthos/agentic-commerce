@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { decodePublicId, type MatchCondition, type MatchConditionKind } from '@commerce/contracts';
+import { db, sql } from '@commerce/db';
 import type { CatalogueVariant, MerchandisingDependencies } from './ports.js';
 
 // F11 §8.3.2 rule evaluation (slice F11.4): which products a rule's selectors match, how a source
@@ -56,17 +57,35 @@ export type Candidate = {
   conditions: ConditionResult[];
 };
 
+/** The ranking data outside the catalogue facts, loaded only for the keys a rule uses. */
+export type RankingMetrics = {
+  sales: Map<string, { units: number; revenue: number }>;
+  ratings: Map<string, number>;
+  margins: Map<string, number>;
+  /** `<source product>:<target product>` → co-purchase lift. */
+  lifts: Map<string, number>;
+};
+
+export const NO_METRICS: RankingMetrics = {
+  sales: new Map(),
+  ratings: new Map(),
+  margins: new Map(),
+  lifts: new Map(),
+};
+
 export type Catalogue = {
   sources: Unit[];
   targets: Unit[];
   /** product id → order of its variants (default first, then sort order). */
   variantOrder: Map<string, string[]>;
   publishedAt: Map<string, Date>;
+  metrics: RankingMetrics;
   /** The scan stopped at its limit (preview only). */
   truncated: boolean;
 };
 
 const PAGE = 500;
+const METRICS_PAGE = 5000;
 const COMPLEMENT_TYPES = new Set([
   'complementary',
   'accessory',
@@ -313,15 +332,15 @@ const seeded = (sourceKey: string, targetId: string) =>
   createHash('sha1').update(`${sourceKey}:${targetId}`).digest('hex');
 
 /**
- * Orders candidates by the rule's keys, then by target product id. Keys whose data F11 does not
- * have yet (`bestseller_rank_30d`, `revenue_30d`, `rating`, `margin_pct`, `copurchase_lift`)
- * compare equal.
+ * Orders candidates by the rule's keys, then by target product id. A target without the data of a
+ * key (no sales, rating, cost or co-purchase statistic) goes last whatever the direction.
  */
 export function rank(
   rule: RuleSpec,
   source: Unit,
   candidates: Candidate[],
   publishedAt: Map<string, Date>,
+  metrics: RankingMetrics = NO_METRICS,
 ): Candidate[] {
   const sourcePrice = priceOf(source);
   const sourceKey = `${source.productId}:${source.variantId ?? ''}`;
@@ -369,7 +388,41 @@ export function rank(
           order = (left < right ? -1 : left > right ? 1 : 0) * (key.dir === 'desc' ? -1 : 1);
           break;
         }
-        default:
+        // A rank: ascending puts the product that sold the most units first.
+        case 'bestseller_rank_30d':
+          order = missingLast(
+            metrics.sales.get(a.target.productId)?.units,
+            metrics.sales.get(b.target.productId)?.units,
+            key.dir === 'desc' ? 1 : -1,
+          );
+          break;
+        case 'revenue_30d':
+          order = missingLast(
+            metrics.sales.get(a.target.productId)?.revenue,
+            metrics.sales.get(b.target.productId)?.revenue,
+            key.dir === 'asc' ? 1 : -1,
+          );
+          break;
+        case 'rating':
+          order = missingLast(
+            metrics.ratings.get(a.target.productId),
+            metrics.ratings.get(b.target.productId),
+            key.dir === 'asc' ? 1 : -1,
+          );
+          break;
+        case 'margin_pct':
+          order = missingLast(
+            metrics.margins.get(a.target.productId),
+            metrics.margins.get(b.target.productId),
+            key.dir === 'asc' ? 1 : -1,
+          );
+          break;
+        case 'copurchase_lift':
+          order = missingLast(
+            metrics.lifts.get(`${source.productId}:${a.target.productId}`),
+            metrics.lifts.get(`${source.productId}:${b.target.productId}`),
+            key.dir === 'asc' ? 1 : -1,
+          );
           break;
       }
       if (order !== 0) return order;
@@ -441,7 +494,7 @@ function variantUpgrade(
 export function targetsFor(
   rule: RuleSpec,
   source: Unit,
-  catalogue: Pick<Catalogue, 'targets' | 'publishedAt'>,
+  catalogue: Pick<Catalogue, 'targets' | 'publishedAt'> & Partial<Pick<Catalogue, 'metrics'>>,
 ): { chosen: Candidate[]; candidates: number } {
   const step = nextValueOf(rule);
   if (step !== undefined) {
@@ -460,7 +513,7 @@ export function targetsFor(
       conditions: scored.results,
     });
   }
-  const ranked = rank(rule, source, candidates, catalogue.publishedAt);
+  const ranked = rank(rule, source, candidates, catalogue.publishedAt, catalogue.metrics);
   return { chosen: cap(rule, ranked), candidates: candidates.length };
 }
 
@@ -615,7 +668,7 @@ export type LoadOptions = {
 
 /** Scans the catalogue once: the rule's sources and its candidate targets (§8.3.2 S and T). */
 export async function loadCatalogue(
-  deps: Pick<MerchandisingDependencies, 'catalogue' | 'products'>,
+  deps: Pick<MerchandisingDependencies, 'catalogue' | 'products' | 'sales'>,
   environmentId: string,
   rule: RuleSpec,
   options: LoadOptions = {},
@@ -690,11 +743,53 @@ export async function loadCatalogue(
   const unseen = onlySources === null ? [] : [...onlySources].filter((id) => !seen.has(id));
   if (unseen.length > 0) await take(unseen, false);
   const targetIds = targets.map((target) => target.productId);
+  const metrics = await loadMetrics(deps, environmentId, rule, targetIds, options.channelId);
   const [variantOrder, publishedAt] = await Promise.all([
     deps.products.variantsOf(environmentId, targetIds),
     rule.ranking.order_by.some((key) => key.key === 'newest')
       ? deps.products.publishedAt(environmentId, targetIds)
       : Promise.resolve(new Map<string, Date>()),
   ]);
-  return { sources, targets, variantOrder, publishedAt, truncated };
+  return { sources, targets, variantOrder, publishedAt, metrics, truncated };
+}
+
+/** §5.2.2 the data of the rule's ranking keys, in its first channel (all when it has none). */
+async function loadMetrics(
+  deps: Pick<MerchandisingDependencies, 'products' | 'sales'>,
+  environmentId: string,
+  rule: RuleSpec,
+  targetIds: readonly string[],
+  channel: string | undefined,
+): Promise<RankingMetrics> {
+  const keys = new Set(rule.ranking.order_by.map((key) => key.key));
+  const channelId = channel ?? rule.channel_ids[0] ?? null;
+  const out: RankingMetrics = {
+    sales: new Map(),
+    ratings: new Map(),
+    margins: new Map(),
+    lifts: new Map(),
+  };
+  const into = <T>(target: Map<string, T>, part: Map<string, T>) => {
+    for (const [id, value] of part) target.set(id, value);
+  };
+  for (let at = 0; at < targetIds.length; at += METRICS_PAGE) {
+    const ids = targetIds.slice(at, at + METRICS_PAGE);
+    if (keys.has('bestseller_rank_30d') || keys.has('revenue_30d')) {
+      into(out.sales, await deps.sales.recent(ids, channelId));
+    }
+    if (keys.has('rating')) into(out.ratings, await deps.products.ratings(environmentId, ids));
+    if (keys.has('margin_pct')) {
+      into(out.margins, await deps.products.margins(environmentId, ids, channelId));
+    }
+  }
+  if (keys.has('copurchase_lift')) {
+    const stats = await db.execute<{ pair: string; lift: number }>(sql`
+      select distinct on (antecedent_id, consequent_id)
+             antecedent_id::text || ':' || consequent_id::text as pair, lift::float8 as lift
+        from copurchase_stat
+       where signal = 'co_purchase' and level = 'product'
+       order by antecedent_id, consequent_id, window_days desc`);
+    for (const row of stats.rows) out.lifts.set(row.pair, row.lift);
+  }
+  return out;
 }

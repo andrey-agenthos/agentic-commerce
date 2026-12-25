@@ -1,6 +1,7 @@
 import type { Redis } from 'ioredis';
 import type { AuditWriter } from '../audit/ports.js';
 import type { OperationContext } from '../gateway/handlers.js';
+import { F22MerchandisingSales } from '../analytics/merchandising-links.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { DatabaseMerchandisingChannels } from '../channels/merchandising-links.js';
 import { F13MerchandisingCatalogue } from '../discounts/merchandising-links.js';
@@ -30,6 +31,23 @@ export interface MerchandisingProducts {
   variantsOf(environmentId: string, productIds: readonly string[]): Promise<Map<string, string[]>>;
   /** product id → when it was first published (its creation when never), for rule ranking `newest`. */
   publishedAt(environmentId: string, productIds: readonly string[]): Promise<Map<string, Date>>;
+  /** The average rating of the products that have one, for rule ranking `rating`. */
+  ratings(environmentId: string, productIds: readonly string[]): Promise<Map<string, number>>;
+  /**
+   * product id → its lowest margin in percent, `(price − cost) / price`, over its variants with a
+   * price and a cost, in the channel or in any when null. A product without a cost is missing.
+   */
+  margins(
+    environmentId: string,
+    productIds: readonly string[],
+    channelId: string | null,
+  ): Promise<Map<string, number>>;
+  /** Published products with one of these primary categories, at most `limit`, by id. */
+  inCategories(
+    environmentId: string,
+    categoryIds: readonly string[],
+    limit: number,
+  ): Promise<string[]>;
   /**
    * F11.6 §8.5.2 `same_kind`: the leaf (primary) category and product type of the non-deleted
    * products among `ids`; a product that is missing is deleted.
@@ -96,6 +114,14 @@ export interface MerchandisingCatalogue {
   productIds(after: string | null, limit: number): Promise<string[]>;
 }
 
+/** F22 sales of the last 30 store-local days: units and net sales per product that sold. */
+export interface MerchandisingSales {
+  recent(
+    productIds: readonly string[],
+    channelId: string | null,
+  ): Promise<Map<string, { units: number; revenue: number }>>;
+}
+
 export interface MerchandisingChannels {
   /** The channel ids among `ids` that exist in the environment. */
   existing(environmentId: string, ids: readonly string[]): Promise<Set<string>>;
@@ -155,6 +181,7 @@ export type MerchandisingDependencies = {
   stock: MerchandisingStock;
   catalogue: MerchandisingCatalogue;
   sessions: MerchandisingSessions;
+  sales: MerchandisingSales;
   /** F11.16; by default F18 operations through the gateway handlers (bound in recommend.ts). */
   purchases?: MerchandisingPurchases;
   /**
@@ -176,6 +203,7 @@ export function resolveMerchandisingDependencies(
     stock: options.stock ?? new NoMerchandisingStock(),
     catalogue: options.catalogue ?? new F13MerchandisingCatalogue(),
     sessions: options.sessions ?? new NoMerchandisingSessions(),
+    sales: options.sales ?? new F22MerchandisingSales(),
     ...(options.purchases && { purchases: options.purchases }),
     ...(options.jobsConnection && { jobsConnection: options.jobsConnection }),
   };

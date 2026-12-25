@@ -34,7 +34,7 @@ export const PLACEMENT_CONTEXT_TYPE_VALUES = [
   'customer',
   'none',
 ] as const;
-/** §5.10.1 sources; the read path of F11.7 (MVP) uses the relation-backed ones, the rest yield nothing yet. */
+/** §5.10.1 sources; `trending`, `recently_viewed`, `external_app` and `manual_list` yield nothing yet. */
 export const RECOMMENDATION_SOURCE_VALUES = [
   'manual',
   'rules',
@@ -162,6 +162,10 @@ export const RECOMMENDATION_FILTER_REASON_VALUES = [
   'diversity',
   /** F11.16 §8.11.3: a threshold filler priced outside [missing, missing × slack]. */
   'threshold_price',
+  /** `exclude_purchased_within_days`: the signed-in customer bought it recently. */
+  'purchased',
+  /** `margin_floor_percent` / `require_cost`. */
+  'margin',
 ] as const;
 export type RecommendationFilterReason = (typeof RECOMMENDATION_FILTER_REASON_VALUES)[number];
 
@@ -169,7 +173,7 @@ export type PlacementDefaults = {
   surface: (typeof PLACEMENT_SURFACE_VALUES)[number];
   context_type: (typeof PLACEMENT_CONTEXT_TYPE_VALUES)[number];
   relation_types: readonly RelationTypeValue[];
-  steps: readonly { source: RecommendationSource; weight: number }[];
+  steps: readonly { source: RecommendationSource; weight: number; fallback_only?: boolean }[];
   min_items: number;
   max_items: number;
 };
@@ -185,6 +189,7 @@ export const DEFAULT_PLACEMENTS = {
       { source: 'rules', weight: 0.85 },
       { source: 'copurchase', weight: 0.75 },
       { source: 'ai_complements', weight: 0.6 },
+      { source: 'bestsellers_in_complementary_categories', weight: 0.2, fallback_only: true },
     ],
     min_items: 1,
     max_items: 8,
@@ -209,6 +214,7 @@ export const DEFAULT_PLACEMENTS = {
       { source: 'manual', weight: 1 },
       { source: 'coview', weight: 0.5 },
       { source: 'ai_similarity', weight: 0.4 },
+      { source: 'bestsellers_in_category', weight: 0.2, fallback_only: true },
     ],
     min_items: 1,
     max_items: 8,
@@ -307,12 +313,14 @@ export const DEFAULT_PLACEMENTS = {
 } as const satisfies Record<string, PlacementDefaults>;
 
 /**
- * §8.9.3 reason codes of a recommended item: the relation's codes plus `threshold_filler`
- * (§8.11.3 "Add {missing} for {reward}"), which only the read path gives.
+ * §8.9.3 reason codes of a recommended item: the relation's codes plus the two only the read path
+ * gives: `threshold_filler` (§8.11.3 "Add {missing} for {reward}") and `bestseller` (an item of a
+ * bestsellers source, without a relation).
  */
 export const RECOMMENDATION_REASON_CODE_VALUES = [
   ...RELATION_REASON_CODE_VALUES,
   'threshold_filler',
+  'bestseller',
 ] as const;
 export type RecommendationReasonCode = (typeof RECOMMENDATION_REASON_CODE_VALUES)[number];
 
@@ -372,6 +380,13 @@ export const REASON_LABELS = {
     key: 'merch.reason.merchant_pick',
     source: 'Our pick',
     description: 'Reason label of a product the merchant picked by hand.',
+    ui_element: 'label',
+    max_length: 40,
+  }),
+  bestseller: defineMessage({
+    key: 'merch.reason.bestseller',
+    source: 'Bestseller',
+    description: 'Reason label of a product recommended because it sells well in its category.',
     ui_element: 'label',
     max_length: 40,
   }),
@@ -634,11 +649,14 @@ export const RecommendationItemSchema = z.object({
   product: StorefrontProductSummarySchema,
   /** The variant to show and add (§8.8.5): the relation's target variant, else the product's default. */
   variant_id: z.string().nullable(),
-  relation: z.object({
-    type: z.enum(RELATION_TYPE_VALUES),
-    origin: z.enum(RELATION_ORIGIN_VALUES),
-    relation_id: z.string(),
-  }),
+  /** Null for an item of a bestsellers source: no relation links it to the anchor. */
+  relation: z
+    .object({
+      type: z.enum(RELATION_TYPE_VALUES),
+      origin: z.enum(RELATION_ORIGIN_VALUES),
+      relation_id: z.string(),
+    })
+    .nullable(),
   /**
    * §8.9.3 why it is shown: `label` is the store's own text (`message_key` null) or the English
    * source of the F26 message `message_key`, rendered with `params`, which the storefront
