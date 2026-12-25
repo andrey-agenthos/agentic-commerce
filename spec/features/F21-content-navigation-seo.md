@@ -1505,6 +1505,13 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
 - *Removing:* `page_type.unassign_attributes` answers `CONFIRMATION_REQUIRED` with `details.affected_pages` while pages hold values, and deletes them with `confirm_value_loss: true`. `page_type.delete` with `delete_pages` deletes the values of the pages it removes.
 - *References to pages* keep the title and slug of the page they point at: a renamed page refreshes them in the same transaction.
 
+**F21.12 as built, part 1 (attributes and translation mode).**
+
+- *Page editor:* the attributes of the content model are edited with the F06 renderer (§12.4 of F06), in the cards of their groups. A save sends only what changed. An attribute that stops publishing is marked on its row. **Edit attributes** (with `page_types:write`) opens the attributes of the model in a dialog over the page; unsaved input stays.
+- *Content model:* its dialog has an attributes button with the count. The attributes dialog lists them with group, required (as the attribute, yes, no), the role of §5.1.1 (only roles that fit the input type), filter in the shop, order and remove. An attribute is added from the list or created in place. Every change saves at once. Removing one that pages hold values of asks first, with the number of pages.
+- *Translation mode:* the language in the header (`?locale=`) switches the editor to a translation: the original on the left, the translated title, slug, content, excerpt and SEO texts on the right, with **Copy the original** per field. It saves as a draft or published (`page.translate`, `translations:write`) and shows when the original changed since. The page itself keeps its unsaved input; an unsaved translation asks before the language changes.
+- *Not built:* translation of text attributes of a page (F06 translates choices only), machine translation, schedule, channels, parent, OG image and canonical in the sidebar, list columns and attribute filters of the pages list.
+
 **F21.2 as built (attribute assignment and starters).** Completes the page type part of F21.3's MVP:
 - *Table:* `page_type_attribute` with every §5.2 column.
 - *Admin:*
@@ -1522,7 +1529,6 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
   - A template whose page type slug exists is skipped and reported (`skipped[]` with `reason: exists`).
   - Role maps: `blog_post` maps author, image, tags, category and reading time. `store_location` maps the address, geo, telephone and opening-hours roles.
 - *Dashboard:* the Content models list has the Attributes column and **Install starter models** (§12.1): a modal with a checkbox card per template; templates whose slug exists show "Installed". Skipped templates are reported in toasts. The button needs `page_types:write` and `attributes:write`.
-- *Deferred:* the editors of page attribute values in the dashboard (F21.12).
 
 **F21.4 as built, MVP part (phase 1B).** SEO settings, URL patterns and title templates:
 - *Table:* `seo_settings` with every §5.9 column; the row is written on the first update and the column defaults apply until then.

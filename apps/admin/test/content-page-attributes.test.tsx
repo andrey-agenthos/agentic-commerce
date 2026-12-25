@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { attribute } from './attribute-fixture';
-import { renderDashboard } from './dashboard-fixture';
+import { contextFor, renderDashboard } from './dashboard-fixture';
 
 /** F21.12: attribute values in the page editor (§12.4) and the attributes of a model (§12.2). */
 
@@ -147,12 +147,16 @@ function render(
   path: string,
   permissions: string[],
   answer: (call: Sent) => Response | undefined = () => undefined,
+  page: unknown = PAGE,
 ) {
   const sent: Sent[] = [];
   const view = renderDashboard(path, {
     permissions,
     handle: (url, init) => {
       const method = init?.method ?? 'GET';
+      if (url.startsWith('/env/api/dashboard/context')) {
+        return json(200, { ...contextFor('env_prod', permissions), content_locales: ['en', 'sr'] });
+      }
       if (!/^\/env\/api\/(page|attribute)/.test(url)) return undefined;
       if (method !== 'GET') {
         const call: Sent = {
@@ -167,7 +171,7 @@ function render(
       if (url.startsWith('/env/api/attribute')) return json(200, list([STREET, TIME, PHONE]));
       if (/\/page-type\/ptp_1/.test(url)) return json(200, TYPE);
       if (url.startsWith('/env/api/page-type')) return json(200, list([TYPE]));
-      if (/\/page\/pag_1/.test(url)) return json(200, PAGE);
+      if (/\/page\/pag_1/.test(url)) return json(200, page);
       return json(200, list([PAGE]));
     },
   });
@@ -322,5 +326,71 @@ describe('attributes of a content model (F21 §12.2)', () => {
     const dialog = await open(user);
     expect(within(dialog).queryByRole('combobox', { name: 'Add an attribute' })).toBeNull();
     expect(within(dialog).queryByRole('button', { name: 'Remove Street' })).toBeNull();
+  });
+});
+
+describe('translation mode of the page editor (F21 §12.4)', () => {
+  const TRANSLATE = [...EDIT, 'translations:write'];
+  const translated = (extra: Record<string, unknown>) => ({
+    ...PAGE,
+    excerpt: 'Our shop in Sarajevo',
+    translations: [
+      {
+        locale: 'sr',
+        title: 'Sarajevo centar',
+        slug: null,
+        content: null,
+        excerpt: null,
+        seo_title: null,
+        seo_description: null,
+        status: 'published',
+        translated_by: 'human',
+        is_outdated: false,
+        updated_at: '2026-01-02T00:00:00.000Z',
+        ...extra,
+      },
+    ],
+  });
+  const form = () => screen.findByRole('form', { name: /^Translation: / });
+
+  it('saves a translation as a draft, an empty field as null', async () => {
+    const user = userEvent.setup();
+    const { sent } = render(`${BASE}/pages/pag_1?locale=sr`, TRANSLATE, undefined, translated({}));
+    const target = await form();
+    expect(within(target).getByLabelText<HTMLInputElement>('Title').value).toBe('Sarajevo centar');
+    // Next to the excerpt of the original.
+    const source = within(target).getByText('Our shop in Sarajevo').parentElement as HTMLElement;
+    await user.click(within(source).getByRole('button', { name: 'Copy the original' }));
+    await user.click(within(target).getByRole('button', { name: 'Save as draft' }));
+    await waitFor(() => {
+      expect(sent[0]).toMatchObject({
+        url: '/env/api/page/pag_1/translate',
+        body: {
+          locale: 'sr',
+          title: 'Sarajevo centar',
+          slug: null,
+          excerpt: 'Our shop in Sarajevo',
+          seo_title: null,
+          status: 'draft',
+        },
+      });
+    });
+  });
+
+  it('tells when the original changed after the translation', async () => {
+    render(
+      `${BASE}/pages/pag_1?locale=sr`,
+      TRANSLATE,
+      undefined,
+      translated({ is_outdated: true }),
+    );
+    expect(await within(await form()).findByText(/original changed after/)).toBeTruthy();
+  });
+
+  it('only shows the translation without translations:write', async () => {
+    render(`${BASE}/pages/pag_1?locale=sr`, EDIT, undefined, translated({}));
+    const target = await form();
+    expect(within(target).queryByRole('button', { name: 'Save and publish' })).toBeNull();
+    expect(within(target).getByLabelText<HTMLInputElement>('Title').disabled).toBe(true);
   });
 });

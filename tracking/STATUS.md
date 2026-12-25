@@ -495,7 +495,7 @@ On main and usable, without the parts listed here.
 | F21.6 Route resolution & auto redirects | Edge export |
 | F21.9 Sitemaps & robots | Settings per channel in the dashboard |
 | F21.10 SEO audit | Nightly run, export, products and menus, checks per channel and language |
-| F21.12 Dashboard: content models & pages | Attribute editors on pages, translation mode |
+| F21.12 Dashboard: content models & pages | Publication schedule, channels, parent page, sharing image and canonical URL of a page; attribute columns and filters in the pages list; translation of text attributes, machine translation |
 
 ### F22 Search and analytics: partly built
 

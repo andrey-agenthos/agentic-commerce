@@ -42,6 +42,7 @@ import {
 } from '../../../shared/ui';
 import { pageAttributesQuery, pageQuery, pageTypesQuery } from '../api/queries';
 import { PagePreviewDialog } from '../components/page-preview';
+import { PageTranslationForm, translationState } from '../components/page-translation';
 import { PageTypeAttributesDialog } from '../components/page-type-attributes';
 import { contentMessages as m } from '../lib/messages';
 import { assignmentsOf } from '../lib/page-attributes';
@@ -99,6 +100,16 @@ function PageEditor({ page }: { page: Page | null }) {
   const client = { ...api, environmentId };
   const { data: context } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const { data: types } = useSuspenseQuery(pageTypesQuery(api, environmentId));
+  const search = route.useSearch();
+  const navigate = route.useNavigate();
+  const locales = context.content_locales.filter((code) => code !== context.default_locale);
+  /** The language of the translation mode; null edits the page itself. */
+  const translating =
+    page !== null && search.locale !== undefined && locales.includes(search.locale)
+      ? search.locale
+      : null;
+  const languageOf = (code: string) =>
+    new Intl.DisplayNames([context.i18n.language], { type: 'language' }).of(code) ?? code;
   const canWrite = can(context.permissions, 'pages:write');
   const canPublish = can(context.permissions, 'pages:publish');
   const canDelete = can(context.permissions, 'pages:delete');
@@ -286,8 +297,32 @@ function PageEditor({ page }: { page: Page | null }) {
         title={page?.title ?? t(m.pages.newTitle)}
         actions={
           <>
+            {page !== null && locales.length > 0 ? (
+              <Select
+                aria-label={t(m.editor.translation.language)}
+                value={translating ?? ''}
+                onValueChange={(next) => {
+                  void navigate({ search: next === '' ? {} : { locale: next } });
+                }}
+                options={[
+                  {
+                    value: '',
+                    label: t(m.editor.translation.defaultLanguage, {
+                      language: languageOf(context.default_locale),
+                    }),
+                  },
+                  ...locales.map((code) => ({
+                    value: code,
+                    label: t(m.editor.translation.option, {
+                      language: languageOf(code),
+                      state: translationState(page, code),
+                    }),
+                  })),
+                ]}
+              />
+            ) : null}
             {actions}
-            {canWrite ? (
+            {canWrite && translating === null ? (
               <Button
                 type="submit"
                 form="page-form"
@@ -302,10 +337,22 @@ function PageEditor({ page }: { page: Page | null }) {
       >
         {page ? <StatusBadge tone={TONES[page.state]}>{t(m.state[page.state])}</StatusBadge> : null}
       </PageHeader>
+      {page !== null && translating !== null ? (
+        <PageTranslationForm
+          key={`${translating}:${page.translations.find((row) => row.locale === translating)?.updated_at ?? ''}`}
+          page={page}
+          locale={translating}
+          language={languageOf(translating)}
+          client={client}
+          canWrite={canWrite ? can(context.permissions, 'translations:write') : null}
+        />
+      ) : null}
+      {/* Stays mounted in translation mode, so unsaved input of the page is kept. */}
       <form
         id="page-form"
         noValidate
-        className="flex max-w-3xl flex-col gap-4 p-6"
+        hidden={translating !== null}
+        className={translating === null ? 'flex max-w-3xl flex-col gap-4 p-6' : undefined}
         onSubmit={(event) => {
           void save(event);
         }}

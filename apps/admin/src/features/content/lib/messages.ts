@@ -68,6 +68,36 @@ export const contentMessages = {
       edit: m('editor.attributes.edit', 'Edit attributes'),
       invalid: m('editor.attributes.invalid', 'Fix the marked attributes first.'),
     },
+    translation: {
+      language: m('editor.translation.language', 'Language'),
+      defaultLanguage: m('editor.translation.default_language', '{language} (default)'),
+      option: m(
+        'editor.translation.option',
+        '{state, select, missing {{language}: not translated} draft {{language}: draft} outdated {{language}: outdated} other {{language}: translated}}',
+      ),
+      form: m('editor.translation.form', 'Translation: {language}'),
+      hint: m(
+        'editor.translation.hint',
+        'The original is on the left. An empty field shows the original in the shop.',
+      ),
+      outdated: m(
+        'editor.translation.outdated',
+        'The original changed after this translation was saved. Check it and save again.',
+      ),
+      slugHint: m('editor.translation.slug_hint', 'Empty: the address of the original.'),
+      sourceContent: m('editor.translation.source_content', 'Original content'),
+      empty: m('editor.translation.empty', 'Empty in the original'),
+      copy: m('editor.translation.copy', 'Copy the original'),
+      saveDraft: m('editor.translation.save_draft', 'Save as draft'),
+      publish: m('editor.translation.publish', 'Save and publish'),
+      saved: m('editor.translation.saved', 'Translation saved: {language}'),
+      states: {
+        missing: m('editor.translation.state_missing', 'Not translated'),
+        draft: m('editor.translation.state_draft', 'Draft'),
+        outdated: m('editor.translation.state_outdated', 'Outdated'),
+        translated: m('editor.translation.state_translated', 'Translated'),
+      },
+    },
   },
   preview: {
     button: m('preview.button', 'Preview'),
