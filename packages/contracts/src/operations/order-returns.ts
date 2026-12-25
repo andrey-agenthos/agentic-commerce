@@ -223,6 +223,8 @@ export const ReturnEligibilitySchema = z.object({
   returnable_quantity: z.number().int(),
   window_ends_at: Timestamp.nullable(),
   reasons_not_returnable: z.array(z.enum(RETURN_NOT_ALLOWED_REASONS)),
+  /** The bundle parent line, when the bundle only comes back whole (BR-F11-24, F11.14). */
+  whole_bundle_line_id: z.string().nullable().optional(),
 });
 
 export const returnList = registry.define({
@@ -271,7 +273,7 @@ export const returnCreate = registry.define({
   kind: 'create',
   title: 'Create a return',
   summary:
-    'Opens a return for delivered units of an order (BR-F18-50..52). With `approve_now`, or when the channel does not require approval, it is approved at once. `override_policy` (needs `returns:override_policy`) ignores the window and the non-returnable rules. RETURN_NOT_ALLOWED carries `details.reason` and `details.order_line_id`. An `exchange` line names `exchange_variant_id` (same product, sold in the channel; RESOLUTION_NOT_ALLOWED `exchange_other_product` / `exchange_unavailable` otherwise).',
+    'Opens a return for delivered units of an order (BR-F18-50..52). With `approve_now`, or when the channel does not require approval, it is approved at once. `override_policy` (needs `returns:override_policy`) ignores the window and the non-returnable rules. RETURN_NOT_ALLOWED carries `details.reason` and `details.order_line_id`. An `exchange` line names `exchange_variant_id` (same product, sold in the channel; RESOLUTION_NOT_ALLOWED `exchange_other_product` / `exchange_unavailable` otherwise). A bundle sold with the return policy `whole_bundle_only` comes back with all its components (BUNDLE_RETURN_INCOMPLETE), unless `override_policy`.',
   input: z.object({
     order_id: Reference,
     lines: z.array(ReturnRequestLine).min(1).max(250),

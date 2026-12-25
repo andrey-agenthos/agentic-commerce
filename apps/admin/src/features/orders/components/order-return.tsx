@@ -16,7 +16,9 @@ import { useState, type ReactNode } from 'react';
 import { useFormat, useT } from '../../../shared/i18n';
 import { Button, Checkbox, Dialog, Input, Select, Textarea } from '../../../shared/ui';
 import { allReturnReasonsQuery } from '../api/queries';
+import { wholeBundleQuantities, workLines } from '../lib/bundles';
 import { returnMessages as m } from '../lib/return-messages';
+import { BundleHint } from './bundle-hint';
 
 type Method = (typeof RETURN_METHOD_VALUES)[number];
 type Resolution = 'refund' | 'store_credit' | 'none';
@@ -77,7 +79,8 @@ export function CreateReturnAction({ client, order }: Props) {
     const value = Number(quantities[id] ?? '');
     return Number.isInteger(value) && value > 0 ? value : 0;
   };
-  const chosen = order.lines.filter((line) => quantityOf(line.id) > 0);
+  const lines = workLines(order);
+  const chosen = lines.filter((line) => quantityOf(line.id) > 0);
   const tooMany = chosen.some(
     (line) => quantityOf(line.id) > (eligible.get(line.id)?.returnable_quantity ?? 0),
   );
@@ -151,7 +154,7 @@ export function CreateReturnAction({ client, order }: Props) {
       >
         <div className="flex flex-col gap-3">
           <ul className="flex flex-col gap-3">
-            {order.lines.map((line) => {
+            {lines.map((line) => {
               const status = eligible.get(line.id);
               const max = status?.returnable_quantity ?? 0;
               const why = status?.reasons_not_returnable[0];
@@ -170,6 +173,10 @@ export function CreateReturnAction({ client, order }: Props) {
                       </span>
                     ) : null}
                   </div>
+                  <BundleHint order={order} line={line} />
+                  {status?.whole_bundle_line_id ? (
+                    <p className="text-muted-fg text-xs">{t(m.create.wholeBundle)}</p>
+                  ) : null}
                   {max > 0 ? (
                     <div className="flex flex-wrap items-end gap-3">
                       <Field label={t(m.create.quantityOf, { max })}>
@@ -180,7 +187,18 @@ export function CreateReturnAction({ client, order }: Props) {
                           aria-invalid={quantityOf(line.id) > max ? true : undefined}
                           value={quantities[line.id] ?? ''}
                           onChange={(event) => {
-                            setQuantities({ ...quantities, [line.id]: event.target.value });
+                            const typed = event.target.value;
+                            // A bundle that only comes back whole: its components move together.
+                            const count = Number(typed);
+                            const together =
+                              status?.whole_bundle_line_id && Number.isInteger(count) && count >= 0
+                                ? Object.fromEntries(
+                                    Object.entries(wholeBundleQuantities(order, line, count)).map(
+                                      ([id, value]) => [id, value === 0 ? '' : String(value)],
+                                    ),
+                                  )
+                                : {};
+                            setQuantities({ ...quantities, ...together, [line.id]: typed });
                           }}
                         />
                       </Field>

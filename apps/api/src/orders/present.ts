@@ -12,6 +12,7 @@ import {
 import { db, eq, schema, sql } from '@commerce/db';
 import type { OperationContext } from '../gateway/handlers.js';
 import { currencyDecimals, formatAmount, parseAmount } from '../payments/money.js';
+import { withParentQuantities } from './bundles.js';
 import {
   astId,
   channelsById,
@@ -556,7 +557,7 @@ export async function presentOrder(
     currency: o.currency,
     prices_entered_with_tax: o.prices_entered_with_tax,
     display_gross_prices: o.display_gross_prices,
-    lines: view.lines.map((line) => presentLine(line, places)),
+    lines: withParentQuantities(view.lines).map((line) => presentLine(line, places)),
     discounts: view.discounts.map((row) => presentDiscount(row, places)),
     delivery: {
       type: o.delivery_type,

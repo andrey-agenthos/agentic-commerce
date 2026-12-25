@@ -840,7 +840,7 @@ export const orderFulfill = registry.define({
   kind: 'action',
   title: 'Fulfill order items',
   summary:
-    'Creates fulfillments for unfulfilled units: one per warehouse (`fulfillments[]`, or `warehouse_id` + `lines` for one; the warehouse defaults to where the lines are allocated). Each starts waiting for approval, pending or fulfilled per the channel settings; entering fulfilled deducts stock (F10) and, with `capture_on_fulfillment`, captures the payment. Errors: ORDER_NOT_PAID, ORDER_ON_HOLD, QUANTITY_EXCEEDS_UNFULFILLED, INSUFFICIENT_STOCK (unless `allow_stock_to_be_exceeded`), PREORDER_NOT_RELEASED, MIXED_FULFILLMENT_TYPES.',
+    'Creates fulfillments for unfulfilled units: one per warehouse (`fulfillments[]`, or `warehouse_id` + `lines` for one; the warehouse defaults to where the lines are allocated). Each starts waiting for approval, pending or fulfilled per the channel settings; entering fulfilled deducts stock (F10) and, with `capture_on_fulfillment`, captures the payment. Errors: ORDER_NOT_PAID, ORDER_ON_HOLD, QUANTITY_EXCEEDS_UNFULFILLED, INSUFFICIENT_STOCK (unless `allow_stock_to_be_exceeded`), PREORDER_NOT_RELEASED, MIXED_FULFILLMENT_TYPES, BUNDLE_INCOMPLETE (a bundle that ships together leaves in whole bundles unless `allow_partial_bundle`).',
   input: z.object({
     id: OrderReference,
     warehouse_id: z.string().min(1).optional(),
@@ -856,6 +856,8 @@ export const orderFulfill = registry.define({
     mark_as_shipped: z.boolean().default(false),
     /** BR-F18-39: fulfil an unconfirmed order, confirming it. */
     confirm_order: z.boolean().default(false),
+    /** BR-F18-41: fulfil components of a bundle separately. */
+    allow_partial_bundle: z.boolean().default(false),
     external_reference: z.string().min(1).max(100).optional(),
     expected_version: ExpectedVersion,
   }),

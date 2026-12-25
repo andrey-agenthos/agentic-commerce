@@ -15,7 +15,9 @@ import { useState, type ReactNode } from 'react';
 import { useT } from '../../../shared/i18n';
 import { FulfillmentLabels } from '../../shipping';
 import { Button, Checkbox, Dialog, Input, StatusBadge, type StatusTone } from '../../../shared/ui';
+import { workLines } from '../lib/bundles';
 import { orderMessages as m } from '../messages';
+import { BundleHint } from './bundle-hint';
 
 type Client = ApiClientOptions & { environmentId: string };
 
@@ -70,7 +72,9 @@ export function FulfillAction({ client, order }: { client: Client; order: Order 
   const [carrier, setCarrier] = useState('');
   const [shipNow, setShipNow] = useState(false);
   const [notify, setNotify] = useState(true);
-  const fulfillable = order.lines.filter((line) => line.quantity_to_fulfill > 0);
+  const [separately, setSeparately] = useState(false);
+  const fulfillable = workLines(order).filter((line) => line.quantity_to_fulfill > 0);
+  const hasBundle = fulfillable.some((line) => line.bundle_parent_line_id !== null);
   const quantityOf = (id: string) => {
     const value = Number(quantities[id] ?? '');
     return Number.isInteger(value) && value > 0 ? value : 0;
@@ -94,6 +98,7 @@ export function FulfillAction({ client, order }: { client: Client; order: Order 
           setCarrier('');
           setShipNow(false);
           setNotify(true);
+          setSeparately(false);
           setOpen(true);
         }}
       >
@@ -121,6 +126,7 @@ export function FulfillAction({ client, order }: { client: Client; order: Order 
                     mark_as_shipped: shipNow,
                     allow_stock_to_be_exceeded: false,
                     confirm_order: false,
+                    allow_partial_bundle: separately,
                     ...(tracking.trim() ? { tracking_number: tracking.trim() } : {}),
                     ...(carrier.trim() ? { carrier: carrier.trim() } : {}),
                   }),
@@ -141,6 +147,7 @@ export function FulfillAction({ client, order }: { client: Client; order: Order 
                 <div className="min-w-0">
                   <p className="font-medium">{line.product_name}</p>
                   {line.variant_name ? <p className="text-muted-fg">{line.variant_name}</p> : null}
+                  <BundleHint order={order} line={line} />
                 </div>
                 <Field label={t(m.fulfillment.quantityOf, { max: line.quantity_to_fulfill })}>
                   <Input
@@ -180,6 +187,12 @@ export function FulfillAction({ client, order }: { client: Client; order: Order 
             <label className="flex items-center gap-2 text-sm">
               <Checkbox checked={shipNow} onCheckedChange={setShipNow} />
               <span>{t(m.fulfillment.markShippedNow)}</span>
+            </label>
+          ) : null}
+          {hasBundle ? (
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={separately} onCheckedChange={setSeparately} />
+              <span>{t(m.fulfillment.bundleSeparately)}</span>
             </label>
           ) : null}
           <label className="flex items-center gap-2 text-sm">

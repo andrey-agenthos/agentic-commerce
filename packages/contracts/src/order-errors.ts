@@ -155,6 +155,16 @@ export const ORDER_ERRORS = {
       ui_element: 'message',
     }),
   },
+  BUNDLE_RETURN_INCOMPLETE: {
+    status: 422,
+    message: defineMessage({
+      key: 'errors.BUNDLE_RETURN_INCOMPLETE',
+      source: 'This bundle can only be returned whole, with all its items.',
+      description:
+        'Message of the orders error code BUNDLE_RETURN_INCOMPLETE, shown to shoppers, developers and in the dashboard when a return holds only some items of a bundle.',
+      ui_element: 'message',
+    }),
+  },
   MIXED_FULFILLMENT_TYPES: {
     status: 422,
     message: defineMessage({

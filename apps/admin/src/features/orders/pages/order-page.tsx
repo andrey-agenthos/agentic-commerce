@@ -3,8 +3,9 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useFormat, useT } from '../../../shared/i18n';
-import { PageHeader, StatusBadge } from '../../../shared/ui';
+import { PageHeader, StatusBadge, cn } from '../../../shared/ui';
 import { orderQuery } from '../api/queries';
+import { BundleHint } from '../components/bundle-hint';
 import { OrderActions } from '../components/order-actions';
 import { OrderFulfillments } from '../components/order-fulfillments';
 import { OrderInvoices } from '../components/order-invoices';
@@ -85,13 +86,17 @@ export function OrderPage() {
               {order.lines.map((line) => (
                 <li
                   key={line.id}
-                  className="border-border flex items-start justify-between gap-4 border-b p-3 text-sm last:border-b-0"
+                  className={cn(
+                    'border-border flex items-start justify-between gap-4 border-b p-3 text-sm last:border-b-0',
+                    line.bundle_parent_line_id !== null && 'pl-8',
+                  )}
                 >
                   <div className="min-w-0">
                     <p className="font-medium">{line.product_name}</p>
                     {line.variant_name ? (
                       <p className="text-muted-fg">{line.variant_name}</p>
                     ) : null}
+                    <BundleHint order={order} line={line} />
                     {line.sku ? (
                       <p className="text-muted-fg num text-xs">
                         {t(m.detail.sku, { sku: line.sku })}

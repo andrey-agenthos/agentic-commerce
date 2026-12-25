@@ -146,6 +146,10 @@ export const returnMessages = {
     resolution: msg('create.resolution', 'Resolution'),
     comment: msg('create.comment', 'Comment'),
     windowEnds: msg('create.window_ends', 'Returnable until {date}'),
+    wholeBundle: msg(
+      'create.whole_bundle',
+      'This set only comes back whole: its items are returned together.',
+    ),
     approveNow: msg('create.approve_now', 'Approve the return now'),
     submit: msg('create.submit', 'Create return'),
     notReturnable: {

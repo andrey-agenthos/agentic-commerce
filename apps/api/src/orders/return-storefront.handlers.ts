@@ -251,7 +251,7 @@ export function storefrontReturnHandlers(deps: OrderDependencies, handlers: Oper
         { idField: 'order_id', needEmail: false },
       );
       const settings = await loadOrderSettings(order.channel_id);
-      const lines = await eligibilityOf(order, settings, {
+      const lines = await eligibilityOf(deps, order, settings, {
         now: deps.now(),
         overridePolicy: false,
         storefront: true,
@@ -304,6 +304,7 @@ export function storefrontReturnHandlers(deps: OrderDependencies, handlers: Oper
           returnable_quantity: entry.returnable,
           window_ends_at: entry.windowEndsAt ? entry.windowEndsAt.toISOString() : null,
           reasons_not_returnable: entry.reasons,
+          whole_bundle_line_id: entry.wholeBundle === null ? null : orl(entry.wholeBundle),
         })),
       };
     }) satisfies OperationHandler<typeof storefrontReturnEligibilityMine>,

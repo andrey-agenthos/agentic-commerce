@@ -1,6 +1,7 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { wholeBundleQuantities, workLines } from '../src/features/orders/lib/bundles';
 import { renderDashboard } from './dashboard-fixture';
 import { EVENT, json, ORDER, PAGE, SUMMARY } from './order-fixture';
 
@@ -286,6 +287,49 @@ describe('fulfillment (F18.6, §12.3)', () => {
     expect(JSON.parse(call?.body ?? '{}')).toMatchObject({
       lines: [{ order_line_id: 'orl_1', quantity: 1 }],
       tracking_number: 'RR123456789BA',
+    });
+  });
+
+  it('fulfils a set by its items, together unless staff splits it (BR-F18-41)', async () => {
+    const line = ORDER.lines[0] as (typeof ORDER.lines)[number];
+    const set = {
+      ...fulfillable,
+      fulfillments: [],
+      lines: [
+        { ...line, id: 'orl_set', product_name: 'Home gym set' },
+        { ...line, id: 'orl_bench', product_name: 'Bench', bundle_parent_line_id: 'orl_set' },
+        { ...line, id: 'orl_bar', product_name: 'Bar', bundle_parent_line_id: 'orl_set' },
+      ],
+    };
+    const calls: { url: string; body?: string }[] = [];
+    renderDashboard(`${BASE}/orders/ord_1`, {
+      permissions: ['orders:read', 'orders:write', 'orders:fulfill'],
+      handle: (url, init) => {
+        calls.push({ url, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+        if (url.startsWith('/env/api/order/ord_1/timeline'))
+          return json(200, { items: [EVENT], ...PAGE });
+        if (url.startsWith('/env/api/order/ord_1/fulfill'))
+          return json(200, { fulfillments: [FULFILLMENT], order: set });
+        if (url.startsWith('/env/api/order/ord_1')) return json(200, set);
+        return undefined;
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Fulfill items' }));
+    const dialog = within(screen.getByRole('dialog'));
+    // The set itself has no units to fulfil; its items do.
+    expect(dialog.getAllByLabelText('Units to fulfill (up to 2)')).toHaveLength(2);
+    expect(dialog.getAllByText('In Home gym set')).toHaveLength(2);
+    await userEvent.click(
+      dialog.getByRole('checkbox', { name: 'Fulfill the items of a set separately' }),
+    );
+    await userEvent.click(dialog.getByRole('button', { name: 'Fulfill' }));
+    const call = calls.find((entry) => entry.url === '/env/api/order/ord_1/fulfill');
+    expect(JSON.parse(call?.body ?? '{}')).toMatchObject({
+      lines: [
+        { order_line_id: 'orl_bench', quantity: 2 },
+        { order_line_id: 'orl_bar', quantity: 2 },
+      ],
+      allow_partial_bundle: true,
     });
   });
 
@@ -659,6 +703,34 @@ describe('create a return from the order (F18.11, §12.5)', () => {
       lines: [{ order_line_id: 'orl_1', quantity: 1, resolution: 'refund' }],
       approve_now: true,
     });
+  });
+});
+
+describe('returns of a set (BR-F11-24)', () => {
+  it('moves the items of a set that only comes back whole together', () => {
+    const line = ORDER.lines[0] as (typeof ORDER.lines)[number];
+    const order = {
+      lines: [
+        { ...line, id: 'orl_set', quantity: 2 },
+        { ...line, id: 'orl_bench', quantity: 2, bundle_parent_line_id: 'orl_set' },
+        { ...line, id: 'orl_plate', quantity: 8, bundle_parent_line_id: 'orl_set' },
+        { ...line, id: 'orl_other', quantity: 1 },
+      ],
+    } as unknown as Parameters<typeof wholeBundleQuantities>[0];
+    const [, bench, plate, other] = order.lines as [
+      (typeof order.lines)[number],
+      (typeof order.lines)[number],
+      (typeof order.lines)[number],
+      (typeof order.lines)[number],
+    ];
+    expect(workLines(order).map((entry) => entry.id)).toEqual([
+      'orl_bench',
+      'orl_plate',
+      'orl_other',
+    ]);
+    expect(wholeBundleQuantities(order, bench, 1)).toEqual({ orl_bench: 1, orl_plate: 4 });
+    expect(wholeBundleQuantities(order, plate, 4)).toEqual({ orl_bench: 1, orl_plate: 4 });
+    expect(wholeBundleQuantities(order, other, 1)).toEqual({ orl_other: 1 });
   });
 });
 

@@ -19,6 +19,7 @@ import {
   Select,
   Textarea,
 } from '../../../shared/ui';
+import { workLines } from '../lib/bundles';
 import { orderMessages as m } from '../messages';
 import { FulfillAction } from './order-fulfillments';
 import { PlaceHoldAction } from './order-hold';
@@ -75,7 +76,7 @@ export function OrderActions({ client, order }: Props) {
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const cancellable = order.lines.filter((line) => toFulfill(line) > 0);
+  const cancellable = workLines(order).filter((line) => toFulfill(line) > 0);
   const quantityOf = (id: string) => {
     const value = Number(quantities[id] ?? '0');
     return Number.isInteger(value) && value > 0 ? value : 0;

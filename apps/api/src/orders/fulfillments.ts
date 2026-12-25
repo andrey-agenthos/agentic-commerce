@@ -22,6 +22,7 @@ import { findVariant } from '../products/support.js';
 import { findWarehouse } from '../warehouses/warehouse.handlers.js';
 import type { PendingFulfillmentCanceller } from './cancel.js';
 import { chargeBasisOf, confirmOrder, recomputePayment } from './payment-status.js';
+import { bundleShortfall } from './bundles.js';
 import type { OrderDependencies } from './ports.js';
 import { loadFulfillments, loadView, presentOrder } from './present.js';
 import { loadOrderSettings } from './settings.js';
@@ -398,6 +399,24 @@ export function fulfillmentHandlers(deps: OrderDependencies) {
         return { line, quantity: entry.quantity };
       }),
     );
+    // BR-F18-41: a bundle that ships together leaves in whole bundles; digital and service
+    // components have fulfillments of their own.
+    if (parents.size > 0 && !input.allow_partial_bundle && options.auto === undefined) {
+      const rules = await deps.bundles.rules(
+        lines.flatMap((line) => (parents.has(line.id) ? (line.product_id ?? []) : [])),
+      );
+      const short = bundleShortfall(lines, wanted, toFulfillOf, {
+        parentsOf: (parent) => rules.get(parent.product_id ?? '')?.shipTogether !== false,
+        counts: (child) => child.is_shipping_required,
+      });
+      if (short) {
+        throw orderError('BUNDLE_INCOMPLETE', 'lines', {
+          bundle_line_id: orlId(short.parent.id),
+          order_line_id: orlId(short.line.id),
+          required_quantity: short.required,
+        });
+      }
+    }
 
     const numbering = await deps.numbering.numbering();
     const initial: Status = options.auto
@@ -649,6 +668,7 @@ export function fulfillmentHandlers(deps: OrderDependencies) {
           allow_stock_to_be_exceeded: false,
           mark_as_shipped: false,
           confirm_order: false,
+          allow_partial_bundle: false,
         },
         context,
         { auto: source },
