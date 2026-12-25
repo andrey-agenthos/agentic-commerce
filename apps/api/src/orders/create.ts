@@ -52,6 +52,10 @@ export type OrderSnapshot = {
   checkoutId?: string | null;
   customerId?: string | null;
   customerEmail?: string | null;
+  customerPhone?: string | null;
+  customerNote?: string | null;
+  giftMessage?: string | null;
+  purchaseOrderNumber?: string | null;
   customerLocale?: string;
   billingAddress?: schema.OrderAddress | null;
   shippingAddress?: schema.OrderAddress | null;
@@ -172,6 +176,10 @@ export async function insertOrder(
       checkout_id: snapshot.checkoutId ?? null,
       customer_id: snapshot.customerId ?? null,
       customer_email: snapshot.customerEmail ?? null,
+      customer_phone: snapshot.customerPhone ?? null,
+      customer_note: snapshot.customerNote ?? null,
+      gift_message: snapshot.giftMessage ?? null,
+      purchase_order_number: snapshot.purchaseOrderNumber ?? null,
       customer_locale: snapshot.customerLocale ?? 'en',
       billing_address: snapshot.billingAddress ?? null,
       shipping_address: snapshot.shippingAddress ?? null,

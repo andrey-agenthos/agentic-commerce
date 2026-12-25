@@ -163,6 +163,18 @@ export function OrderPage() {
                 <p className="whitespace-pre-wrap">{order.customer_note}</p>
               </>
             ) : null}
+            {order.gift_message ? (
+              <>
+                <h3 className="mt-3 mb-1 font-semibold">{t(m.detail.giftMessage)}</h3>
+                <p className="whitespace-pre-wrap">{order.gift_message}</p>
+              </>
+            ) : null}
+            {order.purchase_order_number ? (
+              <>
+                <h3 className="mt-3 mb-1 font-semibold">{t(m.detail.poNumber)}</h3>
+                <p className="whitespace-pre-wrap">{order.purchase_order_number}</p>
+              </>
+            ) : null}
           </section>
           <section className="border-border rounded-lg border p-3 text-sm">
             <h2 className="mb-2 font-semibold">{t(m.detail.shippingAddress)}</h2>

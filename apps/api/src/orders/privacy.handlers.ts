@@ -65,6 +65,9 @@ export async function anonymizeOrder(
     .set({
       customer_email: anonymizedEmail(order.customer_email, order.id),
       customer_phone: null,
+      // Free text of the shopper; the gift message names its recipient.
+      customer_note: null,
+      gift_message: null,
       client_ip: null,
       client_user_agent: null,
       billing_address: anonymizeAddress(order.billing_address),

@@ -35,6 +35,8 @@ describe('orders (F18.1)', () => {
     expect(await screen.findByRole('heading', { name: 'Order #1042' })).toBeTruthy();
     expect(screen.getByText('Linen shirt')).toBeTruthy();
     expect(screen.getByText('Ring twice')).toBeTruthy();
+    expect(screen.getByText('Sretan rođendan!')).toBeTruthy();
+    expect(screen.getByText('PO-77')).toBeTruthy();
     expect(await screen.findByText('Order placed')).toBeTruthy();
   });
 

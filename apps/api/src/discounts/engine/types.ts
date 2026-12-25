@@ -400,6 +400,8 @@ export type GiftLine = {
   promotion_rule_id: string | null;
   variant_id: string;
   quantity: number;
+  /** The gifts the shopper may choose among now (`customer_choice`); absent otherwise. */
+  choices?: string[];
 };
 
 /** §8.7 rule 4: one scenario compared when exclusive promotions are candidates. */

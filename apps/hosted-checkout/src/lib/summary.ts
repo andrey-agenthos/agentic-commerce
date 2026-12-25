@@ -26,6 +26,30 @@ export async function changeQuantity(
   await call('POST', `${base}/lines/update`, { lines: [{ line_id: line.id, quantity }] });
 }
 
+/** F15 `checkout.gift_options`, as the page reads it. */
+export type GiftOptions = {
+  gifts: {
+    promotion_rule_id: string;
+    selected_variant_id: string;
+    options: { variant_id: string; product_name: string; variant_name: string | null }[];
+  }[];
+  message: { enabled: boolean; max_length: number };
+};
+
+/** The other gifts a gift line can be changed to; empty when there is nothing to choose. */
+export function giftChoicesOf(
+  line: Pick<Line, 'is_gift' | 'gift_promotion_rule_id'>,
+  options: GiftOptions | null,
+): { value: string; label: string }[] {
+  if (!line.is_gift || line.gift_promotion_rule_id === null) return [];
+  const gift = options?.gifts.find((g) => g.promotion_rule_id === line.gift_promotion_rule_id);
+  if (gift === undefined || gift.options.length < 2) return [];
+  return gift.options.map((option) => ({
+    value: option.variant_id,
+    label: [option.product_name, option.variant_name].filter(Boolean).join(' – '),
+  }));
+}
+
 const cents = (value: number) => Math.round(value * 100) / 100;
 
 /**

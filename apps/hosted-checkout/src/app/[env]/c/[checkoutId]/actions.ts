@@ -268,6 +268,31 @@ export async function promoCode(
   });
 }
 
+/** F15 `checkout.gift_select`: another gift of the same promotion rule. */
+export async function selectGift(
+  env: string,
+  id: string,
+  ruleId: string,
+  variantId: string,
+): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    await call('POST', `${base(id)}/gifts/select`, {
+      promotion_rule_id: ruleId,
+      variant_id: variantId,
+    });
+    return { ok: true };
+  });
+}
+
+/** F15 `checkout.details_update`: the gift message, when the channel offers it; empty clears it. */
+export async function saveGiftMessage(env: string, id: string, value: string): Promise<StepResult> {
+  return run(env, id, async (call) => {
+    const trimmed = value.trim();
+    await call('POST', `${base(id)}/details`, { gift_message: trimmed === '' ? null : trimmed });
+    return { ok: true };
+  });
+}
+
 /** F15 `checkout.gift_card_add`; the PIN only when the shopper typed one. */
 export async function addGiftCard(
   env: string,

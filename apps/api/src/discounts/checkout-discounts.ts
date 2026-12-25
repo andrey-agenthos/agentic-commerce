@@ -6,6 +6,7 @@ import type {
   DiscountEngine,
   DiscountLine,
   DiscountResult,
+  GiftChoice,
   PricingContext,
   TenderFacts,
   TenderResult,
@@ -223,6 +224,28 @@ export class EngineCheckoutDiscounts implements DiscountEngine {
       maxGapPercent: config.settings.near_miss_max_gap_percent,
       maxHints: config.settings.near_miss_max_hints,
     });
+  }
+
+  /** F15 `checkout.gift_options`: what the shopper may choose in the gift rules the cart meets. */
+  async giftChoices(ctx: PricingContext, lines: readonly DiscountLine[]): Promise<GiftChoice[]> {
+    const priced = lines.filter((line) => line.variantId !== null && line.quantity > 0);
+    if (priced.length === 0) return [];
+    const engineCtx = await this.contextOf(ctx, priced);
+    const config = await loadDiscountConfig(ctx.environmentId, engineCtx, {
+      facts: this.deps.facts,
+      gifts: this.deps.gifts,
+    });
+    return evaluateItemsAndOrder(engineCtx, config).gift_lines.flatMap((gift) =>
+      gift.promotion_rule_id === null || gift.choices === undefined
+        ? []
+        : [
+            {
+              promotionRuleId: gift.promotion_rule_id,
+              selected: gift.variant_id,
+              variantIds: gift.choices,
+            },
+          ],
+    );
   }
 
   /**

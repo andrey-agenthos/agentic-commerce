@@ -24,6 +24,7 @@ import {
   type checkoutGiftCardRemove,
   type checkoutGiftDecline,
   type checkoutGiftRestore,
+  type checkoutGiftOptions,
   type checkoutGiftSelect,
   decodePublicId,
   encodePublicId,
@@ -1219,20 +1220,11 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
    * F13.11 near-miss hints (F13 §8.13): F13 evaluates the stored cart (lines at their step-1 base
    * prices, codes, customer, delivery) with hints on, in the checkout locale. Nothing is written.
    */
-  const discountHints: OperationHandler<typeof checkoutDiscountHints> = async (input, context) => {
-    const row = await loadStorefrontCheckout(context, input.id);
-    context.cache?.private();
-    const engine = deps.steps.discounts;
-    if (row.status !== 'active' || !engine.hints) return { hints: [] };
-    const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), deps.now());
-    if (input.locale) ctx.locale = input.locale;
-    const lines = (await linesOf(row.id)).filter(
-      (line) => line.line_kind !== 'bundle_component' && !line.is_gift,
-    );
-    const delivery = await loadDelivery(row.id);
-    const hints = await engine.hints(
-      ctx,
-      lines.map((line) => ({
+  /** The lines the discount engine reads from a stored checkout: no gifts, no bundle components. */
+  async function storedDiscountLines(checkoutId: string): Promise<DiscountLine[]> {
+    return (await linesOf(checkoutId))
+      .filter((line) => line.line_kind !== 'bundle_component' && !line.is_gift)
+      .map((line) => ({
         lineId: line.id,
         variantId: line.variant_id,
         productId: line.product_id,
@@ -1240,7 +1232,60 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
         baseUnit: unitsOf(line.base_unit_price_amount),
         hasOverride: line.price_override_amount !== null,
         isGift: false,
+      }));
+  }
+
+  const giftOptions: OperationHandler<typeof checkoutGiftOptions> = async (input, context) => {
+    const row = await loadStorefrontCheckout(context, input.id);
+    context.cache?.private();
+    const settings = await loadCheckoutSettings(row.channel_id);
+    const message = {
+      enabled: settings.gift_message_enabled,
+      max_length: settings.gift_message_max_length,
+    };
+    const engine = deps.steps.discounts;
+    if (row.status !== 'active' || !engine.giftChoices) return { gifts: [], message };
+    const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), deps.now());
+    const choices = await engine.giftChoices(ctx, await storedDiscountLines(row.id));
+    const variants = await deps.catalog.variants(
+      row.channel_id,
+      [...new Set(choices.flatMap((choice) => choice.variantIds))],
+      deps.now(),
+      row.customer_id,
+    );
+    return {
+      gifts: choices.map((choice) => ({
+        promotion_rule_id: encodePublicId('prr', choice.promotionRuleId),
+        selected_variant_id: encodePublicId('var', choice.selected),
+        // A gift the channel does not list gets no line (`checkout.gift_select` refuses it).
+        options: choice.variantIds.flatMap((id) => {
+          const variant = variants.get(id);
+          return variant === undefined
+            ? []
+            : [
+                {
+                  variant_id: encodePublicId('var', id),
+                  product_name: variant.productName,
+                  variant_name: variant.variantName,
+                },
+              ];
+        }),
       })),
+      message,
+    };
+  };
+
+  const discountHints: OperationHandler<typeof checkoutDiscountHints> = async (input, context) => {
+    const row = await loadStorefrontCheckout(context, input.id);
+    context.cache?.private();
+    const engine = deps.steps.discounts;
+    if (row.status !== 'active' || !engine.hints) return { hints: [] };
+    const ctx = await pricingContextOf(row, await currencyDecimals(row.currency), deps.now());
+    if (input.locale) ctx.locale = input.locale;
+    const delivery = await loadDelivery(row.id);
+    const hints = await engine.hints(
+      ctx,
+      await storedDiscountLines(row.id),
       delivery === null ? null : unitsOf(delivery.quoted_price_amount),
     );
     return { hints };
@@ -1579,6 +1624,7 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
     loyaltyRewardRemove,
     deliveryOptions,
     discountHints,
+    giftOptions,
     setDelivery,
     deliveryClear,
     complete: completionHandler(deps, pipeline).storefrontComplete,

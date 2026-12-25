@@ -153,6 +153,9 @@ export const salesOrder = pgTable(
     customer_phone: text('customer_phone'),
     customer_locale: text('customer_locale').notNull(),
     customer_note: text('customer_note'),
+    /** F15 details the shopper gave at checkout: the message for the recipient and the PO number. */
+    gift_message: text('gift_message'),
+    purchase_order_number: text('purchase_order_number'),
     customer_group_ids: uuid('customer_group_ids')
       .array()
       .notNull()
@@ -306,6 +309,8 @@ export const salesOrder = pgTable(
     check('ord_number_length', sql`char_length(${t.number}) <= 32`),
     check('ord_draft_number_length', sql`char_length(${t.draft_number}) <= 32`),
     check('ord_customer_note_length', sql`char_length(${t.customer_note}) <= 2000`),
+    check('ord_gift_message_length', sql`char_length(${t.gift_message}) <= 1000`),
+    check('ord_po_number_length', sql`char_length(${t.purchase_order_number}) <= 64`),
     check('ord_hold_note_length', sql`char_length(${t.hold_note}) <= 1000`),
     check('ord_cancel_note_length', sql`char_length(${t.cancel_note}) <= 1000`),
     check('ord_tags_count', sql`cardinality(${t.tags}) <= 50`),

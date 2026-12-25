@@ -385,6 +385,9 @@ export const OrderSchema = z.object({
   customer_phone: z.string().nullable(),
   customer_locale: z.string(),
   customer_note: z.string().nullable(),
+  /** What the shopper entered at checkout (F15): the message for the recipient, the PO number. */
+  gift_message: z.string().nullable(),
+  purchase_order_number: z.string().nullable(),
   billing_address: OrderAddressSchema.nullable(),
   shipping_address: OrderAddressSchema.nullable(),
   requires_shipping: z.boolean(),
@@ -1370,6 +1373,8 @@ export const SAMPLE_ORDER_EVENT_DATA: z.input<typeof OrderEventDataSchema> = {
   customer_phone: null,
   customer_locale: 'bs',
   customer_note: null,
+  gift_message: null,
+  purchase_order_number: null,
   billing_address: null,
   shipping_address: null,
   requires_shipping: true,

@@ -344,6 +344,7 @@ On main. Small leftovers are in the "as built" notes of the feature spec.
 - F30.3 Hosted app shell
 - F30.4 Handoff
 - F30.5 Contact & delivery
+- F30.6 Codes, tenders & summary
 - F30.7 Payment
 - F30.8 Confirmation & order page
 - F30.9 Links
@@ -527,7 +528,6 @@ On main and usable, without the parts listed here.
 | Slice | Still missing |
 |---|---|
 | F30.2 Hosts, keys & readiness | Custom and platform subdomains (needs F02.19) |
-| F30.6 Codes, tenders & summary | Choosing among gifts, gift message |
 | F30.12 Hardening & compliance | Accessibility checks and performance budget in CI, script inventory |
 
 ## 3. Not started

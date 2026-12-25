@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Call } from '../src/lib/payment';
 import {
   changeQuantity,
+  giftChoicesOf,
   isEditable,
   loyaltyView,
   pointsToUse,
@@ -155,5 +156,33 @@ describe('loyalty points in the summary (F30.6, F20.9)', () => {
     expect(pointsToUse('5e2', quote)).toBeNull();
     expect(pointsToUse('', quote)).toBeNull();
     expect(pointsToUse('150', { ...quote, step: 1 })).toBe(150);
+  });
+});
+
+describe('gift choice (F30.6)', () => {
+  const socks = { variant_id: 'var_1', product_name: 'Čarape', variant_name: null };
+  const cap = { variant_id: 'var_2', product_name: 'Kapa', variant_name: 'Crna' };
+  const options = (list: (typeof socks | typeof cap)[]) => ({
+    gifts: [{ promotion_rule_id: 'prr_1', selected_variant_id: 'var_1', options: list }],
+    message: { enabled: false, max_length: 500 },
+  });
+  const gift = { is_gift: true, gift_promotion_rule_id: 'prr_1' };
+
+  it('lists the gifts of the rule of a gift line', () => {
+    expect(giftChoicesOf(gift, options([socks, cap]))).toEqual([
+      { value: 'var_1', label: 'Čarape' },
+      { value: 'var_2', label: 'Kapa – Crna' },
+    ]);
+  });
+
+  it('offers nothing with one gift, for another rule, a bought line or a failed read', () => {
+    expect(giftChoicesOf(gift, options([socks]))).toEqual([]);
+    expect(
+      giftChoicesOf({ ...gift, gift_promotion_rule_id: 'prr_9' }, options([socks, cap])),
+    ).toEqual([]);
+    expect(
+      giftChoicesOf({ is_gift: false, gift_promotion_rule_id: null }, options([socks, cap])),
+    ).toEqual([]);
+    expect(giftChoicesOf(gift, null)).toEqual([]);
   });
 });

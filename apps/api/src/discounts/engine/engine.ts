@@ -1482,6 +1482,14 @@ function discountAmount(
   }
 }
 
+/** A gift that can be given now: sold in the channel and in stock for the reward's quantity. */
+function usableGift(run: Run, variantId: string, quantity: number) {
+  const gift = run.config.gifts[variantId];
+  if (!gift?.purchasable || gift.price === null) return null;
+  if (gift.available !== null && gift.available < quantity) return null;
+  return { variant: variantId, price: parseDecimal(gift.price) };
+}
+
 /** Gift reward (§8.6.2 `gift`, F13.7): the variant to add, or the reason none can be. */
 function pickGift(
   run: Run,
@@ -1490,12 +1498,7 @@ function pickGift(
   quantity: number,
   customerChoice: boolean,
 ): { variant: string; price: bigint } | null {
-  const usable = (variantId: string) => {
-    const gift = run.config.gifts[variantId];
-    if (!gift?.purchasable || gift.price === null) return null;
-    if (gift.available !== null && gift.available < quantity) return null;
-    return { variant: variantId, price: parseDecimal(gift.price) };
-  };
+  const usable = (variantId: string) => usableGift(run, variantId, quantity);
   const chosen = ruleId === null ? undefined : run.ctx.selected_gift_variants[ruleId];
   if (customerChoice && chosen !== undefined && candidates.includes(chosen)) {
     const picked = usable(chosen);
@@ -1674,6 +1677,9 @@ function orderStage(run: Run) {
         promotion_rule_id: rule.id,
         variant_id: gift.variant,
         quantity: rule.gift_quantity,
+        ...(rule.gift_selection === 'customer_choice'
+          ? { choices: variants.filter((id) => usableGift(run, id, rule.gift_quantity) !== null) }
+          : {}),
       });
       run.cart.push(me);
       markApplied(run, `p:${p.id}`, promotionSource(p), amount);

@@ -6,12 +6,14 @@ import { useState, useTransition, type SubmitEvent } from 'react';
 import type { ApiError } from '../../../../lib/api';
 import { m } from '../../../../lib/messages';
 import {
+  giftChoicesOf,
   isEditable,
   loyaltyView,
   pointsToUse,
   shownRewards,
   tendersOf,
   totalsView,
+  type GiftOptions,
   type LoyaltyQuote,
   type LoyaltyRewardOffer,
 } from '../../../../lib/summary';
@@ -35,6 +37,7 @@ import {
   removeLine,
   removePoints,
   removeReward,
+  selectGift,
   stepQuantity,
   setStoreCredit,
   type StepResult,
@@ -48,6 +51,8 @@ type Props = {
   ui: UiMessages;
   /** F20 `checkout.loyalty_quote` for a signed-in shopper; null for a guest or when it failed. */
   loyalty: LoyaltyQuote | null;
+  /** F15 `checkout.gift_options`; null when it failed. */
+  giftOptions: GiftOptions | null;
 };
 
 /** Where an error is shown: under the control that caused it (F30.6). */
@@ -57,7 +62,15 @@ type Area = 'lines' | 'code' | 'gift_card' | 'store_credit' | 'loyalty';
  * F30 §8.4 order summary (F30.6): lines, discount codes, gift cards, store credit, loyalty points
  * and totals.
  */
-export function OrderSummary({ environment, checkout: c, notice, locale, ui, loyalty }: Props) {
+export function OrderSummary({
+  environment,
+  checkout: c,
+  notice,
+  locale,
+  ui,
+  loyalty,
+  giftOptions,
+}: Props) {
   const t = translator(ui);
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -172,6 +185,7 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui, loy
       {c.lines.map((line) => {
         const name = line.variant?.product.name ?? line.variant?.name ?? '';
         const editable = isEditable(line);
+        const giftChoices = giftChoicesOf(line, giftOptions);
         const problems = line.problems.filter((p) => p.severity === 'blocking');
         return (
           <div className="hc-line-block" key={line.id}>
@@ -235,6 +249,21 @@ export function OrderSummary({ environment, checkout: c, notice, locale, ui, loy
                 </button>
               </div>
             ) : null}
+            {giftChoices.length === 0 ? null : (
+              <Select
+                key={line.variant?.id}
+                aria-label={t.t(m.choose_gift)}
+                disabled={pending}
+                defaultValue={line.variant?.id}
+                options={giftChoices}
+                onChange={(event) => {
+                  const rule = line.gift_promotion_rule_id;
+                  const variant = event.currentTarget.value;
+                  if (rule !== null)
+                    act('lines', () => selectGift(environment, c.id, rule, variant));
+                }}
+              />
+            )}
             {problems.map((p) => (
               <p className="hc-field-error" key={p.code}>
                 {problemText(t, p)}
