@@ -11,7 +11,7 @@ import { journeyConsumer } from './journeys.js';
 import { loyaltyEnrollmentConsumer } from './loyalty.js';
 import { merchandisingConsumer } from './merchandising.js';
 import { channelPriceRuleConsumer } from './price-rules.js';
-import { inventoryAvailabilityConsumer } from './inventory.js';
+import { inventoryAvailabilityConsumer, inventoryPrivacyConsumer } from './inventory.js';
 import { storefrontLayoutCleanupConsumer } from './layouts.js';
 import { redirectSlugChangeConsumer } from './redirects.js';
 import { reviewRequestConsumer } from './reviews.js';
@@ -34,6 +34,8 @@ export const consumers: ConsumerDefinition[] = [
   webhookConsumer,
   // F10.5: variant changes queue an availability recompute.
   inventoryAvailabilityConsumer,
+  // F10.12: an erased customer's back-in-stock requests are deleted.
+  inventoryPrivacyConsumer,
   // F27.3: purged target entities delete their layouts; purged assets flag layouts.
   storefrontLayoutCleanupConsumer,
   // F21.6: a changed slug of a public product, collection or brand gets a 301 from its old path.

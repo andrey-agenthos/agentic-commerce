@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { eventRegistry } from '../events.js';
 import { listInput, listOutput } from '../list.js';
+import { AVAILABILITY_STATE_VALUES } from './inventory-availability.js';
 import { registry } from './registry.js';
 
 const Reference = z.string().min(1).max(300);
@@ -24,9 +25,16 @@ export const StockNotificationRequestSchema = z.object({
   id: z.string(),
   variant_id: z.string(),
   product_id: z.string(),
+  product_name: z.string(),
+  variant_name: z.string().nullable(),
+  sku: z.string().nullable(),
   channel_id: z.string(),
   customer_id: z.string().nullable(),
+  /** Null without `customers:read`. */
+  customer_name: z.string().nullable(),
+  /** Masked without `customers:read`. */
   email: z.string().nullable(),
+  /** Masked without `customers:read`. */
   phone: z.string().nullable(),
   delivery_channel: z.enum(STOCK_NOTIFICATION_DELIVERY_VALUES),
   locale: z.string(),
@@ -36,6 +44,8 @@ export const StockNotificationRequestSchema = z.object({
   expires_at: Timestamp,
   queued_at: Timestamp.nullable(),
   notified_at: Timestamp.nullable(),
+  /** The message in the F19 log. */
+  message_id: z.string().nullable(),
   attempts: z.number().int(),
   last_error: z.string().nullable(),
   created_at: Timestamp,
@@ -47,13 +57,15 @@ const MineSchema = StockNotificationRequestSchema.pick({
   id: true,
   variant_id: true,
   product_id: true,
+  product_name: true,
+  variant_name: true,
   channel_id: true,
   delivery_channel: true,
   status: true,
   expires_at: true,
   notified_at: true,
   created_at: true,
-});
+}).extend({ product_slug: z.string(), image_url: z.string().nullable() });
 
 const Recipient = {
   email: z.string().min(3).max(254).optional(),
@@ -105,7 +117,8 @@ export const stockNotificationListMine = registry.define({
   surface: 'storefront',
   kind: 'read_action',
   title: 'List my back-in-stock requests',
-  summary: "The signed-in shopper's back-in-stock requests, newest first.",
+  summary:
+    "The signed-in shopper's back-in-stock requests, newest first, with the product in the language of the request.",
   input: z.object({}),
   output: z.object({ items: z.array(MineSchema) }),
   permissions: [],
@@ -121,7 +134,7 @@ export const stockNotificationRequestList = registry.define({
   kind: 'list',
   title: 'List back-in-stock requests',
   summary:
-    'Back-in-stock requests, newest first, with the recipient (personal data: needs `customers:read`). Narrow with `variant_id`, `product_id`, `channel_id`, `status`, `customer_id` and `email`.',
+    'Back-in-stock requests, newest first, with the product, the recipient and the sent message. Without `customers:read` the contact details are masked and the `customer_id` and `email` filters are refused. Narrow with `variant_id`, `product_id`, `channel_id`, `status`, `customer_id`, `email` and the `created_from` / `created_to` window.',
   input: listInput({
     variant_id: Reference.optional(),
     product_id: Reference.optional(),
@@ -129,9 +142,11 @@ export const stockNotificationRequestList = registry.define({
     status: z.enum(STOCK_NOTIFICATION_STATUS_VALUES).optional(),
     customer_id: Reference.optional(),
     email: z.string().min(1).max(254).optional(),
+    created_from: Timestamp.optional(),
+    created_to: Timestamp.optional(),
   }),
   output: listOutput(StockNotificationRequestSchema),
-  permissions: ['inventory:read', 'customers:read'],
+  permissions: ['inventory:read'],
 });
 
 export const stockNotificationRequestSummary = registry.define({
@@ -140,7 +155,7 @@ export const stockNotificationRequestSummary = registry.define({
   kind: 'read_action',
   title: 'Summarize back-in-stock demand',
   summary:
-    'Pending requests per variant and channel, most wanted first: how many shoppers wait and since when. No personal data.',
+    'Pending requests per variant and channel, most wanted first: how many shoppers wait, since when and whether the variant can be bought now. `email_delivery` tells whether the back-in-stock email can go out. No personal data.',
   input: z.object({
     channel_id: Reference.optional(),
     limit: z.number().int().min(1).max(500).default(100),
@@ -149,12 +164,25 @@ export const stockNotificationRequestSummary = registry.define({
     items: z.array(
       z.object({
         variant_id: z.string(),
+        product_id: z.string(),
+        product_name: z.string(),
+        variant_name: z.string().nullable(),
         sku: z.string().nullable(),
+        /** The product's thumbnail (`ast_…`). */
+        thumbnail: z.string().nullable(),
         channel_id: z.string(),
         pending_count: z.number().int(),
         oldest_at: Timestamp,
+        /** What the storefront shows now; null before the first availability computation. */
+        state: z.enum(AVAILABILITY_STATE_VALUES).nullable(),
+        quantity_sellable: z.number().int(),
       }),
     ),
+    /**
+     * `off`: the notification is disabled; `superseded`: an automation sends it instead;
+     * `not_configured`: no template, active provider or verified sender.
+     */
+    email_delivery: z.enum(['ready', 'off', 'superseded', 'not_configured']),
   }),
   permissions: ['inventory:read'],
   http: { method: 'POST', path: '/stock-notification-request/summary', success: 200 },

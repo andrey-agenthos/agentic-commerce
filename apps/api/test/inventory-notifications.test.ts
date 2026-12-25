@@ -6,6 +6,7 @@ import { generateToken } from '../src/api-keys/token.js';
 import { notificationService } from '../src/inventory/notifications.js';
 import {
   resolveInventoryDependencies,
+  type BackInStockDelivery,
   type BackInStockMessage,
   type BackInStockOutcome,
   type BackInStockSender,
@@ -27,6 +28,9 @@ import {
 class FakeSender implements BackInStockSender {
   readonly configured = true;
   readonly sent: BackInStockMessage[] = [];
+  delivery(): Promise<BackInStockDelivery> {
+    return Promise.resolve('ready');
+  }
   send(
     _environmentId: string,
     _actor: unknown,
@@ -199,7 +203,9 @@ describe('notify-me (F10.12)', () => {
     const service = notificationService(resolveInventoryDependencies({ backInStock: sender }));
     await service.tick();
     expect(await statuses(variant)).toMatchObject({ notified: 15, pending: 85 });
-    const firstWave = sender.sent.filter((message) => message.data['variant_id'] === variant);
+    const firstWave = sender.sent.filter(
+      (message) => (message.data['variant'] as { id: string }).id === variant,
+    );
     expect(firstWave).toHaveLength(15);
     expect(firstWave[0]?.email).toBe('waiting-0@example.com');
 

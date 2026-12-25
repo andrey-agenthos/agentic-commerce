@@ -18,6 +18,8 @@ import {
   type stockNotificationUnsubscribe,
 } from '@commerce/contracts';
 import { db, runCrossEnv, runInScope, schema, sql } from '@commerce/db';
+import { maskAddress } from '../automations/consent-tokens.js';
+import { channelLink } from '../channels/links.js';
 import {
   emit,
   environmentOf,
@@ -56,15 +58,66 @@ const iso = (value: Date | null) => (value ? value.toISOString() : null);
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 const purchasable = (state: string) => (PURCHASABLE_STATES as readonly string[]).includes(state);
 
-export function present(row: Row): StockNotificationRequest {
+/** What a request shows of its product: F07's names, in the request's language when `localized`. */
+type Details = {
+  product_name: string;
+  product_slug: string;
+  variant_name: string | null;
+  sku: string | null;
+  thumbnail: string | null;
+  customer_name: string | null;
+};
+
+/** The thumbnail of `p`, else its first gallery image (BR-F07-43), as an asset uuid. */
+const THUMBNAIL = sql`(select m.asset_id from product_media m join asset a on a.id = m.asset_id
+  where m.product_id = p.id and a.kind = 'image' and a.deleted_at is null
+    and m.role in ('thumbnail', 'gallery')
+  order by (m.role = 'thumbnail') desc, m.sort_order limit 1)`;
+
+async function detailsOf(
+  requestIds: readonly string[],
+  localized: boolean,
+): Promise<Map<string, Details>> {
+  if (requestIds.length === 0) return new Map();
+  const found = await db.execute<Details & { id: string }>(sql`
+    select r.id, coalesce(pt.name, p.name) as product_name, coalesce(pt.slug, p.slug) as product_slug,
+      coalesce(vt.name, v.name) as variant_name, v.sku::text as sku, ${THUMBNAIL} as thumbnail,
+      coalesce(nullif(trim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email::text) as customer_name
+    from stock_notification_request r
+      join product p on p.id = r.product_id
+      join product_variant v on v.id = r.variant_id
+      left join customer c on c.id = r.customer_id
+      left join product_translation pt on ${localized} and pt.product_id = p.id
+        and pt.status = 'published' and lower(pt.locale) = lower(r.locale)
+      left join product_variant_translation vt on ${localized} and vt.variant_id = v.id
+        and vt.status = 'published' and lower(vt.locale) = lower(r.locale)
+    where r.id in (${sql.join(
+      requestIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )})`);
+  return new Map(found.rows.map((row) => [row.id, row]));
+}
+
+/** Without `customers:read` (`people` false) the contact details are masked. */
+function present(
+  row: Row,
+  details: Details | undefined,
+  people: boolean,
+): StockNotificationRequest {
+  const contact = (channel: 'email' | 'sms', value: string | null) =>
+    value === null || people ? value : maskAddress(channel, value);
   return {
     id: encodePublicId('snr', row.id),
     variant_id: encodePublicId('var', row.variant_id),
     product_id: encodePublicId('prd', row.product_id),
+    product_name: details?.product_name ?? '',
+    variant_name: details?.variant_name ?? null,
+    sku: details?.sku ?? null,
     channel_id: encodePublicId('chn', row.channel_id),
     customer_id: row.customer_id ? encodePublicId('cus', row.customer_id) : null,
-    email: row.email,
-    phone: row.phone,
+    customer_name: people ? (details?.customer_name ?? null) : null,
+    email: contact('email', row.email),
+    phone: contact('sms', row.phone),
     delivery_channel: row.delivery_channel,
     locale: row.locale,
     status: row.status,
@@ -73,6 +126,7 @@ export function present(row: Row): StockNotificationRequest {
     expires_at: row.expires_at.toISOString(),
     queued_at: iso(row.queued_at),
     notified_at: iso(row.notified_at),
+    message_id: row.message_id ? encodePublicId('msg', row.message_id) : null,
     attempts: row.attempts,
     last_error: row.last_error,
     created_at: row.created_at.toISOString(),
@@ -114,6 +168,13 @@ async function customerContact(customerId: string) {
     .where(sql`${schema.customer.id} = ${customerId}`)
     .limit(1);
   return row ?? null;
+}
+
+const seesPeople = (context: OperationContext) =>
+  context.principal.permissions.has('customers:read');
+
+async function presentOne(row: Row, context: OperationContext) {
+  return present(row, (await detailsOf([row.id], false)).get(row.id), seesPeople(context));
 }
 
 const system = (): EventContext => ({
@@ -296,6 +357,52 @@ export function notificationService(deps: InventoryDependencies) {
     return updated ?? row;
   }
 
+  /** The `product` and `variant` render objects of each request, in its language. */
+  async function renderObjects(environmentId: string, requests: readonly Row[]) {
+    const [environment] = (
+      await db.execute<{ type: string }>(
+        sql`select type from environment where id = ${environmentId}`,
+      )
+    ).rows;
+    const production = environment?.type === 'production';
+    const details = await detailsOf(
+      requests.map((request) => request.id),
+      true,
+    );
+    const images = await deps.images.urls(
+      [...details.values()].flatMap((item) => item.thumbnail ?? []),
+      'email_600',
+    );
+    const out = new Map<string, Record<string, unknown>>();
+    for (const request of requests) {
+      const item = details.get(request.id);
+      if (!item) continue;
+      const values = {
+        product_slug: item.product_slug,
+        product_id: encodePublicId('prd', request.product_id),
+      };
+      const variantId = encodePublicId('var', request.variant_id);
+      const options = { locale: request.locale, production };
+      const url =
+        (await channelLink(
+          request.channel_id,
+          'variant',
+          { ...values, variant_id: variantId, variant_sku: item.sku ?? '' },
+          options,
+        )) ?? (await channelLink(request.channel_id, 'product', values, options));
+      out.set(request.id, {
+        product: {
+          id: values.product_id,
+          name: item.product_name,
+          url,
+          image_url: item.thumbnail ? (images.get(item.thumbnail) ?? null) : null,
+        },
+        variant: { id: variantId, name: item.variant_name, sku: item.sku },
+      });
+    }
+    return out;
+  }
+
   /** §8.14 one wave for (variant, channel). */
   async function wave(
     context: EventContext,
@@ -376,9 +483,8 @@ export function notificationService(deps: InventoryDependencies) {
     const now = new Date();
     let queued = 0;
     let failed = 0;
+    const objects = await renderObjects(environmentId, requests);
     for (const request of requests) {
-      // A fresh unsubscribe token per message; only its hash is kept.
-      const token = randomBytes(32).toString('base64url');
       const outcome = await deps.backInStock.send(environmentId, context, {
         requestId: request.id,
         deliveryChannel: request.delivery_channel,
@@ -386,20 +492,13 @@ export function notificationService(deps: InventoryDependencies) {
         email: request.email,
         phone: request.phone,
         locale: request.locale,
-        data: {
-          request_id: encodePublicId('snr', request.id),
-          variant_id: encodePublicId('var', request.variant_id),
-          product_id: encodePublicId('prd', request.product_id),
-          sku: availability.sku,
-          channel_id: encodePublicId('chn', request.channel_id),
-          unsubscribe_token: token,
-        },
+        channelId: request.channel_id,
+        data: objects.get(request.id) ?? {},
       });
       if (outcome.status === 'not_configured') break;
       const base = {
         dispatch_wave_id: waveId,
         queued_at: now,
-        cancel_token_hash: sha256(token),
         updated_at: now,
       };
       if (outcome.status === 'queued') {
@@ -540,13 +639,26 @@ export function notificationService(deps: InventoryDependencies) {
       .where(sql`${schema.stockNotificationRequest.customer_id} = ${customerId}`)
       .orderBy(sql`${schema.stockNotificationRequest.created_at} desc`)
       .limit(200);
+    const details = await detailsOf(
+      rows.map((row) => row.id),
+      true,
+    );
+    const images = await deps.images.urls(
+      [...details.values()].flatMap((item) => item.thumbnail ?? []),
+      'thumb_160',
+    );
     return {
       items: rows.map((row) => {
-        const full = present(row);
+        const item = details.get(row.id);
+        const full = present(row, item, true);
         return {
           id: full.id,
           variant_id: full.variant_id,
           product_id: full.product_id,
+          product_name: full.product_name,
+          product_slug: item?.product_slug ?? '',
+          variant_name: full.variant_name,
+          image_url: item?.thumbnail ? (images.get(item.thumbnail) ?? null) : null,
           channel_id: full.channel_id,
           delivery_channel: full.delivery_channel,
           status: full.status,
@@ -562,6 +674,14 @@ export function notificationService(deps: InventoryDependencies) {
   // Admin
 
   const list = (async (input, context) => {
+    const people = seesPeople(context);
+    // Filtering by a person would tell whether that person waits.
+    if (!people && (input.customer_id !== undefined || input.email !== undefined)) {
+      throw new ApiError({
+        code: 'PERMISSION_DENIED',
+        details: { required: ['customers:read'] },
+      });
+    }
     const resolved = resolveList(input, {
       sortable: ['created_at'],
       defaultSort: [{ field: 'created_at', direction: 'desc' }],
@@ -576,7 +696,16 @@ export function notificationService(deps: InventoryDependencies) {
     const email = input.email?.trim().toLowerCase() ?? null;
     const cursorQuery = {
       op: 'stock_notification_request.list',
-      filter: { variant, product, channel, customer, email, status: input.status ?? null },
+      filter: {
+        variant,
+        product,
+        channel,
+        customer,
+        email,
+        status: input.status ?? null,
+        from: input.created_from ?? null,
+        to: input.created_to ?? null,
+      },
       sort: resolved.sort,
     };
     const after = resolved.after ? context.cursors.verify(resolved.after, cursorQuery) : undefined;
@@ -589,6 +718,8 @@ export function notificationService(deps: InventoryDependencies) {
         ${customer ? sql`and r.customer_id = ${customer}` : sql``}
         ${email ? sql`and r.email = ${email}` : sql``}
         ${input.status ? sql`and r.status = ${input.status}` : sql``}
+        ${input.created_from ? sql`and r.created_at >= ${input.created_from}::timestamptz` : sql``}
+        ${input.created_to ? sql`and r.created_at < ${input.created_to}::timestamptz` : sql``}
         ${after ? sql`and ${keysetWhere(resolved.sort, after, SORT)}` : sql``}
       order by ${orderBy(resolved.sort, SORT)}
       limit ${resolved.first + 1}`);
@@ -607,10 +738,11 @@ export function notificationService(deps: InventoryDependencies) {
               )})`,
             );
     const byId = new Map(rows.map((row) => [row.id, row]));
+    const details = await detailsOf(ids, false);
     return {
       items: ids.flatMap((id) => {
         const row = byId.get(id);
-        return row ? [present(row)] : [];
+        return row ? [present(row, details.get(id), people)] : [];
       }),
       page_info: page.page_info,
     };
@@ -620,26 +752,49 @@ export function notificationService(deps: InventoryDependencies) {
     const channel = input.channel_id ? (await channelOf(input.channel_id, 'channel_id')).id : null;
     const found = await db.execute<{
       variant_id: string;
+      product_id: string;
+      product_name: string;
+      variant_name: string | null;
       sku: string | null;
+      thumbnail: string | null;
       channel_id: string;
       pending_count: number;
       oldest_at: Date;
+      state: schema.VariantChannelAvailabilityRow['published_state'] | null;
+      quantity_sellable: number;
     }>(sql`
-      select r.variant_id, v.sku::text as sku, r.channel_id, count(*)::int as pending_count,
-        min(r.created_at) as oldest_at
-      from stock_notification_request r join product_variant v on v.id = r.variant_id
-      where r.status = 'pending' and r.expires_at > now()
-        ${channel ? sql`and r.channel_id = ${channel}` : sql``}
-      group by r.variant_id, v.sku, r.channel_id
-      order by pending_count desc, oldest_at asc
-      limit ${input.limit}`);
+      with waiting as (
+        select r.variant_id, r.channel_id, count(*)::int as pending_count,
+          min(r.created_at) as oldest_at
+        from stock_notification_request r
+        where r.status = 'pending' and r.expires_at > now()
+          ${channel ? sql`and r.channel_id = ${channel}` : sql``}
+        group by r.variant_id, r.channel_id
+        order by pending_count desc, oldest_at asc
+        limit ${input.limit})
+      select w.*, p.id as product_id, p.name as product_name, v.name as variant_name,
+        v.sku::text as sku, ${THUMBNAIL} as thumbnail, vca.published_state as state,
+        coalesce(vca.quantity_sellable, 0) as quantity_sellable
+      from waiting w
+        join product_variant v on v.id = w.variant_id
+        join product p on p.id = v.product_id
+        left join variant_channel_availability vca
+          on vca.variant_id = w.variant_id and vca.channel_id = w.channel_id
+      order by w.pending_count desc, w.oldest_at asc`);
     return {
+      email_delivery: await deps.backInStock.delivery('email', channel),
       items: found.rows.map((row) => ({
         variant_id: encodePublicId('var', row.variant_id),
+        product_id: encodePublicId('prd', row.product_id),
+        product_name: row.product_name,
+        variant_name: row.variant_name,
         sku: row.sku,
+        thumbnail: row.thumbnail ? encodePublicId('ast', row.thumbnail) : null,
         channel_id: encodePublicId('chn', row.channel_id),
         pending_count: row.pending_count,
         oldest_at: new Date(row.oldest_at).toISOString(),
+        state: row.state,
+        quantity_sellable: row.quantity_sellable,
       })),
     };
   }) satisfies OperationHandler<typeof stockNotificationRequestSummary>;
@@ -676,7 +831,7 @@ export function notificationService(deps: InventoryDependencies) {
         context: { consent_source: input.consent.source },
       });
     }
-    return present(row);
+    return presentOne(row, context);
   }) satisfies OperationHandler<typeof stockNotificationRequestCreate>;
 
   const cancelMany = (async (input, context) => {

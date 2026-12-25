@@ -264,12 +264,18 @@ export type BackInStockMessage = {
   email: string | null;
   phone: string | null;
   locale: string;
+  /** The sales channel, a raw uuid. */
+  channelId: string;
+  /** The `product` and `variant` render objects. */
   data: Record<string, unknown>;
 };
 
+/** Why messages of a delivery channel do or do not go out. */
+export type BackInStockDelivery = 'ready' | 'off' | 'superseded' | 'not_configured';
+
 export type BackInStockOutcome =
   | { status: 'queued'; messageId: string }
-  /** No published `back_in_stock` template for the channel: the request stays pending. */
+  /** The notification is off or has no template or sender: the request stays pending. */
   | { status: 'not_configured' }
   /** The recipient can never be reached (invalid or suppressed address). */
   | { status: 'failed'; error: string }
@@ -288,6 +294,11 @@ export type BackInStockConsent = {
 
 export interface BackInStockSender {
   readonly configured: boolean;
+  /** `channelId`: the sales channel whose settings apply; null for the store-wide ones. */
+  delivery(
+    deliveryChannel: 'email' | 'sms' | 'push',
+    channelId: string | null,
+  ): Promise<BackInStockDelivery>;
   send(
     environmentId: string,
     actor: { requestId: string; principal: { actor: { type: string; id: string | null } } },
@@ -304,11 +315,26 @@ export interface BackInStockSender {
 /** Without F19 wired in, requests are captured and stay pending (§8.14: the dashboard warns). */
 export class NoBackInStockSender implements BackInStockSender {
   readonly configured = false;
+  delivery(): Promise<BackInStockDelivery> {
+    return Promise.resolve('not_configured');
+  }
   send(): Promise<BackInStockOutcome> {
     return Promise.resolve({ status: 'not_configured' });
   }
   recordConsent(): Promise<string | null> {
     return Promise.resolve(null);
+  }
+}
+
+/** F09 delivery URLs of public images; the module binds `asset.preview_urls`. */
+export interface ProductImages {
+  /** By asset uuid; images without a public rendition are left out. */
+  urls(assetIds: readonly string[], preset: string): Promise<Map<string, string>>;
+}
+
+export class NoProductImages implements ProductImages {
+  urls(): Promise<Map<string, string>> {
+    return Promise.resolve(new Map());
   }
 }
 
@@ -321,6 +347,7 @@ export type InventoryDependencies = {
   connections: InventoryConnections;
   orders: PreorderOrders;
   backInStock: BackInStockSender;
+  images: ProductImages;
 };
 
 export type InventoryModuleOptions = Partial<InventoryDependencies> & {
@@ -341,5 +368,6 @@ export function resolveInventoryDependencies(
     connections: options.connections ?? new DbInventoryConnections(),
     orders: options.orders ?? new DbPreorderOrders(),
     backInStock: options.backInStock ?? new NoBackInStockSender(),
+    images: options.images ?? new NoProductImages(),
   };
 }
