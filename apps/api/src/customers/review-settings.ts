@@ -3,12 +3,14 @@ import {
   AutoPublishRulesSchema,
   type ReviewSettings,
   type reviewSettingsGet,
+  type reviewSettingsPreviewAutoPublish,
   type reviewSettingsUpdate,
 } from '@commerce/contracts';
-import { db, eq, schema } from '@commerce/db';
+import { db, eq, schema, sql } from '@commerce/db';
 import { diffFields, emit, environmentOf, invalid, writeAudit } from '../attributes/support.js';
 import type { OperationHandler } from '../gateway/handlers.js';
 import type { CustomerDependencies } from './ports.js';
+import { decide, profanityMatches, type ModerationSettings } from './review-moderation.js';
 
 // F14 §5.20 review settings (slice F14.12): one row per environment, written on the first update;
 // until then the column defaults apply.
@@ -206,5 +208,96 @@ export function reviewSettingsHandlers(deps: CustomerDependencies) {
       );
       return after;
     }) satisfies OperationHandler<typeof reviewSettingsUpdate>,
+
+    preview: (async (input, context) => {
+      const environment = environmentOf(context);
+      const current = presentReviewSettings(await loadReviewSettings(environment.id));
+      const { days = PREVIEW_DAYS, ...proposed } = input;
+      const settings: ModerationSettings = {
+        ...current,
+        ...Object.fromEntries(Object.entries(proposed).filter(([, value]) => value !== undefined)),
+      };
+      if (settings.spam_reject_threshold < settings.spam_hold_threshold) {
+        throw invalid('spam_reject_threshold', 'below_hold_threshold');
+      }
+      const since = new Date(deps.now().getTime() - days * 86_400_000);
+      const rows = await db.execute<PreviewRow>(sql`
+        select r.title, r.body, r.rating, r.locale, r.source, r.is_verified_purchase,
+               r.customer_id is null as is_guest, r.media_count, r.auto_moderation,
+               r.private_metadata -> '_original' as original,
+               (select count(*)::int from product_review p
+                 where p.environment_id = r.environment_id and p.status = 'published'
+                   and p.deleted_at is null and p.id <> r.id
+                   and case when r.customer_id is null
+                            then lower(p.author_email::text) = lower(r.author_email::text)
+                            else p.customer_id = r.customer_id end) as author_published
+          from product_review r
+         where r.environment_id = ${environment.id}::uuid and r.deleted_at is null
+           and r.created_at >= ${since.toISOString()}::timestamptz
+         order by r.created_at desc
+         limit ${PREVIEW_LIMIT + 1}`);
+      const reviews = rows.rows.slice(0, PREVIEW_LIMIT);
+      const counts = { published: 0, pending: 0, rejected: 0 };
+      let changed = 0;
+      for (const row of reviews) {
+        // The text as written: a masked review keeps it in `private_metadata._original`.
+        const title = row.original?.title ?? row.title;
+        const body = row.original?.body ?? row.body;
+        const stored = row.auto_moderation ?? {};
+        const spamScore = typeof stored.spam_score === 'number' ? stored.spam_score : 0;
+        const { status } = decide(
+          {
+            matched: profanityMatches(`${title ?? ''} ${body ?? ''}`, settings, row.locale),
+            spam: settings.spam_filter_enabled
+              ? { score: spamScore, signals: stored.signals ?? [] }
+              : { score: 0, signals: [] },
+            facts: {
+              is_verified_purchase: row.is_verified_purchase,
+              rating: row.rating,
+              has_media: row.media_count > 0,
+              body_length: (body ?? '').length,
+              author_review_count_published: row.author_published,
+              is_guest: row.is_guest,
+              locale: row.locale,
+              source: row.source,
+            },
+            authorFlagged: stored.author_flagged === true,
+          },
+          settings,
+        );
+        counts[status] += 1;
+        if (stored.decision !== undefined && stored.decision !== status) changed += 1;
+      }
+      return {
+        days,
+        total: reviews.length,
+        ...counts,
+        truncated: rows.rows.length > PREVIEW_LIMIT,
+        changed,
+      };
+    }) satisfies OperationHandler<typeof reviewSettingsPreviewAutoPublish>,
   };
 }
+
+/** The window and the cap of the auto-publish dry-run (§12.10 "Last 30 days: …"). */
+const PREVIEW_DAYS = 30;
+const PREVIEW_LIMIT = 5000;
+
+type PreviewRow = {
+  title: string | null;
+  body: string | null;
+  rating: number;
+  locale: string;
+  source: string;
+  is_verified_purchase: boolean;
+  is_guest: boolean;
+  media_count: number;
+  auto_moderation: {
+    spam_score?: number;
+    signals?: string[];
+    author_flagged?: boolean;
+    decision?: 'published' | 'pending' | 'rejected';
+  } | null;
+  original: { title: string | null; body: string | null } | null;
+  author_published: number;
+};

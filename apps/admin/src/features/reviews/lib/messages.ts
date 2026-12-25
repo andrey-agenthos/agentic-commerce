@@ -345,6 +345,20 @@ export const reviewsMessages = {
       full_name: m('settings.name_format.full_name', 'Full name'),
       anonymous: m('settings.name_format.anonymous', 'Anonymous'),
     },
+    preview: {
+      run: m('settings.preview.run', 'Preview on recent reviews'),
+      result: m(
+        'settings.preview.result',
+        'Last {days} days: {share} of reviews would be auto-published ({published} of {total}); {pending} held, {rejected} rejected.',
+      ),
+      changed: m(
+        'settings.preview.changed',
+        '{count, plural, one {# review would get a different decision than it got.} other {# reviews would get a different decision than they got.}}',
+      ),
+      none: m('settings.preview.none', 'No reviews in the last {days} days to preview on.'),
+      truncated: m('settings.preview.truncated', 'Counted the newest 5,000 reviews only.'),
+      invalid: m('settings.preview.invalid', 'Fix the highlighted fields to preview.'),
+    },
     rules: {
       match: m('settings.rules.match', 'Publish when'),
       matchAll: m('settings.rules.match_all', 'all conditions match'),

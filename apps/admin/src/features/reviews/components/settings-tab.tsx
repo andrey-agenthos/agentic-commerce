@@ -1,5 +1,9 @@
 import { callOperation } from '@commerce/api-client';
-import { reviewSettingsUpdate, type ReviewSettings } from '@commerce/contracts';
+import {
+  reviewSettingsPreviewAutoPublish,
+  reviewSettingsUpdate,
+  type ReviewSettings,
+} from '@commerce/contracts';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
@@ -13,7 +17,7 @@ import {
   type FieldPath,
   type UseFormRegister,
 } from 'react-hook-form';
-import { useT, type MessageDescriptor } from '../../../shared/i18n';
+import { useFormat, useT, type MessageDescriptor } from '../../../shared/i18n';
 import {
   Button,
   ErrorPanel,
@@ -254,6 +258,7 @@ function SettingsForm({
               {toggle('always_hold_if_author_flagged')}
             </div>
           ) : null}
+          <AutoPublishPreview environmentId={environmentId} settings={settings} control={control} />
         </Section>
 
         <Section title={t(m.settings.section.filters)}>
@@ -361,6 +366,103 @@ function SettingsForm({
         </div>
       ) : null}
     </form>
+  );
+}
+
+type Preview = Awaited<ReturnType<typeof previewAutoPublish>>;
+
+/** The settings the dry-run reads, from the form as it stands (saved or not). */
+async function previewAutoPublish(
+  scoped: Parameters<typeof callOperation>[0],
+  values: Values,
+  settings: ReviewSettings,
+) {
+  const patch = toPatch(values, settings);
+  return callOperation(scoped, reviewSettingsPreviewAutoPublish, {
+    auto_publish_mode: patch.auto_publish_mode,
+    auto_publish_rules: patch.auto_publish_rules,
+    profanity_filter_enabled: patch.profanity_filter_enabled,
+    profanity_custom_words: patch.profanity_custom_words,
+    profanity_allow_words: patch.profanity_allow_words,
+    profanity_action: patch.profanity_action,
+    spam_filter_enabled: patch.spam_filter_enabled,
+    spam_hold_threshold: patch.spam_hold_threshold,
+    spam_reject_threshold: patch.spam_reject_threshold,
+  });
+}
+
+/** §12.10 "Last 30 days: 82 % of reviews would be auto-published", a dry-run of the form. */
+function AutoPublishPreview({
+  environmentId,
+  settings,
+  control,
+}: {
+  environmentId: string;
+  settings: ReviewSettings;
+  control: Control<Values>;
+}) {
+  const t = useT();
+  const format = useFormat();
+  const router = useRouter();
+  const { api } = router.options.context;
+  const values = useWatch({ control });
+  const [result, setResult] = useState<Preview | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+
+  const run = async () => {
+    setProblem(null);
+    const parsed = reviewSettingsFormSchema.safeParse(values);
+    if (!parsed.success) {
+      setResult(null);
+      setProblem(t(m.settings.preview.invalid));
+      return;
+    }
+    setRunning(true);
+    try {
+      setResult(await previewAutoPublish({ ...api, environmentId }, parsed.data, settings));
+    } catch (error) {
+      setResult(null);
+      setProblem(problemMessage(error) ?? t(m.failed));
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2" data-testid="auto-publish-preview">
+      <div>
+        <Button
+          disabled={running}
+          onClick={() => {
+            void run();
+          }}
+        >
+          {t(m.settings.preview.run)}
+        </Button>
+      </div>
+      {problem ? <p className="text-danger text-sm">{problem}</p> : null}
+      {result === null ? null : result.total === 0 ? (
+        <p className="text-muted-fg text-sm">{t(m.settings.preview.none, { days: result.days })}</p>
+      ) : (
+        <div className="text-sm" role="status">
+          <p>
+            {t(m.settings.preview.result, {
+              days: result.days,
+              share: format.percent(result.published / result.total),
+              published: format.number(result.published),
+              total: format.number(result.total),
+              pending: format.number(result.pending),
+              rejected: format.number(result.rejected),
+            })}
+          </p>
+          <p className="text-muted-fg">
+            {t(m.settings.preview.changed, { count: result.changed })}
+            {result.truncated ? ` ${t(m.settings.preview.truncated)}` : null}
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
 

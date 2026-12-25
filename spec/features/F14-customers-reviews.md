@@ -1886,6 +1886,7 @@ Storefront: `customer.me` adds `customer_type {slug, name}` and `attributes[]` (
 | `product_rating_summary.get`       | product_id(s) ≤ 100                                                                                                                                                                                                                  | Summary[]                                                       | `products:read`                      | —                                                             | —                                                             |
 | `product_rating_summary.recompute` | product_id or `all`                                                                                                                                                                                                                  | `{queued}`                                                      | `reviews:write`                      | —                                                             | —                                                             |
 | `review_settings.get` / `.update`  | §5.20 fields                                                                                                                                                                                                                         | Settings                                                        | `reviews:read` / `reviews:configure` | `review_settings.updated`                                     | INVALID_RULE                                                  |
+| `review_settings.preview_auto_publish` | proposed moderation settings (partial), `days` (≤ 90, default 30) | `{days, total, published, pending, rejected, truncated, changed}` (dry run over the newest 5 000 reviews) | `reviews:read` | — | INVALID |
 
 ### 9.5 Storefront API — authentication
 
@@ -2492,8 +2493,18 @@ Parallelization: after F14.3, slices F14.4/5/6/8/11/12 can proceed in parallel; 
   - server-side grouping of reports;
   - `note` and `notify_author` on `review.bulk_moderate`;
   - per-media moderation (`review.media_moderate`): review media upload waits for F09 upload sessions (F14.12), so no review has media yet;
-  - the auto-publish dry-run (a new operation that re-runs the rules over recent reviews);
   - the list of moderation apps (with the F28 hook).
+
+**Auto-publish dry-run (as built, after F14.13).** `review_settings.preview_auto_publish`:
+
+- **Operation.** Admin, `reviews:read`, `POST /review-settings/preview-auto-publish`, a read action with no writes and no events.
+- **Input.** Optional proposed values for the moderation settings: `auto_publish_mode`, `auto_publish_rules`, the profanity fields, and the spam switch and thresholds. A setting left out keeps its current value. `days` defaults to 30, maximum 90.
+- **What it counts.** The reviews written in the window, not deleted, newest first, at most 5 000 (`truncated` says there were more). Each one goes through the same decision as on submit: `decide()` in `apps/api/src/customers/review-moderation.ts`, which `moderate()` now calls too.
+  - The text is matched again against the proposed word lists. For a masked review, the text as written comes from `private_metadata._original`.
+  - The spam score and signals and the flagged-author signal are the ones stored in `auto_moderation` when the review was submitted.
+  - The published count of the author is the current one, the review itself left out.
+- **Output.** `{days, total, published, pending, rejected, truncated, changed}`. `changed` counts the reviews whose decision differs from `auto_moderation.decision`.
+- **Admin.** The Auto-publish section of review settings has **Preview on recent reviews**. It sends the form as it stands, saved or not, and shows "Last 30 days: 82 % of reviews would be auto-published (41 of 50); 8 held, 1 rejected" plus the changed count. It sits inside the settings form, so it needs `reviews:configure` in the UI even though the operation itself needs only `reviews:read`.
 
 **F14.14 build notes (review requests, as built).**
 

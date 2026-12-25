@@ -191,34 +191,34 @@ function reasonOf(condition: Condition): ModerationReason {
 }
 
 /** The whole pipeline of §8.13 for one review. */
-export function moderate(input: ModerationInput, settings: ModerationSettings): ModerationResult {
-  const matched = profanityMatches(
-    `${input.title ?? ''} ${input.body ?? ''}`,
-    settings,
-    input.locale,
-  );
-  const spam = settings.spam_filter_enabled ? spamSignals(input) : { score: 0, signals: [] };
+/** What the publish decision reads: the review's facts and what the filters found in it. */
+export type DecisionInput = {
+  matched: readonly string[];
+  spam: { score: number; signals: readonly string[] };
+  facts: Omit<ReviewFacts, 'profanity_matched' | 'spam_score' | 'contains_url'>;
+  authorFlagged: boolean;
+};
+
+export type Decision = {
+  status: ReviewStatus;
+  reason: ModerationReason | null;
+  evaluated: { field: string; op: string; value: unknown; actual: unknown; passed: boolean }[];
+};
+
+/**
+ * §8.13 steps 3–5: the status of a review from its facts and the settings. `moderate` runs it on
+ * submit; the auto-publish dry-run runs it again over recent reviews with proposed settings.
+ */
+export function decide(input: DecisionInput, settings: ModerationSettings): Decision {
+  const { matched, spam } = input;
   const facts: ReviewFacts = {
-    is_verified_purchase: input.isVerified,
-    rating: input.rating,
+    ...input.facts,
     profanity_matched: matched.length > 0,
     spam_score: spam.score,
-    has_media: input.hasMedia,
-    body_length: (input.body ?? '').length,
-    author_review_count_published: input.authorPublishedCount,
-    is_guest: input.isGuest,
-    locale: input.locale,
-    source: input.source,
     contains_url: spam.signals.includes('url') || spam.signals.includes('urls'),
   };
   const rules = settings.auto_publish_rules as Rules | null;
-  const evaluated: {
-    field: string;
-    op: string;
-    value: unknown;
-    actual: unknown;
-    passed: boolean;
-  }[] = [];
+  const evaluated: Decision['evaluated'] = [];
 
   let status: ReviewStatus;
   let reason: ModerationReason | null = null;
@@ -233,7 +233,7 @@ export function moderate(input: ModerationInput, settings: ModerationSettings): 
     [status, reason] = ['pending', 'profanity'];
   } else if (settings.spam_filter_enabled && spam.score >= settings.spam_hold_threshold) {
     [status, reason] = ['pending', 'spam'];
-  } else if (rules?.always_hold_if_author_flagged === true && input.authorFlagged === true) {
+  } else if (rules?.always_hold_if_author_flagged === true && input.authorFlagged) {
     [status, reason] = ['pending', 'other'];
   } else if (settings.auto_publish_mode === 'always') {
     status = 'published';
@@ -258,6 +258,35 @@ export function moderate(input: ModerationInput, settings: ModerationSettings): 
     if (publish) status = 'published';
     else [status, reason] = ['pending', firstFailing ? reasonOf(firstFailing) : 'other'];
   }
+  return { status, reason, evaluated };
+}
+
+export function moderate(input: ModerationInput, settings: ModerationSettings): ModerationResult {
+  const matched = profanityMatches(
+    `${input.title ?? ''} ${input.body ?? ''}`,
+    settings,
+    input.locale,
+  );
+  const spam = settings.spam_filter_enabled ? spamSignals(input) : { score: 0, signals: [] };
+  const { status, reason, evaluated } = decide(
+    {
+      matched,
+      spam,
+      facts: {
+        is_verified_purchase: input.isVerified,
+        rating: input.rating,
+        has_media: input.hasMedia,
+        body_length: (input.body ?? '').length,
+        author_review_count_published: input.authorPublishedCount,
+        is_guest: input.isGuest,
+        locale: input.locale,
+        source: input.source,
+      },
+      authorFlagged: input.authorFlagged === true,
+    },
+    settings,
+  );
+  const has = matched.length > 0;
 
   const masked = status === 'published' && has && settings.profanity_action === 'mask';
   return {

@@ -554,6 +554,48 @@ describe('F14.12 reviews', () => {
     expect(summaries.items[0]?.review_count).toBe(1);
   });
 
+  it('dry-runs proposed moderation settings over recent reviews without changing them', async () => {
+    type Preview = {
+      days: number;
+      total: number;
+      published: number;
+      pending: number;
+      rejected: number;
+      truncated: boolean;
+      changed: number;
+    };
+    const url = '/review-settings/preview-auto-publish';
+    const before = ok<{ version: number }>(await get('/review-settings'));
+    const current = ok<Preview>(await post(url, {}));
+    expect(current.days).toBe(30);
+    expect(current.total).toBeGreaterThan(0);
+    expect(current.published + current.pending + current.rejected).toBe(current.total);
+    expect(current.truncated).toBe(false);
+
+    const never = ok<Preview>(
+      await post(url, { auto_publish_mode: 'never', spam_filter_enabled: false }),
+    );
+    expect(never.published).toBe(0);
+    expect(never.pending).toBe(never.total);
+
+    const always = ok<Preview>(
+      await post(url, {
+        auto_publish_mode: 'always',
+        spam_filter_enabled: false,
+        profanity_filter_enabled: false,
+      }),
+    );
+    // Only a flagged author's review stays held ("always hold flagged authors" is on).
+    expect(always.rejected).toBe(0);
+    expect(always.published).toBeGreaterThan(current.published);
+    expect(always.changed).toBeGreaterThan(0);
+
+    const bad = await post(url, { spam_hold_threshold: 0.8, spam_reject_threshold: 0.2 });
+    expect(bad.status).toBe(422);
+    // Nothing was saved.
+    expect(ok<{ version: number }>(await get('/review-settings')).version).toBe(before.version);
+  });
+
   it('shows staff the product, variant, order and author of a review; filters by category and sorts (F14.13)', async () => {
     const author = await shopper('Nermin', 'Hodžić');
     const number = await buys(author, product(6));
