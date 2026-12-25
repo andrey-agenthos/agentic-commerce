@@ -41,7 +41,7 @@ import { PageSettings } from '../components/page-settings';
 import { PageTranslationForm, translationState } from '../components/page-translation';
 import { PageTypeAttributesDialog } from '../components/page-type-attributes';
 import { contentMessages as m } from '../lib/messages';
-import { assignmentsOf } from '../lib/page-attributes';
+import { assignmentsOf, translatableTexts } from '../lib/page-attributes';
 import {
   changedSettings,
   optionalText as optional,
@@ -348,6 +348,7 @@ function PageEditor({ page, parentTitle }: { page: Page | null; parentTitle: str
           language={languageOf(translating)}
           client={client}
           canWrite={canTranslate}
+          texts={translatableTexts(page, assignments)}
         />
       ) : null}
       {/* Stays mounted in translation mode, so unsaved input of the page is kept. */}

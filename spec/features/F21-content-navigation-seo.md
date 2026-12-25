@@ -1135,7 +1135,7 @@ Starter templates (created attributes, all `attribute_type=page_type`):
 | `page.duplicate` | `id`, `title?`, `slug?`, `include_translations: true` | Page (draft) | `pages:write` | `page.created` | |
 | `page.change_type` | `id`, `target_page_type_id`, `attribute_mapping: [{from_attribute_id, to_attribute_id}]`, `drop_unmapped: bool` | Page | `pages:write` + `page_types:read` | `page.updated` | `ATTRIBUTE_TYPE_INCOMPATIBLE` (input types differ), `CONFIRMATION_REQUIRED` |
 | `page.reorder` | `moves: [{id, sort, parent_page_id?}]` (≤ 250) | `{moved}` | `pages:write` | `page.updated` × n | `PAGE_CYCLE` |
-| `page.translate` | `id`, `locale`, `title?`, `slug?`, `content?`, `excerpt?`, `seo_title?`, `seo_description?`, `status?` | PageTranslation | `pages:write` + F05 `translations:write` | `page.translation.updated` (+ auto redirect if slug changed & published) | `UNIQUE`, `INVALID` |
+| `page.translate` | `id`, `locale`, `title?`, `slug?`, `content?`, `excerpt?`, `seo_title?`, `seo_description?`, `attributes?`, `status?` | PageTranslation | `pages:write` + F05 `translations:write` | `page.translation.updated` (+ auto redirect if slug changed & published) | `UNIQUE`, `INVALID` |
 | `page.preview_token` | `id`, `ttl_s (60–86 400, default 3 600)`, `locale?`, `channel_id?` | `{ token, preview_url (channel storefront_url + path + ?preview_token=…), expires_at }` | `pages:read` | — (audit) | |
 | `page.rotate_preview_secret` | `id` | ok (invalidates tokens) | `pages:write` | | |
 | `rich_text.validate` | `document`, `field_policy (owner field key)` | `{ document (normalized), plaintext, warnings, asset_refs, entity_refs }` | any authenticated admin | | `INVALID` with paths |
@@ -1529,7 +1529,14 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
 - *Order in the dashboard:* **Order pages** (one type picked, or only one there) opens the pages of the type in a dialog, as a tree when the type is hierarchical, with buttons to move up, down, under the page above and one level up. It takes the place of dragging in the list.
 - *Bulk:* `page.bulk_archive` (`pages:publish`) and `page.bulk_set_channels` (`pages:write`: `ids`, `channel_visibility`, `channel_ids`).
 - *Machine translation* of pages belongs to the translation jobs of F05, which need a provider from F24.
-- *Not built:* translation of text attributes of a page.
+
+**F21.12 as built, part 4 (translation of text attributes).**
+
+- *`page.translate`* takes `attributes [{attribute, plain_text | rich_text}]` for texts the page holds; null goes back to the original. A translation passes the same checks as the original (length, allowed blocks). Other input types, unique texts and texts with a pattern are refused (`INVALID`, `not_translatable`), as is a text the page does not hold (`no_value`).
+- The texts have the status of the translation: publishing it publishes all its texts, also those the call does not name.
+- *`translations[]`* of a page has `attributes [{attribute_id, plain_text, rich_text, is_outdated}]`. `is_outdated` of the translation is also true when one of its texts changed in the original.
+- *Storefront:* the values of a page come in the language of the request, the original where there is no published translation.
+- *Dashboard:* the translation mode shows the texts of attributes between the excerpt and the SEO texts, original on the left.
 
 **F21.2 as built (attribute assignment and starters).** Completes the page type part of F21.3's MVP:
 - *Table:* `page_type_attribute` with every §5.2 column.

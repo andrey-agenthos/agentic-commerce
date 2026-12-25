@@ -114,6 +114,16 @@ beforeAll(async () => {
       .update(schema.channel)
       .set({ status: 'active', storefront_base_url: 'https://shop.example.com' })
       .where(sql`${schema.channel.id} = ${channel.uuid}`);
+    await db
+      .insert(schema.environmentLocale)
+      .values([{ locale: 'sr', sort_order: 1 }])
+      .onConflictDoNothing();
+    for (const locale of ['en', 'sr']) {
+      await db
+        .insert(schema.channelLocale)
+        .values({ environment_id: app.env.id, channel_id: channel.uuid, locale })
+        .onConflictDoNothing();
+    }
   });
   editor = await app.seedKey([
     'attributes:read',
@@ -132,6 +142,7 @@ beforeAll(async () => {
     'categories:write',
     'collections:write',
     'brands:write',
+    'translations:write',
   ]);
   const generated = generateToken('publishable', 'live');
   await runInScope({ kind: 'organization', organizationId: app.orgId }, () =>
@@ -530,6 +541,101 @@ describe('storefront (§9.6)', () => {
     expect(
       (await list({ attributes: [{ slug: 'author', values: ['ana-m'] }] })).map((item) => item.id),
     ).toEqual([first.id]);
+  });
+
+  it('translates the texts of attributes (F21.12)', async () => {
+    const attribute = async (name: string, input_type: string, extra: Json = {}) => {
+      const made = await call('POST', '/attribute', {
+        name: uniqueName(name),
+        attribute_type: 'page_type',
+        input_type,
+        ...extra,
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      return made.body['id'] as string;
+    };
+    const lead = await attribute('Lead', 'plain_text');
+    const note = await attribute('Note', 'rich_text');
+    const code = await attribute('Code', 'plain_text', { is_unique: true });
+    const minutes = await attribute('Minutes', 'numeric');
+    const type = (
+      await call('POST', '/page-type', {
+        name: uniqueName('Guide'),
+        slug: 'guide',
+        url_prefix: 'guides',
+        attributes: [lead, note, code, minutes].map((attribute_id) => ({ attribute_id })),
+      })
+    ).body as TypeBody;
+    const doc = (text: string) => ({ blocks: [{ type: 'paragraph', data: { text } }] });
+    const made = await page(type, {
+      slug: 'plan',
+      status: 'published',
+      attributes: [
+        { attribute: lead, plain_text: 'Start slowly' },
+        { attribute: note, rich_text: doc('Drink water') },
+        { attribute: code, plain_text: 'G-1' },
+      ],
+    });
+    const translate = (attributes: Json[], extra: Json = {}) =>
+      call('POST', `/page/${made.id}/translate`, { locale: 'sr', attributes, ...extra });
+    const shown = async (locale: string) => {
+      const found = await store(`/page?slug=plan&page_type=guide&locale=${locale}`);
+      expect(found.status, JSON.stringify(found.body)).toBe(200);
+      return (found.body as PageBody).attributes.map((entry) => entry.values[0]?.name);
+    };
+
+    // A draft is not shown.
+    const draft = await translate(
+      [
+        { attribute: lead, plain_text: 'Počni polako' },
+        { attribute: note, rich_text: doc('Pij vodu') },
+      ],
+      { status: 'draft' },
+    );
+    expect(draft.status, JSON.stringify(draft.body)).toBe(200);
+    expect(draft.body['attributes']).toHaveLength(2);
+    expect(await shown('sr')).toEqual(['Start slowly', 'Drink water', 'G-1']);
+
+    // Publishing the translation publishes its texts, also the ones it does not name.
+    expect((await translate([], { status: 'published' })).status).toBe(200);
+    expect(await shown('sr')).toEqual(['Počni polako', 'Pij vodu', 'G-1']);
+    expect(await shown('en')).toEqual(['Start slowly', 'Drink water', 'G-1']);
+
+    // A text that changed after the translation marks it as outdated; the translation stays.
+    const changed = await call('PATCH', `/page/${made.id}`, {
+      attributes: [{ attribute: lead, plain_text: 'Start very slowly' }],
+    });
+    const [translation] = changed.body['translations'] as Json[];
+    expect(translation).toMatchObject({ is_outdated: true });
+    const texts = translation?.['attributes'] as Json[];
+    expect(texts.find((text) => text['attribute_id'] === lead)).toMatchObject({
+      plain_text: 'Počni polako',
+      is_outdated: true,
+    });
+    expect(texts.find((text) => text['attribute_id'] === note)).toMatchObject({
+      is_outdated: false,
+    });
+    expect(await shown('sr')).toEqual(['Počni polako', 'Pij vodu', 'G-1']);
+
+    // An empty text goes back to the original.
+    expect((await translate([{ attribute: lead, plain_text: null }])).body).toMatchObject({
+      is_outdated: false,
+    });
+    expect(await shown('sr')).toEqual(['Start very slowly', 'Pij vodu', 'G-1']);
+
+    for (const [entry, reason] of [
+      [{ attribute: code, plain_text: 'G-2' }, 'not_translatable'],
+      [{ attribute: minutes, numeric: '4' }, 'not_translatable'],
+    ] as const) {
+      const refused = await translate([entry]);
+      expect(refused.status).toBe(422);
+      expect(errorOf(refused)).toMatchObject({
+        field: 'attributes[0].attribute',
+        details: { reason },
+      });
+    }
+    const wrongKey = await translate([{ attribute: lead, rich_text: doc('x') }]);
+    expect(errorOf(wrongKey)).toMatchObject({ field: 'attributes[0].plain_text' });
   });
 
   it('puts the role attributes in the SEO meta of an article', async () => {

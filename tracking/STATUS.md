@@ -495,7 +495,7 @@ On main and usable, without the parts listed here.
 | Slice | Still missing |
 |---|---|
 | F21.6 Route resolution & auto redirects | Edge export |
-| F21.12 Dashboard: content models & pages | Translation of text attributes; machine translation (needs the translation jobs of F05) |
+| F21.12 Dashboard: content models & pages | Machine translation (needs the translation jobs of F05) |
 
 ### F22 Search and analytics: partly built
 

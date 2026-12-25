@@ -58,12 +58,18 @@ import {
   pageSourceHash,
   pageState,
   presentPages,
+  presentTranslation,
   ptp,
   RESERVED_ROOT_SEGMENTS,
   slugChain,
   withSeoIssues,
 } from './pages.js';
-import { checkRequired, heldBy, refreshPageReferences } from './page-attributes.js';
+import {
+  checkRequired,
+  heldBy,
+  refreshPageReferences,
+  translatedTexts,
+} from './page-attributes.js';
 import type { ContentDependencies } from './ports.js';
 
 // F21 §9.2 pages (slice F21.3, MVP part).
@@ -885,11 +891,18 @@ export function pageHandlers(deps: ContentDependencies) {
         throw uniqueViolation(error, 'slug');
       }
       if (!row) throw new ApiError({ code: 'INTERNAL' });
+      await deps.attributes.translate(
+        { kind: 'page', id: current.id },
+        input.attributes ?? [],
+        { locale: row.locale, status: row.status, translatedBy: row.translated_by },
+        context,
+      );
+      if (input.attributes?.length) fields.push('attributes');
       await writeAudit(deps.audit, context, {
         operation: 'page.translate',
         action: 'update',
         resource: { type: 'page', id: current.id, display: current.title },
-        after: row,
+        after: input.attributes ? { ...row, attributes: input.attributes } : row,
         context: { locale: input.locale },
       });
       await emit(context, 'page.translation.updated', current.id, {
@@ -901,19 +914,8 @@ export function pageHandlers(deps: ContentDependencies) {
         const after = await pathsUnder(environment.id, current.id);
         await redirectMovedPages(context, deps, before, after, 'auto_slug_change');
       }
-      return {
-        locale: row.locale,
-        title: row.title,
-        slug: row.slug,
-        content: row.content,
-        excerpt: row.excerpt,
-        seo_title: row.seo_title,
-        seo_description: row.seo_description,
-        status: row.status,
-        translated_by: row.translated_by,
-        is_outdated: false,
-        updated_at: new Date(row.updated_at).toISOString(),
-      };
+      const texts = await translatedTexts(deps.attributes, [current.id]);
+      return presentTranslation(row, written.source_hash, texts(current.id, row.locale));
     }) satisfies OperationHandler<typeof pageTranslate>,
   };
 

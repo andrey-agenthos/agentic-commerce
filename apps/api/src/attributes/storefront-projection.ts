@@ -63,6 +63,26 @@ export async function valueNames(
   return out;
 }
 
+type TranslatedText = Pick<ValueRow, 'name' | 'plain_text' | 'rich_text' | 'rich_text_plaintext'>;
+
+/** Published translations of the texts owners hold, by value id, in `locale` (§5.13.5, §5.13.6). */
+async function ownedTexts(
+  rows: readonly HeldRow[],
+  locale: string | undefined,
+): Promise<Map<string, TranslatedText>> {
+  const ids = rows.flatMap(({ value }) =>
+    value.value_kind === 'plain_text' || value.value_kind === 'rich_text' ? [value.id] : [],
+  );
+  if (ids.length === 0 || locale === undefined) return new Map();
+  const found = await db.execute<TranslatedText & { id: string }>(
+    sql`select attribute_value_id as id, name, plain_text, rich_text, rich_text_plaintext
+      from attribute_value_translation
+      where attribute_value_id = any(${uuidArray(ids)}) and lower(locale) = ${locale.toLowerCase()}
+        and status = 'published' and name is not null`,
+  );
+  return new Map(found.rows.map((row) => [row.id, row]));
+}
+
 /** Translated names and help texts of attributes, by attribute id. */
 export async function attributeTexts(
   attributeIds: readonly string[],
@@ -131,6 +151,7 @@ type Projector = {
   deps: AttributeDependencies;
   options: StorefrontOptions;
   names: Map<string, string>;
+  texts: Map<string, TranslatedText>;
   assets: Map<
     string,
     { url: string; width: number | null; height: number | null; alt: string | null }
@@ -201,15 +222,19 @@ export function elementOf(
         name,
         boolean: value.boolean_value === true,
       };
-    case 'plain_text':
-      return { slug: null, name: value.name, plain_text: value.plain_text };
-    case 'rich_text':
+    case 'plain_text': {
+      const text = projector.texts.get(value.id) ?? value;
+      return { slug: null, name: text.name, plain_text: text.plain_text };
+    }
+    case 'rich_text': {
+      const text = projector.texts.get(value.id) ?? value;
       return {
         slug: null,
-        name: value.name,
-        rich_text: value.rich_text,
-        plaintext: value.rich_text_plaintext,
+        name: text.name,
+        rich_text: text.rich_text,
+        plaintext: text.rich_text_plaintext,
       };
+    }
     case 'numeric': {
       const numeric = numericElement(attribute, value, projector.options);
       return { slug: null, name: numeric.display, numeric };
@@ -267,6 +292,7 @@ export async function prepare(
     rows.map((row) => row.value.id),
     options.locale,
   );
+  const texts = await ownedTexts(rows, options.locale);
   const delivery = new DatabaseAssetDelivery();
   const swatchIds = rows.flatMap((row) =>
     row.value.swatch_asset_id ? [row.value.swatch_asset_id] : [],
@@ -330,7 +356,7 @@ export async function prepare(
       }
     }
   }
-  return { deps, options, names, assets, files, references };
+  return { deps, options, names, texts, assets, files, references };
 }
 
 /** `AttributeAssignmentOutput[]` of the owner for the storefront (§9.1), in the type's order. */

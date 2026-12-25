@@ -33,6 +33,8 @@ import {
   uuidArray,
   type AllowedAttribute,
   type OwnerInfo,
+  type OwnerKind,
+  type OwnerRef,
 } from './assignment-store.js';
 import { saveOwnedValue } from './owned.js';
 import type { AttributeDependencies } from './ports.js';
@@ -48,6 +50,7 @@ import {
   storefrontAttributesOf,
   storefrontSelectionOf,
 } from './storefront-projection.js';
+import { textTranslationsOf, translateTexts, type TextTranslation } from './text-translations.js';
 import { canonical } from './validation/decimal.js';
 import { OWNED_TYPES, validateOwnedValue, type ValidatedValue } from './validation/validate.js';
 import { insertChoiceValues, MAX_VALUES_PER_ATTRIBUTE } from './values.js';
@@ -616,6 +619,21 @@ export class DatabaseAttributeAssignments implements AttributeAssignments {
             : [];
         }),
     }));
+  }
+
+  /** The texts an owner holds, in another language (§5.13.5, §5.13.6). */
+  translate(
+    owner: OwnerRef,
+    entries: readonly AttributeEntry[],
+    into: Parameters<typeof translateTexts>[3],
+    context: OperationContext,
+  ): Promise<void> {
+    return translateTexts(this.deps, owner, entries, into, context);
+  }
+
+  /** The translated texts the owners hold, drafts included. */
+  translations(kind: OwnerKind, ownerIds: readonly string[]): Promise<TextTranslation[]> {
+    return textTranslationsOf(kind, ownerIds);
   }
 
   /** Which products, pages, categories… the reference attributes of the owners name. */
