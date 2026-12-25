@@ -181,8 +181,12 @@ export const seoAuditIssues = registry.define({
   kind: 'list',
   title: 'List SEO audit issues',
   summary:
-    'The current audit issues. Filter by code, severity, status, entity_type, channel_id, locale (eq, in); open issues by default sort by severity then code. `search` matches the entity label. `group_by: code` answers `groups` (how many issues each check has, with the same filter and search) and no items.',
-  input: listInput().extend({ group_by: z.enum(['code']).optional() }),
+    'The current audit issues. Filter by code, severity, status, entity_type, channel_id, locale (eq, in); open issues by default sort by severity then code. `search` matches the entity label and `entity` keeps the issues of one item (`pag_…`, `prd_…`). `group_by: code` answers `groups` (how many issues each check has, with the same filter and search) and no items.',
+  input: listInput().extend({
+    group_by: z.enum(['code']).optional(),
+    /** The issues of one item, by its id. */
+    entity: z.string().min(1).max(100).optional(),
+  }),
   output: listOutput(SeoAuditIssueSchema).extend({
     groups: z
       .array(

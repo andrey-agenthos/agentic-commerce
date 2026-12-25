@@ -1,5 +1,6 @@
 import {
   PAGE_STATE_VALUES,
+  pageBulkArchive,
   pageBulkDelete,
   pageBulkPublish,
   pageBulkUnpublish,
@@ -14,8 +15,9 @@ import type {
   ListDefinition,
   ListRow,
 } from '../../../shared/list';
-import { BulkPagesDialog } from '../components/bulk-pages-dialog';
+import { BulkChannelsDialog, BulkPagesDialog } from '../components/bulk-pages-dialog';
 import { PageChannels } from '../components/page-channels';
+import { PageIssues } from '../components/page-issues';
 import { contentMessages as m } from './messages';
 
 type PageRow = Page & ListRow;
@@ -121,6 +123,13 @@ export function pagesList({
             ?.display_value ?? null,
       })),
     { key: 'path', label: m.pages.columns.path, type: 'text', default: true },
+    {
+      key: 'seo_issues',
+      label: m.pages.columns.seo,
+      type: 'custom',
+      default: true,
+      render: (row) => <PageIssues issues={(row as PageRow).seo_issues ?? null} />,
+    },
     {
       key: 'channel_ids',
       label: m.pages.columns.channels,
@@ -242,6 +251,22 @@ export function pagesList({
         dialog: (props) => (
           <BulkPagesDialog {...props} action="unpublish" operation={pageBulkUnpublish} />
         ),
+      },
+      {
+        key: 'archive',
+        label: m.pages.bulk.archive,
+        permission: 'pages:publish',
+        idsOnly: true,
+        dialog: (props) => (
+          <BulkPagesDialog {...props} action="archive" operation={pageBulkArchive} />
+        ),
+      },
+      {
+        key: 'channels',
+        label: m.pages.bulk.channels,
+        permission: 'pages:write',
+        idsOnly: true,
+        dialog: (props) => <BulkChannelsDialog {...props} channels={channels} />,
       },
       {
         key: 'delete',

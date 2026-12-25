@@ -12,6 +12,7 @@ import {
   pageList,
   pagePreviewToken,
   pagePublish,
+  pageReorder,
   pageRestore,
   pageRotatePreviewSecret,
   pageTranslate,
@@ -24,8 +25,10 @@ import {
   pageTypeReorderAttributes,
   pageTypeUnassignAttributes,
   pageTypeUpdate,
+  pageBulkArchive,
   pageBulkDelete,
   pageBulkPublish,
+  pageBulkSetChannels,
   pageBulkUnpublish,
   pageUnpublish,
   pageUpdate,
@@ -76,14 +79,16 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import type { Redis } from 'ioredis';
+import type { z } from 'zod';
 import { AUDIT_WRITER } from '../audit/ports.js';
-import { OperationHandlers } from '../gateway/handlers.js';
+import { OperationHandlers, type OperationContext } from '../gateway/handlers.js';
 import { SERVER_MESSAGES } from '../i18n/i18n.module.js';
 import type { ServerMessages } from '../i18n/server-messages.js';
 import { OperationStorefrontReads } from '../layouts/storefront-reads.js';
 import { menuHandlers } from './menu.handlers.js';
 import { pagePreviewHandlers, previewedPage } from './page-preview.js';
 import { pageHandlers } from './page.handlers.js';
+import { findPage } from './pages.js';
 import { AttributeReader } from './page-type-attributes.js';
 import { pageTypeHandlers } from './page-type.handlers.js';
 import {
@@ -211,7 +216,10 @@ export class ContentModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(pageUnpublish, pages.unpublish);
     this.handlers.implement(pageBulkPublish, pages.bulkPublish);
     this.handlers.implement(pageBulkUnpublish, pages.bulkUnpublish);
+    this.handlers.implement(pageBulkArchive, pages.bulkArchive);
+    this.handlers.implement(pageBulkSetChannels, pages.bulkSetChannels);
     this.handlers.implement(pageBulkDelete, pages.bulkDelete);
+    this.handlers.implement(pageReorder, pages.reorder);
     this.handlers.implement(pageDelete, pages.delete);
     this.handlers.implement(pageRestore, pages.restore);
     this.handlers.implement(pageTranslate, pages.translate);
@@ -272,15 +280,24 @@ export class ContentModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     const fixes = seoFixHandlers(this.handlers, storefrontRedirects.debugRoute);
     this.handlers.implement(contentRouteDebug, fixes.routeDebug);
     this.handlers.implement(seoFixIssues, fixes.fixIssues);
-    const meta = seoMetaHandlers({
-      handlers: this.handlers,
-      reads: new OperationStorefrontReads(this.handlers),
-      page: (input, context) =>
-        storefront.get(storefrontPageGetOp.input.parse(input), {
+    // The dashboard previews a page by its id, whatever its status.
+    const anyPage = storefrontPageHandlers(this.deps.attributes, (environmentId, _, id) =>
+      findPage(environmentId, id),
+    );
+    const read =
+      (get: typeof storefront.get) =>
+      (input: z.input<typeof storefrontPageGetOp.input>, context: OperationContext) =>
+        get(storefrontPageGetOp.input.parse(input), {
           ...context,
           operation: storefrontPageGetOp.name,
           response: { append: () => undefined },
-        }),
+        });
+    const meta = seoMetaHandlers({
+      handlers: this.handlers,
+      reads: new OperationStorefrontReads(this.handlers),
+      page: read(storefront.get),
+      anyPage: (input, context) =>
+        read(anyPage.get)({ ...input, preview_token: input.id }, context),
     });
     this.handlers.implement(storefrontSeoMeta, meta.meta);
     this.handlers.implement(seoSettingsPreviewTitle, meta.previewTitle);

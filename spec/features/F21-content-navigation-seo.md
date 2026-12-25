@@ -1134,7 +1134,7 @@ Starter templates (created attributes, all `attribute_type=page_type`):
 | `page.bulk_publish` / `page.bulk_unpublish` / `page.bulk_delete` | `ids[≤100]` | per-item | as single | per item | per item |
 | `page.duplicate` | `id`, `title?`, `slug?`, `include_translations: true` | Page (draft) | `pages:write` | `page.created` | |
 | `page.change_type` | `id`, `target_page_type_id`, `attribute_mapping: [{from_attribute_id, to_attribute_id}]`, `drop_unmapped: bool` | Page | `pages:write` + `page_types:read` | `page.updated` | `ATTRIBUTE_TYPE_INCOMPATIBLE` (input types differ), `CONFIRMATION_REQUIRED` |
-| `page.reorder` | `moves: [{id, sort, parent_page_id?}]` | ok | `pages:write` | `page.updated` × n | `PAGE_CYCLE` |
+| `page.reorder` | `moves: [{id, sort, parent_page_id?}]` (≤ 250) | `{moved}` | `pages:write` | `page.updated` × n | `PAGE_CYCLE` |
 | `page.translate` | `id`, `locale`, `title?`, `slug?`, `content?`, `excerpt?`, `seo_title?`, `seo_description?`, `status?` | PageTranslation | `pages:write` + F05 `translations:write` | `page.translation.updated` (+ auto redirect if slug changed & published) | `UNIQUE`, `INVALID` |
 | `page.preview_token` | `id`, `ttl_s (60–86 400, default 3 600)`, `locale?`, `channel_id?` | `{ token, preview_url (channel storefront_url + path + ?preview_token=…), expires_at }` | `pages:read` | — (audit) | |
 | `page.rotate_preview_secret` | `id` | ok (invalidates tokens) | `pages:write` | | |
@@ -1511,14 +1511,25 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
 - *Content model:* its dialog has an attributes button with the count. The attributes dialog lists them with group, required (as the attribute, yes, no), the role of §5.1.1 (only roles that fit the input type), filter in the shop, order and remove. An attribute is added from the list or created in place. Every change saves at once. Removing one that pages hold values of asks first, with the number of pages.
 - *Translation mode:* the language in the header (`?locale=`) switches the editor to a translation: the original on the left, the translated title, slug, content, excerpt and SEO texts on the right, with **Copy the original** per field. It saves as a draft or published (`page.translate`, `translations:write`) and shows when the original changed since. The page itself keeps its unsaved input; an unsaved translation asks before the language changes.
 - *Visibility:* a card with the publication date, the take-down date, the channels and, for hierarchical models, the parent page. **Publish** uses a saved date ahead (scheduled), otherwise publishes now. The sharing image and the canonical URL are with the SEO fields. A save sends only the settings that changed. The settings are cards under the content, not a sidebar.
-- *Not built:* translation of text attributes of a page (F06 translates choices only), machine translation, keywords, structured data overrides, metadata and the snippet preview.
+- The rest is in part 3.
 
 **F21.12 as built, part 2 (pages list, §12.3).**
 
 - *`page.list`:* `state` takes several states, `channel` (id or slug, several with a comma) keeps the pages shown in a channel, `missing_translation` takes languages (pages without a text in at least one of them), `has_audit_issues` follows the open issues of the SEO audit. The filter also takes `published_at` and `parent_page_id`.
 - *Bulk:* `page.bulk_publish`, `page.bulk_unpublish` (`pages:publish`) and `page.bulk_delete` (`pages:delete`) take up to 100 ids and answer `{done, errors [{id, code, message}]}`; every page is on its own. A page with children that are not selected is refused with `CONFIRMATION_REQUIRED`; children in the selection go first.
 - *Dashboard:* a tab with the count per page type. With one type picked, the list has the columns and filters of its attributes (`is_list_column`; `is_filterable` for choices, yes/no and references). More columns: published, channels, languages. More filters: type, status, published, updated, missing translation, SEO issues, hidden from search engines. Bulk actions name the refused pages with the reason.
-- *Not built:* the SEO dot per row, the tree and manual order (`page.reorder`), bulk archive, bulk channels, export (F23).
+- The export of pages comes with F23. The rest is in part 3.
+
+**F21.12 as built, part 3 (search preview, order, more bulk actions).**
+
+- *Search preview:* the SEO card shows the page as a search result with the title template applied to the unsaved texts. `seo_settings.preview_title` previews a page whatever its status and takes `draft {title, excerpt, seo_title, seo_description}`. It counts characters (about 60 and 160 are shown), not pixels, and uses the first channel. Without `seo:read`, and on a new page, the texts are shown without the template.
+- *Open issues:* the SEO card lists the open issues of the last audit (`seo_audit.issues` takes `entity`, the id of one item). `page.get` and `page.list` answer `seo_issues {error, warning, info}`, null before the first audit; the pages list shows it as a colored pill.
+- *More fields:* keywords, structured data as a JSON object, public and private metadata. The structured data of a page is merged into its generated JSON-LD (§8.8): its keys win, objects are merged, lists replaced.
+- *`page.reorder`:* `moves [{id, sort, parent_page_id?}]`, up to 250, all or nothing, applied in the given order; answers `{moved}`. Each move is a `page.update` (event, audit, redirects). A move that takes the pages under it below level five is `PAGE_DEPTH_EXCEEDED`, also in `page.update`.
+- *Order in the dashboard:* **Order pages** (one type picked, or only one there) opens the pages of the type in a dialog, as a tree when the type is hierarchical, with buttons to move up, down, under the page above and one level up. It takes the place of dragging in the list.
+- *Bulk:* `page.bulk_archive` (`pages:publish`) and `page.bulk_set_channels` (`pages:write`: `ids`, `channel_visibility`, `channel_ids`).
+- *Machine translation* of pages belongs to the translation jobs of F05, which need a provider from F24.
+- *Not built:* translation of text attributes of a page.
 
 **F21.2 as built (attribute assignment and starters).** Completes the page type part of F21.3's MVP:
 - *Table:* `page_type_attribute` with every §5.2 column.
@@ -1586,7 +1597,7 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
 - *Deferred:*
   - `ProductGroup` with `hasVariant`, product breadcrumbs (F07 exposes no primary category), reviews in the JSON-LD, `shippingDetails`, `hasMerchantReturnPolicy`.
   - The `ItemList` of category and collection pages.
-  - `HowTo`, `structured_data_overrides`.
+  - `HowTo`.
   - `hreflang_groups`, the hosted XML.
 
 **F21.7 as built, MVP part (phase 1B).** Menus without F21.4:

@@ -405,4 +405,44 @@ describe('SEO meta (F21.8)', () => {
     expect(preview.status, JSON.stringify(preview.body)).toBe(200);
     expect(preview.body).toMatchObject({ title: 'Buy Runner at Shop', length: 18 });
   });
+
+  it('previews a draft page with texts that are not saved (§12.4)', async () => {
+    const type = (await post('/page-type', { name: uniqueName('Snippet'), url_prefix: 'snip' }))
+      .body['id'] as string;
+    const draft = await post('/page', { page_type_id: type, title: 'Care', excerpt: 'Wash cold.' });
+    const preview = async (texts?: Json) => {
+      const out = await post('/seo-settings/preview-title', {
+        entity: { type: 'page', id: draft.body['id'] },
+        channel_id: pl.id,
+        template: '{title} | {store_name}',
+        ...(texts === undefined ? {} : { draft: texts }),
+      });
+      expect(out.status, JSON.stringify(out.body)).toBe(200);
+      return out.body;
+    };
+    expect(await preview()).toMatchObject({
+      title: 'Care | Shop',
+      description: 'Wash cold.',
+    });
+    expect(
+      await preview({ title: 'Care guide', seo_title: '', seo_description: 'How to wash it.' }),
+    ).toMatchObject({ title: 'Care guide | Shop', description: 'How to wash it.' });
+  });
+
+  it('lets the structured data of a page win over the generated one (§8.8)', async () => {
+    const type = (await post('/page-type', { name: uniqueName('Contact'), url_prefix: 'reach' }))
+      .body['id'] as string;
+    const made = await post('/page', {
+      page_type_id: type,
+      title: 'Contact',
+      status: 'published',
+      structured_data_overrides: { '@type': 'ContactPage', about: { '@type': 'Thing', name: 'X' } },
+    });
+    const meta = (await store(`/seo/meta?type=page&id=${String(made.body['id'])}&channel=${pl.id}`))
+      .body as unknown as Meta;
+    expect(ldOf(meta, 'ContactPage')).toMatchObject({
+      name: 'Contact',
+      about: { '@type': 'Thing', name: 'X' },
+    });
+  });
 });

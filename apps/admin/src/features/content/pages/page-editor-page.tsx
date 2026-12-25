@@ -10,7 +10,7 @@ import {
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
-import { Controller, useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch, type Control } from 'react-hook-form';
 import {
   AttributeRenderer,
   attributeGroupsQuery,
@@ -20,9 +20,10 @@ import {
 } from '../../attributes';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { attributeEntries, sendAttributes, withDraft } from '../../products';
-import { CheckboxField, Field } from '../../../shared/form';
+import { WriteScope } from '../../../shared/access';
+import { Card, checkEntries, Field, MetadataEditor } from '../../../shared/form';
 import { useT } from '../../../shared/i18n';
-import { ImageField, RichTextEditor } from '../../../shared/inputs';
+import { RichTextEditor } from '../../../shared/inputs';
 import {
   Button,
   ConfirmDialog,
@@ -35,6 +36,7 @@ import {
 } from '../../../shared/ui';
 import { pageAttributesQuery, pageQuery, pageTypesQuery } from '../api/queries';
 import { PagePreviewDialog } from '../components/page-preview';
+import { PageSeo } from '../components/page-seo';
 import { PageSettings } from '../components/page-settings';
 import { PageTranslationForm, translationState } from '../components/page-translation';
 import { PageTypeAttributesDialog } from '../components/page-type-attributes';
@@ -178,6 +180,10 @@ function PageEditor({ page, parentTitle }: { page: Page | null; parentTitle: str
     ) {
       setShowErrors(true);
       setProblem(t(m.editor.attributes.invalid));
+      return;
+    }
+    if (!checkEntries(values.metadata).ok || !checkEntries(values.private_metadata).ok) {
+      setProblem(t(m.editor.metadata.invalid));
       return;
     }
     const entries = attributeEntries(assignments, values.attributes, held);
@@ -463,48 +469,28 @@ function PageEditor({ page, parentTitle }: { page: Page | null; parentTitle: str
           canWrite={canWrite}
           canPublish={canSchedule}
         />
-        <h2 className="text-sm font-semibold">{t(m.editor.seo)}</h2>
-        <Field id="page-seo-title" label={t(m.editor.seoTitle)}>
-          <Input id="page-seo-title" disabled={!canWrite} {...register('seo_title')} />
-        </Field>
-        <Field id="page-seo-description" label={t(m.editor.seoDescription)}>
-          <Textarea
-            id="page-seo-description"
-            rows={2}
-            disabled={!canWrite}
-            {...register('seo_description')}
-          />
-        </Field>
-        <Controller
+        <PageSeo
           control={control}
-          name="og_image"
-          render={({ field }) => (
-            <ImageField
-              label={t(m.editor.ogImage)}
-              help={t(m.editor.ogImageHint)}
-              client={client}
-              value={field.value}
-              onChange={field.onChange}
-              disabled={!canWrite}
-              minWidth={600}
-              minHeight={315}
+          client={client}
+          page={page}
+          channels={context.channels}
+          canReadSeo={can(context.permissions, 'seo:read')}
+          canWrite={canWrite}
+        />
+        <WriteScope writePermission="pages:write">
+          <Card title={t(m.editor.metadata.title)}>
+            <MetadataEditor
+              control={control as unknown as Control}
+              name="metadata"
+              label={m.editor.metadata.open}
             />
-          )}
-        />
-        <Field id="page-canonical" label={t(m.editor.canonical)} hint={t(m.editor.canonicalHint)}>
-          <Input
-            id="page-canonical"
-            className="num"
-            disabled={!canWrite}
-            {...register('canonical_url')}
-          />
-        </Field>
-        <CheckboxField
-          control={control}
-          name="noindex"
-          label={t(m.editor.noindex)}
-          disabled={!canWrite}
-        />
+            <MetadataEditor
+              control={control as unknown as Control}
+              name="private_metadata"
+              label={m.editor.metadata.internal}
+            />
+          </Card>
+        </WriteScope>
       </form>
       {type !== undefined && editingType ? (
         <PageTypeAttributesDialog

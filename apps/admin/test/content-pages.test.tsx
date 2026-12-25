@@ -84,6 +84,21 @@ const PAGE_ROW = {
   updated_at: '2026-01-01T00:00:00.000Z',
 };
 
+const ISSUE = {
+  id: 'sai_1',
+  code: 'MISSING_META_DESCRIPTION',
+  severity: 'warning',
+  entity: { type: 'page', id: 'pag_1', label: 'Delivery' },
+  channel_id: null,
+  locale: null,
+  details: {},
+  status: 'open',
+  ignored_reason: null,
+  first_seen_at: '2026-01-01T00:00:00.000Z',
+  last_seen_at: '2026-01-01T00:00:00.000Z',
+  resolved_at: null,
+};
+
 const LIST = (items: unknown[]) => ({
   items,
   page_info: {
@@ -96,15 +111,26 @@ const LIST = (items: unknown[]) => ({
   total_count_is_estimate: false,
 });
 
-function render(path: string, permissions: string[]) {
+function render(
+  path: string,
+  permissions: string[],
+  { rows = [PAGE_ROW], type = TYPE }: { rows?: unknown[]; type?: unknown } = {},
+) {
   const sent: { url: string; method: string; body: unknown }[] = [];
   const view = renderDashboard(path, {
     permissions,
     handle: (url, init) => {
-      if (!url.startsWith('/env/api/page')) return undefined;
       const method = init?.method ?? 'GET';
+      if (url.includes('/seo-settings/preview-title')) {
+        const { draft } = JSON.parse(init?.body as string) as { draft: { title: string } };
+        return json(200, { title: `${draft.title} | Demo`, description: null, length: 15 });
+      }
+      if (url.includes('/seo-audit/issues')) return json(200, LIST([ISSUE]));
+      if (!url.startsWith('/env/api/page')) return undefined;
       if (method !== 'GET') {
         sent.push({ url, method, body: init?.body ? JSON.parse(init.body as string) : null });
+        if (url.includes('/bulk-')) return json(200, { done: 1, errors: [] });
+        if (url.endsWith('/reorder')) return json(200, { moved: 2 });
         if (url.includes('/install-starter'))
           return json(200, { created: [TYPE], skipped: [], attributes_created: [] });
         if (url.includes('/preview-token'))
@@ -117,11 +143,11 @@ function render(path: string, permissions: string[]) {
           return json(200, { ...PAGE_ROW, status: 'published', state: 'published', version: 3 });
         return json(method === 'POST' ? 201 : 200, { ...PAGE_ROW, id: 'pag_2', title: 'Returns' });
       }
-      if (url.startsWith('/env/api/page-type')) return json(200, LIST([TYPE]));
-      if (/\/page\/pag_1/.test(url)) return json(200, PAGE_ROW);
+      if (url.startsWith('/env/api/page-type')) return json(200, LIST([type]));
+      if (/\/page\/pag_1/.test(url)) return json(200, rows[0]);
       if (/\/page\/pag_2/.test(url))
         return json(200, { ...PAGE_ROW, id: 'pag_2', title: 'Returns' });
-      return json(200, LIST([PAGE_ROW]));
+      return json(200, LIST(rows));
     },
   });
   return { ...view, sent };
@@ -183,6 +209,99 @@ describe('pages (F21.3)', () => {
     render(`${BASE}/pages/pag_1`, ['pages:read', 'pages:write', 'page_types:read']);
     expect(await screen.findByDisplayValue('Delivery')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
+  });
+
+  it('shows the search result with the title template and unsaved texts (§12.4)', async () => {
+    const user = userEvent.setup();
+    render(`${BASE}/pages/pag_1`, [...ALL, 'seo:read']);
+    const snippet = await screen.findByRole('region', { name: 'Preview of the search result' });
+    expect(await within(snippet).findByText('Delivery | Demo')).toBeTruthy();
+    await user.type(screen.getByLabelText('Title'), ' times');
+    expect(await within(snippet).findByText('Delivery times | Demo')).toBeTruthy();
+  });
+
+  it('saves keywords, structured data and metadata', async () => {
+    const user = userEvent.setup();
+    const view = render(`${BASE}/pages/pag_1`, ALL);
+    await user.type(
+      await screen.findByLabelText('Keywords (separated by commas)'),
+      'post, courier',
+    );
+    const structured = screen.getByLabelText('Structured data (JSON)');
+    await user.type(structured, 'nothing');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText('Enter a JSON object: names and values in braces.'),
+    ).toBeTruthy();
+    expect(view.sent).toEqual([]);
+    await user.clear(structured);
+    await user.click(structured);
+    await user.paste('{"@type": "ContactPage"}');
+    const open = within(screen.getByRole('group', { name: 'Public metadata' }));
+    await user.click(open.getByRole('button', { name: 'Add row' }));
+    await user.type(open.getByLabelText('Key'), 'layout');
+    await user.type(open.getByLabelText('Value'), 'wide');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(view.sent[0]?.body).toMatchObject({
+        seo_keywords: ['post', 'courier'],
+        structured_data_overrides: { '@type': 'ContactPage' },
+        metadata: { layout: 'wide' },
+      });
+    });
+    expect(view.sent[0]?.body).not.toHaveProperty('private_metadata');
+  });
+
+  it('shows the open SEO issues of a page and in the list', async () => {
+    const audited = { ...PAGE_ROW, seo_issues: { error: 0, warning: 1, info: 0 } };
+    const view = render(`${BASE}/pages`, [...ALL, 'seo:read'], { rows: [audited] });
+    expect(await screen.findByText('1 open issue')).toBeTruthy();
+    await view.router.navigate({ to: `${BASE}/pages/pag_1` as never });
+    const issues = await screen.findByRole('list', { name: 'Open SEO issues' });
+    expect(within(issues).getByText('No meta description')).toBeTruthy();
+  });
+
+  it('orders pages and puts one under another (§12.3)', async () => {
+    const user = userEvent.setup();
+    const view = render(`${BASE}/pages`, ALL, {
+      type: { ...TYPE, is_hierarchical: true },
+      rows: [
+        PAGE_ROW,
+        { ...PAGE_ROW, id: 'pag_2', title: 'Returns', sort: 1 },
+        { ...PAGE_ROW, id: 'pag_3', title: 'Costs', sort: 2 },
+      ],
+    });
+    await user.click(await screen.findByRole('button', { name: 'Order pages' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Order: Information page' }));
+    await user.click(await dialog.findByRole('button', { name: 'Move Costs up' }));
+    await user.click(dialog.getByRole('button', { name: 'Move Returns under the page above' }));
+    await user.click(dialog.getByRole('button', { name: 'Save order' }));
+    await waitFor(() => {
+      expect(view.sent[0]).toMatchObject({
+        url: '/env/api/page/reorder',
+        body: {
+          moves: [
+            { id: 'pag_3', sort: 1 },
+            { id: 'pag_2', sort: 0, parent_page_id: 'pag_3' },
+          ],
+        },
+      });
+    });
+  });
+
+  it('sets the channels of selected pages', async () => {
+    const user = userEvent.setup();
+    const view = render(`${BASE}/pages`, ALL);
+    await user.click(await screen.findByRole('checkbox', { name: /Delivery/ }));
+    await user.click(screen.getByRole('button', { name: 'Set channels' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Channels of 1 page' }));
+    await user.click(dialog.getByRole('button', { name: 'Set channels' }));
+    await waitFor(() => {
+      expect(view.sent[0]).toMatchObject({
+        url: '/env/api/page/bulk-set-channels',
+        body: { ids: ['pag_1'], channel_visibility: 'all' },
+      });
+    });
   });
 
   it('lists content models', async () => {

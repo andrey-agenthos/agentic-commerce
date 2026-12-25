@@ -469,6 +469,92 @@ describe('pages (F21 §9.2)', () => {
     });
     expect(await ids({ has_audit_issues: true })).toEqual(sorted(live));
     expect(await ids({ has_audit_issues: false })).toEqual(sorted(draft, german));
+    const counted = async (id: string) =>
+      (await app.call(publisher, 'GET', `/page/${id}`)).body['seo_issues'];
+    expect(await counted(live.id)).toEqual({ error: 0, warning: 0, info: 1 });
+    expect(await counted(draft.id)).toEqual({ error: 0, warning: 0, info: 0 });
+  });
+
+  it('orders pages and moves them under each other, all or nothing (§9.2)', async () => {
+    const type = await pageType({
+      name: uniqueName('Guide'),
+      url_prefix: 'guide',
+      is_hierarchical: true,
+      nested_urls: true,
+    });
+    const make = async (title: string, parent?: string) =>
+      (
+        await app.call(publisher, 'POST', '/page', {
+          page_type_id: type.id,
+          title,
+          ...(parent === undefined ? {} : { parent_page_id: parent }),
+        })
+      ).body as PageBody;
+    const [one, two, three] = [await make('One'), await make('Two'), await make('Three')];
+    const reorder = (moves: Json[]) => app.call(editor, 'POST', '/page/reorder', { moves });
+    const read = async (id: string) => (await app.call(editor, 'GET', `/page/${id}`)).body;
+
+    const moved = await reorder([
+      { id: three.id, sort: 0 },
+      { id: one.id, sort: 1 },
+      { id: two.id, sort: 0, parent_page_id: one.id },
+    ]);
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect(moved.body).toEqual({ moved: 3 });
+    expect(await read(two.id)).toMatchObject({ parent_page_id: one.id, path: '/guide/one/two' });
+    const listed = await app.call(
+      editor,
+      'GET',
+      `/page?sort=${encodeURIComponent('[{"field":"sort","direction":"asc"}]')}&filter=${encodeURIComponent(
+        JSON.stringify({
+          and: [{ page_type_id: { eq: type.id } }, { parent_page_id: { is_null: true } }],
+        }),
+      )}`,
+    );
+    expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+    expect((listed.body['items'] as { id: string }[]).map((item) => item.id)).toEqual([
+      three.id,
+      one.id,
+    ]);
+
+    const cycle = await reorder([
+      { id: three.id, sort: 9 },
+      { id: one.id, sort: 0, parent_page_id: two.id },
+    ]);
+    expect(errorOf(cycle)).toMatchObject({ code: 'PAGE_CYCLE', field: 'moves[1].parent_page_id' });
+    expect(await read(three.id)).toMatchObject({ sort: 0 });
+
+    // One › two would be at levels five and six.
+    let deep = await make('Level 1');
+    for (const level of [2, 3, 4]) deep = await make(`Level ${String(level)}`, deep.id);
+    const tooDeep = await reorder([{ id: one.id, sort: 0, parent_page_id: deep.id }]);
+    expect(errorOf(tooDeep)).toMatchObject({ code: 'PAGE_DEPTH_EXCEEDED' });
+  });
+
+  it('archives pages and sets their channels in bulk', async () => {
+    const live = await page({ title: uniqueName('Archived'), status: 'published' });
+    const draft = await page({ title: uniqueName('Channels') });
+    const archive = { ids: [live.id] };
+    expect((await app.call(editor, 'POST', '/page/bulk-archive', archive)).status).toBe(403);
+    expect((await app.call(publisher, 'POST', '/page/bulk-archive', archive)).body).toEqual({
+      done: 1,
+      errors: [],
+    });
+    expect((await app.call(editor, 'GET', `/page/${live.id}`)).body).toMatchObject({
+      state: 'archived',
+    });
+    const channels = (body: Json) =>
+      app.call(editor, 'POST', '/page/bulk-set-channels', { ids: [draft.id], ...body });
+    expect(
+      (await channels({ channel_visibility: 'selected', channel_ids: [de.id] })).body,
+    ).toMatchObject({ done: 1 });
+    expect((await app.call(editor, 'GET', `/page/${draft.id}`)).body).toMatchObject({
+      channel_visibility: 'selected',
+      channel_ids: [de.id],
+    });
+    expect(
+      (await channels({ channel_visibility: 'selected', channel_ids: [] })).body,
+    ).toMatchObject({ done: 0, errors: [{ id: draft.id, code: 'REQUIRED' }] });
   });
 
   it('publishes, unpublishes and trashes pages in bulk, each on its own (§9.2)', async () => {

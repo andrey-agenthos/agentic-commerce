@@ -323,6 +323,43 @@ export async function presentPages(
   return out;
 }
 
+/** The open issues of the SEO audit per page (§12.3); null until an audit has finished. */
+export async function withSeoIssues(environmentId: string, pages: Page[]): Promise<Page[]> {
+  if (pages.length === 0) return pages;
+  const [audited] = await db
+    .select({ id: schema.seoAuditRun.id })
+    .from(schema.seoAuditRun)
+    .where(
+      and(
+        eq(schema.seoAuditRun.environment_id, environmentId),
+        eq(schema.seoAuditRun.status, 'completed'),
+      ),
+    )
+    .limit(1);
+  if (!audited) return pages.map((page) => ({ ...page, seo_issues: null }));
+  const ids = pages.flatMap((page) => decodePublicId('pag', page.id) ?? []);
+  const issue = schema.seoAuditIssue;
+  const rows = await db
+    .select({ id: issue.entity_id, severity: issue.severity, n: sql<string>`count(*)::text` })
+    .from(issue)
+    .where(
+      and(
+        eq(issue.environment_id, environmentId),
+        eq(issue.entity_type, 'page'),
+        eq(issue.status, 'open'),
+        inArray(issue.entity_id, ids),
+      ),
+    )
+    .groupBy(issue.entity_id, issue.severity);
+  return pages.map((page) => {
+    const counts = { error: 0, warning: 0, info: 0 };
+    for (const row of rows) {
+      if (pag(row.id) === page.id) counts[row.severity] = Number(row.n);
+    }
+    return { ...page, seo_issues: counts };
+  });
+}
+
 /** §10.1 page snapshot: no translations, warnings or private metadata; big content dropped. */
 export async function pageSnapshot(attributes: PageAttributes, row: PageRow) {
   const [presented] = await presentPages(attributes, [row]);

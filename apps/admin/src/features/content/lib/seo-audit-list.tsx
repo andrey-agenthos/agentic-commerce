@@ -68,14 +68,14 @@ function EntityCell({ issue }: { issue: SeoAuditIssue }) {
 }
 
 /** The issue's details as data: `key: value` pairs (lengths, limits, links, duplicates). */
-function detailsText(details: Readonly<Record<string, unknown>>): string {
+export function detailsText(details: Readonly<Record<string, unknown>>): string {
   return Object.entries(details)
     .filter(([, value]) => value !== null && value !== undefined)
     .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') : String(value)}`)
     .join(' · ');
 }
 
-const SEVERITY_TONES = {
+export const SEVERITY_TONES = {
   error: { label: m.severities.error, tone: 'bad' },
   warning: { label: m.severities.warning, tone: 'warn' },
   info: { label: m.severities.info, tone: 'info' },

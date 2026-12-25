@@ -1,31 +1,43 @@
 import { callOperation } from '@commerce/api-client';
-import type { pageBulkDelete, pageBulkPublish, pageBulkUnpublish } from '@commerce/contracts';
+import type {
+  pageBulkArchive,
+  pageBulkDelete,
+  pageBulkPublish,
+  pageBulkUnpublish,
+} from '@commerce/contracts';
+import { pageBulkSetChannels } from '@commerce/contracts';
 import { useMutation } from '@tanstack/react-query';
+import { useState, type ReactNode } from 'react';
 import { useT } from '../../../shared/i18n';
 import type { BulkDialogProps } from '../../../shared/list';
-import { Button, Dialog } from '../../../shared/ui';
+import { Button, Checkbox, Dialog } from '../../../shared/ui';
 import { contentMessages } from '../lib/messages';
 
 const m = contentMessages.pages.bulk;
 
-/** Publish, unpublish or trash the selected pages; the refused ones are named with the reason. */
-export function BulkPagesDialog({
-  operation,
+/** Runs a change of the selected pages; the refused ones are named with the reason. */
+function BulkDialog({
+  run,
   action,
+  ready = true,
+  children,
   request,
   rows,
   count,
-  api,
   onClose,
   onDone,
-}: BulkDialogProps & {
-  operation: typeof pageBulkPublish | typeof pageBulkUnpublish | typeof pageBulkDelete;
-  action: 'publish' | 'unpublish' | 'delete';
+}: Omit<BulkDialogProps, 'api'> & {
+  run: (ids: string[]) => Promise<{
+    done: number;
+    errors: readonly { id: string; message: string }[];
+  }>;
+  action: keyof typeof m.titles;
+  ready?: boolean;
+  children?: ReactNode;
 }) {
   const t = useT();
   const mutation = useMutation({
-    mutationFn: () =>
-      callOperation(api, operation, { ids: request.kind === 'ids' ? [...request.ids] : [] }),
+    mutationFn: () => run(request.kind === 'ids' ? [...request.ids] : []),
   });
   const result = mutation.data;
   const titleOf = (id: string) => {
@@ -50,7 +62,7 @@ export function BulkPagesDialog({
         ) : (
           <Button
             variant={action === 'delete' ? 'danger' : 'primary'}
-            disabled={mutation.isPending}
+            disabled={mutation.isPending || !ready}
             onClick={() => {
               mutation.mutate();
             }}
@@ -73,12 +85,87 @@ export function BulkPagesDialog({
             </ul>
           ) : null}
         </div>
-      ) : null}
+      ) : (
+        children
+      )}
       {mutation.isError ? (
         <p role="alert" className="text-bad-fg text-sm">
           {t(m.failed)}
         </p>
       ) : null}
     </Dialog>
+  );
+}
+
+/** Publish, unpublish, archive or trash the selected pages. */
+export function BulkPagesDialog({
+  operation,
+  api,
+  ...dialog
+}: BulkDialogProps & {
+  operation:
+    | typeof pageBulkPublish
+    | typeof pageBulkUnpublish
+    | typeof pageBulkArchive
+    | typeof pageBulkDelete;
+  action: 'publish' | 'unpublish' | 'archive' | 'delete';
+}) {
+  return <BulkDialog {...dialog} run={(ids) => callOperation(api, operation, { ids })} />;
+}
+
+/** Shows the selected pages in all channels or in the picked ones. */
+export function BulkChannelsDialog({
+  channels,
+  api,
+  ...dialog
+}: BulkDialogProps & { channels: readonly { id: string; name: string }[] }) {
+  const t = useT();
+  const [all, setAll] = useState(true);
+  const [picked, setPicked] = useState<readonly string[]>([]);
+  return (
+    <BulkDialog
+      {...dialog}
+      action="channels"
+      ready={all || picked.length > 0}
+      run={(ids) =>
+        callOperation(api, pageBulkSetChannels, {
+          ids,
+          ...(all
+            ? { channel_visibility: 'all' }
+            : { channel_visibility: 'selected', channel_ids: [...picked] }),
+        })
+      }
+    >
+      <div className="flex flex-col gap-2 text-sm">
+        <label className="flex items-center gap-2">
+          <Checkbox checked={all} onCheckedChange={setAll} />
+          {t(contentMessages.editor.settings.allChannels)}
+        </label>
+        {all ? null : (
+          <div
+            role="group"
+            aria-label={t(contentMessages.editor.settings.channels)}
+            className="flex flex-col gap-2 pl-6"
+          >
+            {channels.map((channel) => (
+              <label key={channel.id} className="flex items-center gap-2">
+                <Checkbox
+                  checked={picked.includes(channel.id)}
+                  onCheckedChange={(next) => {
+                    setPicked((held) =>
+                      next ? [...held, channel.id] : held.filter((id) => id !== channel.id),
+                    );
+                  }}
+                />
+                {channel.name}
+              </label>
+            ))}
+            {picked.length === 0 ? (
+              <p className="text-muted-fg text-xs">{t(m.channelsRequired)}</p>
+            ) : null}
+          </div>
+        )}
+      </div>
+    </BulkDialog>
   );
 }

@@ -397,6 +397,11 @@ export const PageSchema = z.object({
   external_reference: z.string().nullable(),
   /** The values the page holds, in the order of its page type (F06 §9.1). */
   attributes: z.array(AssignedAttributeSchema),
+  /** Open issues of the SEO audit; null before its first run. `page.get` and `page.list` only. */
+  seo_issues: z
+    .object({ error: z.number().int(), warning: z.number().int(), info: z.number().int() })
+    .nullable()
+    .optional(),
   translations: z.array(PageTranslationSchema),
   warnings: z.array(Warning),
   metadata: Json,
@@ -603,6 +608,34 @@ export const pageDelete = registry.define({
   destructive: true,
 });
 
+export const pageReorder = registry.define({
+  name: 'page.reorder',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Reorder pages',
+  summary:
+    'Sets the manual order (`sort`) of up to 250 pages and, with `parent_page_id`, the page each is under (null: at the top). Moves apply in the given order and all together; a page that moves under one that also moves comes after it. PAGE_CYCLE and PAGE_DEPTH_EXCEEDED as in `page.update`.',
+  input: z.object({
+    moves: z
+      .array(
+        z.object({
+          id: Reference,
+          sort: z.number().int().min(0).max(1_000_000),
+          parent_page_id: Nullable(Reference),
+        }),
+      )
+      .min(1)
+      .max(250),
+  }),
+  output: z.object({ moved: z.number().int() }),
+  permissions: ['pages:write'],
+});
+
+const BulkPagesOutput = z.object({
+  done: z.number().int(),
+  errors: z.array(z.object({ id: z.string(), code: z.string(), message: z.string() })),
+});
+
 /** Each page on its own: a refused one leaves the others in place. */
 const bulkPages = (
   name: string,
@@ -617,10 +650,7 @@ const bulkPages = (
     title,
     summary,
     input: z.object({ ids: z.array(Reference).min(1).max(100) }),
-    output: z.object({
-      done: z.number().int(),
-      errors: z.array(z.object({ id: z.string(), code: z.string(), message: z.string() })),
-    }),
+    output: BulkPagesOutput,
     permissions: [permission],
     ...(permission === 'pages:delete' ? { destructive: true } : {}),
   });
@@ -637,6 +667,28 @@ export const pageBulkUnpublish = bulkPages(
   'Turns up to 100 published or scheduled pages back into drafts.',
   'pages:publish',
 );
+export const pageBulkArchive = bulkPages(
+  'page.bulk_archive',
+  'Archive pages in bulk',
+  'Archives up to 100 pages: they leave the shop and are kept. `page.update` with `status: draft` brings one back.',
+  'pages:publish',
+);
+export const pageBulkSetChannels = registry.define({
+  name: 'page.bulk_set_channels',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Set the channels of pages in bulk',
+  summary:
+    'Shows up to 100 pages in all channels or in the selected ones, replacing the channels they had.',
+  input: z.object({
+    ids: z.array(Reference).min(1).max(100),
+    channel_visibility: z.enum(['all', 'selected']),
+    /** Required with `selected`. */
+    channel_ids: z.array(z.string().min(1).max(100)).max(100).optional(),
+  }),
+  output: BulkPagesOutput,
+  permissions: ['pages:write'],
+});
 export const pageBulkDelete = bulkPages(
   'page.bulk_delete',
   'Move pages to the trash in bulk',

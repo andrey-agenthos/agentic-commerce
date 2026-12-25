@@ -25,6 +25,37 @@ export const contentMessages = {
       channels: m('pages.column.channels', 'Channels'),
       languages: m('pages.column.languages', 'Languages'),
       publishedAt: m('pages.column.published_at', 'Published'),
+      seo: m('pages.column.seo', 'SEO'),
+    },
+    seo: {
+      none: m('pages.seo.none', 'No open issues'),
+      count: m('pages.seo.count', '{count, plural, one {# open issue} other {# open issues}}'),
+    },
+    order: {
+      open: m('pages.order.open', 'Order pages'),
+      title: m('pages.order.title', 'Order: {type}'),
+      hint: m(
+        'pages.order.hint',
+        'The shop follows this order wherever it lists these pages by manual order.',
+      ),
+      treeHint: m(
+        'pages.order.tree_hint',
+        'Set the order and which page is under which, up to five levels.',
+      ),
+      urlHint: m(
+        'pages.order.url_hint',
+        'Moving a published page under another changes its URL. The old one redirects.',
+      ),
+      list: m('pages.order.list', 'Pages in order'),
+      loading: m('pages.order.loading', 'Loading pages…'),
+      loadFailed: m('pages.order.load_failed', 'The pages could not be loaded.'),
+      up: m('pages.order.up', 'Move {title} up'),
+      down: m('pages.order.down', 'Move {title} down'),
+      out: m('pages.order.out', 'Move {title} one level up'),
+      under: m('pages.order.under', 'Move {title} under the page above'),
+      save: m('pages.order.save', 'Save order'),
+      saved: m('pages.order.saved', 'Order saved'),
+      failed: m('pages.order.failed', 'The order could not be saved.'),
     },
     allChannels: m('pages.all_channels', 'All'),
     filters: {
@@ -37,6 +68,9 @@ export const contentMessages = {
       publish: m('pages.bulk.publish', 'Publish'),
       unpublish: m('pages.bulk.unpublish', 'Unpublish'),
       delete: m('pages.bulk.delete', 'Move to trash'),
+      archive: m('pages.bulk.archive', 'Archive'),
+      channels: m('pages.bulk.channels', 'Set channels'),
+      channelsRequired: m('pages.bulk.channels_required', 'Pick at least one channel.'),
       titles: {
         publish: m(
           'pages.bulk.publish_title',
@@ -50,11 +84,24 @@ export const contentMessages = {
           'pages.bulk.delete_title',
           '{count, plural, one {Move # page to the trash?} other {Move # pages to the trash?}}',
         ),
+        archive: m(
+          'pages.bulk.archive_title',
+          '{count, plural, one {Archive # page?} other {Archive # pages?}}',
+        ),
+        channels: m(
+          'pages.bulk.channels_title',
+          '{count, plural, one {Channels of # page} other {Channels of # pages}}',
+        ),
       },
       bodies: {
         publish: m('pages.bulk.publish_body', 'Shoppers see them right away.'),
         unpublish: m('pages.bulk.unpublish_body', 'They become drafts again.'),
         delete: m('pages.bulk.delete_body', 'They can be restored for 30 days.'),
+        archive: m('pages.bulk.archive_body', 'They leave the shop and stay here.'),
+        channels: m(
+          'pages.bulk.channels_body',
+          'Replaces the channels the pages are shown in now.',
+        ),
       },
       result: m('pages.bulk.result', 'Done: {done}. Refused: {failed}.'),
       refused: m('pages.bulk.refused', 'Refused pages'),
@@ -81,6 +128,42 @@ export const contentMessages = {
     seo: m('editor.seo', 'Search engines'),
     seoTitle: m('editor.seo_title', 'SEO title'),
     seoDescription: m('editor.seo_description', 'SEO description'),
+    seoTitleHint: m('editor.seo_title_hint', 'Empty: the title of the page.'),
+    keywords: m('editor.keywords', 'Keywords (separated by commas)'),
+    structuredData: m('editor.structured_data', 'Structured data (JSON)'),
+    structuredDataHint: m(
+      'editor.structured_data_hint',
+      'Added to what the shop tells search engines about the page. The same property here wins.',
+    ),
+    structuredDataInvalid: m(
+      'editor.structured_data_invalid',
+      'Enter a JSON object: names and values in braces.',
+    ),
+    snippet: {
+      title: m('editor.snippet.title', 'Preview of the search result'),
+      empty: m('editor.snippet.empty', 'Untitled page'),
+      noDescription: m('editor.snippet.no_description', 'No description yet.'),
+      titleLength: m('editor.snippet.title_length', 'Title: {count} of {max} characters'),
+      titleLong: m(
+        'editor.snippet.title_long',
+        'Title: {count} characters. Search engines show about {max}.',
+      ),
+      descriptionLength: m(
+        'editor.snippet.description_length',
+        '{count} characters, search engines show about {max}. Empty: the excerpt or the start of the content.',
+      ),
+    },
+    issues: {
+      title: m('editor.issues.title', '{count, plural, one {# open issue} other {# open issues}}'),
+      list: m('editor.issues.list', 'Open SEO issues'),
+      hint: m('editor.issues.hint', 'As of the last SEO audit.'),
+    },
+    metadata: {
+      title: m('editor.metadata.title', 'Metadata'),
+      open: m('editor.metadata.public', 'Public metadata'),
+      internal: m('editor.metadata.private', 'Private metadata'),
+      invalid: m('editor.metadata.invalid', 'Fix the marked metadata first.'),
+    },
     noindex: m('editor.noindex', 'Hide from search engines'),
     ogImage: m('editor.og_image', 'Sharing image'),
     ogImageHint: m(

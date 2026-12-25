@@ -177,6 +177,16 @@ function issueWhere(environmentId: string, list: ReturnType<typeof resolveList>)
     and ${predicateToSql(list.filter, FILTER_COLUMNS)} and ${search}`;
 }
 
+/** The issues of the item a public id names. */
+function ofEntity(ref: string | undefined) {
+  if (ref === undefined) return sql`true`;
+  for (const [type, prefix] of Object.entries(ENTITY_PREFIX)) {
+    const id = decodePublicId(prefix, ref);
+    if (id !== undefined) return sql`(entity_type = ${type} and entity_id = ${id})`;
+  }
+  return sql`false`;
+}
+
 const EXPORT_COLUMNS = [
   'code',
   'severity',
@@ -1242,8 +1252,9 @@ export function seoAuditHandlers(
         filter: input.filter ?? null,
         search: list.search,
         sort: list.sort,
+        entity: input.entity ?? null,
       };
-      const where = issueWhere(environment.id, list);
+      const where = sql`${issueWhere(environment.id, list)} and ${ofEntity(input.entity)}`;
       if (input.group_by === 'code') {
         const grouped = await db.execute<{ code: SeoAuditCode; severity: Severity; count: number }>(
           sql`select code, severity, count(*)::int as count from seo_audit_issue where ${where}
