@@ -421,6 +421,23 @@ describe('F20.11 referral code at registration', () => {
     });
     expect(await app.eventsOf('store_credit.credited')).toHaveLength(before + 1);
 
+    // A confirmation by staff counts like the shopper's own.
+    const helped = ok<Registered>(
+      await sf('/customer/register', undefined, {
+        email: 'mirna@example.com',
+        password: PASSWORD,
+        channel: channelId,
+        referral_code: annaCode,
+      }),
+    );
+    expect(helped.referral).toBe('pending_confirmation');
+    ok(
+      await call('POST', `/customer/${helped.customer.id}/confirm-email-manually`, {
+        reason: 'By phone',
+      }),
+    );
+    expect((await referralOf(helped.customer.id)).status).toBe('pending');
+
     expect((await register('dino@example.com', 'Dino', 'NOPE1234')).referral).toBe('not_applied');
     // The referrer's own second address waits like any other and gives nothing.
     const twin = await register('ann.a@gmail.com', 'Anna', annaCode);

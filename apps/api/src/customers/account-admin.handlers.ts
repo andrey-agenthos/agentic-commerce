@@ -178,10 +178,22 @@ export function accountAdminHandlers(deps: CustomerDependencies) {
         .where(eq(schema.customer.id, customer.id))
         .returning();
       if (!updated) throw notFound('id');
+      const [login] = await db
+        .select({ pending_referral: schema.customerLogin.pending_referral })
+        .from(schema.customerLogin)
+        .where(eq(schema.customerLogin.customer_id, customer.id));
       await db
         .update(schema.customerLogin)
-        .set({ is_email_confirmed: true })
+        .set({ is_email_confirmed: true, pending_referral: null })
         .where(eq(schema.customerLogin.customer_id, customer.id));
+      // F20.11: the friend's code given at registration waited for the confirmation.
+      if (login?.pending_referral) {
+        await deps.signupReferrals.apply(context, {
+          customerId: customer.id,
+          code: login.pending_referral.code,
+          channelId: login.pending_referral.channel_id,
+        });
+      }
       await recordTimeline(environment.id, customer.id, 'account_confirmed', context, {
         data: { manual: true, reason: input.reason },
       });

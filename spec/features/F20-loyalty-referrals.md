@@ -1734,6 +1734,8 @@ Added while the shop pages were built (W3.52):
 - **`checkout.loyalty_quote` `earn_points`:** the points the checkout would bring if it were paid now, by the same calculation as the order (purchase and first order rules, tier, caps, budgets, tenders that do not earn). Also for a shopper who is not signed in or not a member: then those of a member without a tier. Null when the program is not active, the channel does not earn or the member is not active. F15 passes the presented checkout and its product kinds to F20's port (`CheckoutLoyalty.earnPoints`); the number of the shopper's orders comes from F18's `orders/loyalty-links.ts`.
 - **`storefront_referral.me` `welcome`:** what the shopper got for using a friend's code themselves: `status`, `reward` and `voucher_code` (their personal code, which was answered only once before). Null when they used none, and for a referral rejected as `fraud` or `manual`.
 - **Bundles earn once:** a bundle's parent line of an order repeats the sum of its component lines (F18 bundle money contract). Earning, reversal and the referral minimum count the component lines only; before, a bundle brought its points twice. With `bundle` in `earn_excluded_product_kinds` the components do not earn either. Points already given are not changed.
+- A cart created with its first product already checks early access with the shopper's tier (BR-F20-47).
+- `customer.confirm_email_manually` uses the friend's code given at registration, like the shopper's own confirmation.
 
 ### F20.14 as built (part 2: bulk points, simulation)
 

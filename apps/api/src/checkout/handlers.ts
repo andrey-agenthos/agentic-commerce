@@ -352,7 +352,9 @@ export function checkoutHandlers(deps: CheckoutDependencies) {
       .returning();
     let row = inserted as CheckoutRow;
     if (input.lines && input.lines.length > 0) {
-      await addLines(lineContext(context, row, settings), [], input.lines, noLineChanges());
+      // The signed-in shopper counts already here: their tier may open a product early (BR-F20-47).
+      const buyer = { ...row, customer_id: context.customer?.customerId ?? null };
+      await addLines(lineContext(context, buyer, settings), [], input.lines, noLineChanges());
     }
     // §9.2: with a customer token the checkout is attached at once (and the §8.10 merge runs).
     let attached: { merge: MergeResult; emailCaptured: boolean } | null = null;
