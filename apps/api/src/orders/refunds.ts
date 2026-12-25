@@ -1081,7 +1081,7 @@ export class RefundService implements OrderRefunds {
 // §9.7 operations
 
 /** BR-F18-66 / §11: store credit and gift card refunds need the F13 permission too. */
-function requireMethodPermission(context: OperationContext, method: Method): void {
+export function requireMethodPermission(context: OperationContext, method: Method): void {
   const needed =
     method === 'store_credit'
       ? 'store_credit:write'
