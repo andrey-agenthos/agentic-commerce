@@ -12,6 +12,7 @@ import {
   searchSettingsGet,
   searchSynonymList,
 } from '@commerce/contracts';
+import { allOf } from '../../../shared/list';
 
 /** The effective settings of the environment default (`null`) or of a channel. */
 export function searchSettingsQuery(api: ApiClientOptions, channel: string | null) {
@@ -27,7 +28,7 @@ export function synonymsQuery(api: ApiClientOptions, filter: SynonymFilter) {
   return operationQueryOptions(api, searchSynonymList, {
     first: 100,
     ...(filter.search ? { search: filter.search } : {}),
-    ...(Object.keys(where).length > 0 ? { filter: where } : {}),
+    ...(Object.keys(where).length > 0 ? { filter: allOf(where) } : {}),
   });
 }
 
@@ -47,7 +48,7 @@ export function rulesQuery(api: ApiClientOptions, filter: RuleFilter) {
   return operationQueryOptions(api, searchMerchandisingRuleList, {
     first: 100,
     ...(filter.search ? { search: filter.search } : {}),
-    ...(Object.keys(where).length > 0 ? { filter: where } : {}),
+    ...(Object.keys(where).length > 0 ? { filter: allOf(where) } : {}),
     ...(filter.live ? { live_now: true } : {}),
   });
 }

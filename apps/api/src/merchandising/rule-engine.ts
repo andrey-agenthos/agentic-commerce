@@ -41,6 +41,7 @@ export type Unit = {
   /** The channel prices are read in (§5.2.1 `price`, `price_ratio`). */
   channelId: string | null;
   brandId: string | null;
+  productTypeId: string;
   collectionIds: string[];
   /** The leaf category of BR-F11-14 / `not_same_leaf_category`: the primary category. */
   leafCategoryId: string | null;
@@ -86,6 +87,14 @@ export function sameLeafAllowed(rule: Pick<RuleSpec, 'relation_type' | 'match_co
   );
 }
 
+type NextValue = Extract<MatchCondition, { kind: 'next_value' }>;
+
+/** §5.2.1 `next_value`: the rule links variants of one product (variant upgrade), not products. */
+export const nextValueOf = (rule: Pick<RuleSpec, 'match_conditions'>): NextValue | undefined =>
+  rule.match_conditions.find(
+    (condition): condition is NextValue => condition.kind === 'next_value',
+  );
+
 // ---------------------------------------------------------------------------------------------
 // Facts of a unit
 
@@ -126,6 +135,13 @@ const narrow = (unit: Unit, variant: CatalogueVariant): Unit => ({
   variantId: variant.variant_id,
   variants: [variant],
 });
+
+/** The position of the unit's value in a `next_value` list; undefined when it has none of them. */
+function valueRank(condition: NextValue, unit: Unit): number | undefined {
+  const { values } = attributeTokens(unit, condition.attribute);
+  const found = condition.values.findIndex((value) => values.has(value));
+  return found < 0 ? undefined : found;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Conditions (§5.2.1)
@@ -241,6 +257,20 @@ export function evaluateCondition(
           source.leafCategoryId !== target.leafCategoryId,
         params: {},
       };
+    case 'same_leaf_category':
+      return {
+        ok: source.leafCategoryId !== null && source.leafCategoryId === target.leafCategoryId,
+        params: {},
+      };
+    case 'same_product_type':
+      return { ok: source.productTypeId === target.productTypeId, params: {} };
+    case 'next_value': {
+      const from = valueRank(condition, source);
+      const to = valueRank(condition, target);
+      return from !== undefined && to !== undefined && to > from
+        ? { ok: true, params: { [condition.attribute]: condition.values[to] } }
+        : no;
+    }
   }
 }
 
@@ -365,12 +395,59 @@ export function cap(rule: RuleSpec, ranked: Candidate[]): Candidate[] {
   return out;
 }
 
+/**
+ * The variant upgrade of one source variant (§8.3.1 `variant_upgrade`): among the variants of the
+ * same product, the one with the closest higher value that shares the most other attribute values
+ * (the same color before another one).
+ */
+function variantUpgrade(
+  rule: RuleSpec,
+  step: NextValue,
+  source: Unit,
+  targets: readonly Unit[],
+): Candidate[] {
+  const own = targets.find((target) => target.productId === source.productId);
+  const from = source.variants[0];
+  if (own === undefined || from === undefined) return [];
+  const values = (variant: CatalogueVariant) =>
+    variant.attributes
+      .filter((entry) => entry.level === 'variant' && entry.attribute_slug !== step.attribute)
+      .flatMap((entry) => entry.value_slugs.map((slug) => `${entry.attribute_id}:${slug}`));
+  const mine = new Set(values(from));
+  const passing = own.variants
+    .filter((variant) => variant.variant_id !== source.variantId)
+    .flatMap((variant) => {
+      const target = narrow(own, variant);
+      const scored = scorePair(rule, source, target);
+      if (!scored.pass) return [];
+      return [
+        {
+          candidate: {
+            target,
+            score: scored.score,
+            params: scored.params,
+            conditions: scored.results,
+          },
+          rank: valueRank(step, target) ?? 0,
+          shared: values(variant).filter((value) => mine.has(value)).length,
+        },
+      ];
+    })
+    .sort((a, b) => a.rank - b.rank || b.shared - a.shared);
+  return passing.slice(0, 1).map((entry) => entry.candidate);
+}
+
 /** The ranked, capped targets of one source (§8.3.2 inner loop). */
 export function targetsFor(
   rule: RuleSpec,
   source: Unit,
   catalogue: Pick<Catalogue, 'targets' | 'publishedAt'>,
 ): { chosen: Candidate[]; candidates: number } {
+  const step = nextValueOf(rule);
+  if (step !== undefined) {
+    const chosen = variantUpgrade(rule, step, source, catalogue.targets);
+    return { chosen, candidates: chosen.length };
+  }
   const candidates: Candidate[] = [];
   for (const target of catalogue.targets) {
     if (target.productId === source.productId) continue;
@@ -402,6 +479,9 @@ export async function chooseTargetVariants(
   catalogue: Pick<Catalogue, 'variantOrder'>,
   available: Availability,
 ): Promise<(string | null)[]> {
+  // A variant upgrade already names its variant.
+  if (nextValueOf(rule) !== undefined)
+    return pairs.map(({ candidate }) => candidate.target.variantId);
   const strategy = rule.target_variant_strategy;
   if (strategy === 'product_only') return pairs.map(() => null);
   if (strategy === 'default_variant') {
@@ -571,6 +651,7 @@ export async function loadCatalogue(
         variantId: null,
         channelId,
         brandId: first.brand_id,
+        productTypeId: first.product_type_id,
         collectionIds: first.collection_ids,
         leafCategoryId: first.primary_category_id,
       };

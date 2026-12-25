@@ -40,6 +40,7 @@ import {
   chooseTargetVariants,
   isComplementRule,
   loadCatalogue,
+  nextValueOf,
   sameLeafAllowed,
   targetsFor,
   type Availability,
@@ -211,6 +212,23 @@ export function ruleHandlers(deps: MerchandisingDependencies) {
     ) {
       conditions = [...conditions, { kind: 'not_same_leaf_category', required: true }];
     }
+    // §5.2.1 `next_value`: an upgrade between the variants of one product (BR-F11-02).
+    const step = nextValueOf({ match_conditions: conditions });
+    if (step !== undefined) {
+      const at = `match_conditions.${String(conditions.indexOf(step))}`;
+      if (body.relation_type !== 'upsell')
+        throw invalid('relation_type', 'next_value_needs_upsell');
+      if (body.bidirectional === true) throw invalid('bidirectional', 'next_value_is_one_way');
+      if (conditions.filter((condition) => condition.kind === 'next_value').length > 1) {
+        throw invalid(at, 'next_value_once');
+      }
+      if (new Set(step.values).size !== step.values.length) {
+        throw invalid(`${at}.values`, 'duplicate_value');
+      }
+      conditions = conditions.map((condition) =>
+        condition === step ? { ...step, required: true } : condition,
+      );
+    }
     const strategy = body.target_variant_strategy ?? 'product_only';
     if (strategy === 'matching_attributes' && (body.variant_match_attributes ?? []).length === 0) {
       throw invalid('variant_match_attributes', 'required_for_matching_attributes');
@@ -231,7 +249,7 @@ export function ruleHandlers(deps: MerchandisingDependencies) {
       max_targets_per_category: body.max_targets_per_category ?? null,
       target_variant_strategy: strategy,
       variant_match_attributes: body.variant_match_attributes ?? [],
-      apply_per_source_variant: body.apply_per_source_variant ?? false,
+      apply_per_source_variant: step !== undefined || (body.apply_per_source_variant ?? false),
       // BR-F11-14: alternatives are symmetric.
       bidirectional: body.relation_type === 'alternative' ? true : (body.bidirectional ?? false),
       output_status: body.output_status ?? 'active',

@@ -7,6 +7,7 @@ import {
   type VOUCHER_CODE_STATES,
 } from '@commerce/contracts';
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
+import { allOf } from '../../../shared/list';
 
 type Client = ApiClientOptions & { environmentId: string };
 const PAGE = 50;
@@ -40,7 +41,7 @@ export function voucherCodesQuery(client: Client, voucherId: string, filter: Cod
           first: PAGE,
           include_total: true,
           ...(filter.search.trim() === '' ? {} : { search: filter.search.trim() }),
-          ...(Object.keys(conditions).length === 0 ? {} : { filter: conditions }),
+          ...(Object.keys(conditions).length === 0 ? {} : { filter: allOf(conditions) }),
           ...(pageParam === undefined ? {} : { after: pageParam }),
         },
         { signal },

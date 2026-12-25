@@ -6,6 +6,7 @@ import { useFormat, useT, type MessageDescriptor } from '../../../shared/i18n';
 import { Button, ErrorPanel, PageHeader, StatusBadge } from '../../../shared/ui';
 import { overviewQuery } from '../api/overview-queries';
 import { JOB_TONE } from '../components/jobs-tab';
+import { NewRuleButton } from '../components/new-rule-button';
 import { overviewMessages as m } from '../lib/overview-messages';
 import { ruleMessages } from '../lib/rule-messages';
 
@@ -35,11 +36,9 @@ export function MerchandisingOverviewPage() {
         actions={
           canWrite ? (
             <>
-              <Button asChild>
-                <Link to="/$orgSlug/$storeSlug/$envSlug/merchandising/rules/new" params={params}>
-                  {t(m.createRule)}
-                </Link>
-              </Button>
+              <NewRuleButton variant="secondary" params={params}>
+                {t(m.createRule)}
+              </NewRuleButton>
               <Button variant="primary" asChild>
                 <Link
                   to="/$orgSlug/$storeSlug/$envSlug/merchandising/placements/new"

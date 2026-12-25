@@ -11,6 +11,8 @@ import { emit, type EventContext } from '../attributes/support.js';
 import {
   chooseTargetVariants,
   loadCatalogue,
+  nextValueOf,
+  scorePair,
   targetsFor,
   type Availability,
   type Candidate,
@@ -135,18 +137,19 @@ export async function queueRun(
 
 /**
  * Product changes (§8.3.2 incremental triggers): one queued run of every active rule for the
- * changed products as sources, merged into a run already queued for them (≤ 500 products).
- * Products as targets reach other sources with the nightly run.
+ * changed products, merged into a run already queued for them (≤ 500 products). The run also
+ * covers the sources the changed products are targets of (`affectedSources`).
  */
 export async function queueProductChanges(productIds: readonly string[]): Promise<number> {
   if (productIds.length === 0) return 0;
-  const ids = JSON.stringify([...new Set(productIds)]);
+  const unique = [...new Set(productIds)];
+  const ids = JSON.stringify(unique);
   const merged = await db.execute(sql`
     update relation_rule_run r
        set scope = jsonb_build_object('product_ids', (
              select jsonb_agg(distinct value) from jsonb_array_elements_text(r.scope->'product_ids' || ${ids}::jsonb)))
      where r.status = 'queued' and r.trigger = 'product_change' and r.rule_id is not null
-       and jsonb_array_length(r.scope->'product_ids') < 500
+       and jsonb_array_length(r.scope->'product_ids') <= ${500 - unique.length}
        and r.rule_id in (select id from relation_rule where status = 'active')`);
   const inserted = await db.execute(sql`
     insert into relation_rule_run (id, job_type, rule_id, trigger, scope, status, created_by_type)
@@ -156,7 +159,7 @@ export async function queueProductChanges(productIds: readonly string[]): Promis
      where rr.status = 'active'
        and not exists (select 1 from relation_rule_run q where q.rule_id = rr.id
                          and q.status = 'queued' and q.trigger = 'product_change'
-                         and jsonb_array_length(q.scope->'product_ids') < 500)`);
+                         and (q.scope->'product_ids' @> ${ids}::jsonb or q.scope @> '{"full": true}'::jsonb))`);
   return (merged.rowCount ?? 0) + (inserted.rowCount ?? 0);
 }
 
@@ -303,6 +306,39 @@ async function desiredEdges(
   return out;
 }
 
+/** Other source products one changed-product run reaches; the nightly run takes the rest. */
+const MAX_AFFECTED_SOURCES = 500;
+/** Pairs compared to find them. */
+const MAX_AFFECTED_PAIRS = 2_000_000;
+
+/**
+ * §8.3.2: the source products the changed products matter to as targets: those the rule links to
+ * one of them now, and those one of them matches.
+ */
+async function affectedSources(
+  rule: RuleSpec,
+  ruleId: string,
+  changed: readonly string[],
+  catalogue: Awaited<ReturnType<typeof loadCatalogue>>,
+): Promise<string[]> {
+  if (nextValueOf(rule) !== undefined) return [];
+  const linked = await db.execute<{ id: string }>(sql`
+    select distinct source_product_id::text as id from product_relation
+     where rule_id = ${ruleId}::uuid and ${OWNED} and origin_detail <> 'inverse'
+       and target_product_id = any(${`{${changed.join(',')}}`}::uuid[])
+     order by 1 limit ${MAX_AFFECTED_SOURCES}`);
+  const out = new Set(linked.rows.map((row) => row.id));
+  const ids = new Set(changed);
+  const targets = catalogue.targets.filter((target) => ids.has(target.productId));
+  if (targets.length * catalogue.sources.length > MAX_AFFECTED_PAIRS) return [...out];
+  for (const source of catalogue.sources) {
+    if (out.size >= MAX_AFFECTED_SOURCES) break;
+    if (ids.has(source.productId) || out.has(source.productId)) continue;
+    if (targets.some((target) => scorePair(rule, source, target).pass)) out.add(source.productId);
+  }
+  return [...out];
+}
+
 /**
  * Materializes one rule (§8.3.2) for the whole catalogue or for some source products, inside the
  * caller's scope. Idempotent (BR-F11-12): afterwards the rule owns exactly what it produced; it
@@ -329,10 +365,18 @@ export async function materializeRule(
     skipped_manual: 0,
     truncated_sources: 0,
   };
-  const scoped = 'product_ids' in scope ? scope.product_ids : null;
+  let scoped = 'product_ids' in scope ? scope.product_ids : null;
+  const changes = scoped !== null && run.trigger === 'product_change';
   const catalogue = await loadCatalogue(deps, environmentId, rule, {
-    ...(scoped === null ? {} : { sourceIds: scoped }),
+    ...(scoped === null || changes ? {} : { sourceIds: scoped }),
   });
+  if (scoped !== null && changes) {
+    scoped = [
+      ...new Set([...scoped, ...(await affectedSources(rule, ruleRow.id, scoped, catalogue))]),
+    ];
+    const inRun = new Set(scoped);
+    catalogue.sources = catalogue.sources.filter((source) => inRun.has(source.productId));
+  }
   stats.sources = catalogue.sources.length;
   stats.targets = catalogue.targets.length;
   const available: Availability = async (ids, channelId) => {

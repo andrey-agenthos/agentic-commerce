@@ -36,6 +36,9 @@ export const MATCH_CONDITION_KINDS = [
   'size_compatible',
   'same_attribute_group_value',
   'not_same_leaf_category',
+  'same_leaf_category',
+  'same_product_type',
+  'next_value',
 ] as const;
 export type MatchConditionKind = (typeof MATCH_CONDITION_KINDS)[number];
 /** §5.2.2 ranking keys. */
@@ -160,6 +163,15 @@ export const MatchConditionSchema = z.discriminatedUnion('kind', [
     kind: z.literal('not_same_leaf_category'),
     /** BR-F11-14: complement-class rules get this condition unless it is kept with `disabled: true`. */
     disabled: z.boolean().optional(),
+    ...Common,
+  }),
+  z.object({ kind: z.literal('same_leaf_category'), ...Common }),
+  z.object({ kind: z.literal('same_product_type'), ...Common }),
+  z.object({
+    kind: z.literal('next_value'),
+    attribute: AttributeKey,
+    /** Attribute value slugs from the lowest to the highest. */
+    values: z.array(z.string().min(1).max(255)).min(2).max(100),
     ...Common,
   }),
 ]);

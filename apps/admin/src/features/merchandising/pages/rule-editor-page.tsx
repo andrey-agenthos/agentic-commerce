@@ -1,7 +1,6 @@
 import { ApiRequestError, callOperation } from '@commerce/api-client';
 import {
   RELATION_REASON_CODE_VALUES,
-  RELATION_RULE_TEMPLATE_VALUES,
   TARGET_VARIANT_STRATEGY_VALUES,
   relationRuleCreate,
   relationRuleUpdate,
@@ -31,6 +30,7 @@ import {
 } from '../../../shared/ui';
 import { collectionSearch, productSearch } from '../api/queries';
 import { ruleQuery } from '../api/rule-queries';
+import { CategoryMap } from '../components/category-map';
 import { ConditionsEditor } from '../components/condition-editor';
 import { RankingEditor } from '../components/ranking-editor';
 import {
@@ -48,22 +48,29 @@ import {
   draftFromRule,
   draftIssues,
   draftToBody,
-  emptyRuleDraft,
   type DraftIssue,
   type RuleDraft,
+  type TemplateKey,
 } from '../lib/rule-form';
 import { ruleMessages } from '../lib/rule-messages';
+import { draftFromTemplate } from '../lib/rule-templates';
 
 const m = ruleMessages;
 const b = ruleMessages.builder;
 const typeLabel = merchandisingMessages.relations.typeLabel;
 const warningLabel = b.warning as Record<string, MessageDescriptor | undefined>;
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug');
+const newRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug/merchandising/rules/new');
 const editRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug/merchandising/rules/$ruleId');
 
-/** §12.4 builder for a new rule; saving creates a draft and opens it. */
+/** §12.4 builder for a new rule, started from its template; saving creates a draft and opens it. */
 export function RuleCreatePage() {
-  return <RuleEditor rule={null} />;
+  const { template = 'custom' } = newRoute.useSearch();
+  return template === 'category_map' ? (
+    <CategoryMap />
+  ) : (
+    <RuleEditor key={template} rule={null} template={template} />
+  );
 }
 
 /** §12.4 builder of a saved rule, with its lifecycle actions in the header. */
@@ -99,7 +106,13 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 type Pending = 'activate' | 'pause' | 'delete' | null;
 
-function RuleEditor({ rule }: { rule: RelationRule | null }) {
+function RuleEditor({
+  rule,
+  template = 'custom',
+}: {
+  rule: RelationRule | null;
+  template?: TemplateKey;
+}) {
   const t = useT();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -114,7 +127,7 @@ function RuleEditor({ rule }: { rule: RelationRule | null }) {
   const readOnly = !canWrite;
   const actions = useRuleActions(client);
   const form = useForm<RuleDraft>({
-    defaultValues: rule === null ? emptyRuleDraft() : draftFromRule(rule),
+    defaultValues: rule === null ? draftFromTemplate(template) : draftFromRule(rule),
   });
   const { control, register, formState, handleSubmit, getValues } = form;
   const guard = useUnsavedGuard(formState.isDirty && !formState.isSubmitting && !readOnly);
@@ -282,24 +295,12 @@ function RuleEditor({ rule }: { rule: RelationRule | null }) {
             />
           </Field>
           <div className="grid grid-cols-2 gap-4">
-            <Field id="rule-template" label={t(b.template)} hint={t(b.templateHint)}>
-              <Controller
-                control={control}
-                name="template_key"
-                render={({ field }) => (
-                  <Select
-                    id="rule-template"
-                    value={field.value}
-                    disabled={readOnly}
-                    onValueChange={field.onChange}
-                    options={RELATION_RULE_TEMPLATE_VALUES.map((value) => ({
-                      value,
-                      label: t(m.template[value]),
-                    }))}
-                  />
-                )}
-              />
-            </Field>
+            <div className="flex flex-col gap-1 text-sm">
+              <span className="font-medium">{t(b.template)}</span>
+              <span className="text-muted-fg py-1.5">
+                {t(m.template[getValues('template_key')])}
+              </span>
+            </div>
             <Field id="rule-priority" label={t(b.priority)} hint={t(b.priorityHint)}>
               <Input
                 id="rule-priority"

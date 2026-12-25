@@ -1,5 +1,6 @@
 import { callOperation, operationQueryOptions, type ApiClientOptions } from '@commerce/api-client';
 import {
+  categoryList,
   collectionList,
   productGet,
   productList,
@@ -31,6 +32,23 @@ export function productSearch(client: ApiClientOptions, environmentId: string) {
       { signal },
     );
     return page.items.map((product) => ({ id: product.id, label: product.name }));
+  };
+}
+
+/** The categories whose name matches, with the path that tells two of one name apart. */
+export function categorySearch(client: ApiClientOptions, environmentId: string) {
+  return async (query: string, signal: AbortSignal): Promise<PickerOption[]> => {
+    const page = await callOperation(
+      { ...client, environmentId },
+      categoryList,
+      { first: 20, search: query },
+      { signal },
+    );
+    return page.items.map((category) => ({
+      id: category.id,
+      label: category.name,
+      secondary: category.slug_path,
+    }));
   };
 }
 

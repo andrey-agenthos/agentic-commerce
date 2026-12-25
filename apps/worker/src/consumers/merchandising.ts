@@ -6,11 +6,13 @@ import type { ConsumerDefinition } from '@commerce/events';
 // The F11 consumer (`recommendations`, F04 §9.9.3): product changes queue relation rule runs
 // (F11.4) and F18 order events keep the order baskets of co-purchase mining (F11.6).
 
+/** Products of one queued run. */
+const RUN_PRODUCTS = 500;
+
 /**
  * F11 §8.3.2 incremental rule materialization (slice F11.4): a changed product gets a queued run of
- * every active relation rule with the product as a source, merged into a run already queued for
- * other products (≤ 500 per run). The API job `merchandising.rules` runs them; products as
- * targets of other sources follow with the nightly full run.
+ * every active relation rule, merged into a run already queued for other products (≤ 500 per run).
+ * The API job `merchandising.rules` runs them, for the product and the sources it is a target of.
  */
 const WATCHED = [
   'product.created',
@@ -24,6 +26,18 @@ const WATCHED = [
   'variant.price_changed',
 ];
 
+/** Changes of the catalogue structure: no product event follows, so the rules run in full. */
+const STRUCTURE = [
+  'category.moved',
+  'category.deleted',
+  'attribute.value.updated',
+  'attribute.value.deleted',
+  'attribute.values_merged',
+  'brand.merged',
+  'tag.merged',
+];
+const COLLECTION = 'collection.products_changed';
+
 /** The product an event is about (raw id), or null. */
 export function merchandisingProductOf(envelope: EventEnvelope): string | null {
   if (envelope.type.startsWith('product.')) return envelope.subject.id;
@@ -32,26 +46,62 @@ export function merchandisingProductOf(envelope: EventEnvelope): string | null {
   return typeof productId === 'string' ? (decodePublicId('prd', productId) ?? null) : null;
 }
 
-/** Queues rule runs for the product; the same statements as `queueProductChanges` of the API. */
-export async function queueRuleRuns(productId: string): Promise<number> {
-  const ids = JSON.stringify([productId]);
+/** The active rules an event concerns. */
+const ALL_RULES = sql`true`;
+/** Rules that read collections: in a selector or as a `same_collection` condition. */
+const COLLECTION_RULES = sql`concat(source_selector, target_selector, match_conditions) like '%collection%'`;
+
+/** Queues rule runs for the products; the same statements as `queueProductChanges` of the API. */
+export async function queueRuleRuns(
+  productIds: readonly string[],
+  rules = ALL_RULES,
+): Promise<number> {
+  const ids = JSON.stringify(productIds);
+  const room = RUN_PRODUCTS - productIds.length;
   const merged = await db.execute(sql`
     update relation_rule_run r
        set scope = jsonb_build_object('product_ids', (
              select jsonb_agg(distinct value) from jsonb_array_elements_text(r.scope->'product_ids' || ${ids}::jsonb)))
      where r.status = 'queued' and r.trigger = 'product_change' and r.rule_id is not null
-       and jsonb_array_length(r.scope->'product_ids') < 500
-       and r.rule_id in (select id from relation_rule where status = 'active')`);
+       and jsonb_array_length(r.scope->'product_ids') <= ${room}
+       and r.rule_id in (select id from relation_rule where status = 'active' and ${rules})`);
   const inserted = await db.execute(sql`
     insert into relation_rule_run (id, job_type, rule_id, trigger, scope, status, created_by_type)
     select gen_random_uuid(), 'rule_materialization', rr.id, 'product_change',
            jsonb_build_object('product_ids', ${ids}::jsonb), 'queued', 'system'
       from relation_rule rr
-     where rr.status = 'active'
+     where rr.status = 'active' and ${rules}
        and not exists (select 1 from relation_rule_run q where q.rule_id = rr.id
                          and q.status = 'queued' and q.trigger = 'product_change'
-                         and jsonb_array_length(q.scope->'product_ids') < 500)`);
+                         and (q.scope->'product_ids' @> ${ids}::jsonb or q.scope @> '{"full": true}'::jsonb))`);
   return (merged.rowCount ?? 0) + (inserted.rowCount ?? 0);
+}
+
+/** Queues one full run of every active rule it concerns; a full run already queued covers it. */
+export async function queueFullRuleRuns(rules = ALL_RULES): Promise<number> {
+  const inserted = await db.execute(sql`
+    insert into relation_rule_run (id, job_type, rule_id, trigger, scope, status, created_by_type)
+    select gen_random_uuid(), 'rule_materialization', rr.id, 'product_change',
+           '{"full": true}'::jsonb, 'queued', 'system'
+      from relation_rule rr
+     where rr.status = 'active' and ${rules}
+       and not exists (select 1 from relation_rule_run q where q.rule_id = rr.id
+                         and q.status = 'queued' and q.scope @> '{"full": true}'::jsonb)`);
+  return inserted.rowCount ?? 0;
+}
+
+/** Members added to or removed from a collection; null when the event lists only some of them. */
+export function collectionProductsOf(envelope: EventEnvelope): string[] | null {
+  const data = envelope.data as {
+    added: string[];
+    removed: string[];
+    added_count: number;
+    removed_count: number;
+  };
+  const ids = [...new Set([...data.added, ...data.removed])].flatMap(
+    (id) => decodePublicId('prd', id) ?? [],
+  );
+  return data.added_count + data.removed_count > RUN_PRODUCTS ? null : ids;
 }
 
 /**
@@ -210,7 +260,7 @@ const ORDER_EVENTS = new Set<string>([...SNAPSHOT_EVENTS, ...CORRECTION_EVENTS])
 export const merchandisingConsumer: ConsumerDefinition = {
   // F04 §9.9.3 catalog: `recommendations` is the F11 consumer.
   key: 'recommendations',
-  types: [...WATCHED, ...SNAPSHOT_EVENTS, ...CORRECTION_EVENTS],
+  types: [...WATCHED, ...STRUCTURE, COLLECTION, ...SNAPSHOT_EVENTS, ...CORRECTION_EVENTS],
   async handle(envelope, { scope }) {
     if (scope.kind !== 'environment') return;
     if (ORDER_EVENTS.has(envelope.type)) {
@@ -222,8 +272,26 @@ export const merchandisingConsumer: ConsumerDefinition = {
       );
       return;
     }
+    if (envelope.type === COLLECTION) {
+      const products = collectionProductsOf(envelope);
+      if (products?.length === 0) return;
+      await runInScope(scope, () =>
+        products === null
+          ? queueFullRuleRuns(COLLECTION_RULES)
+          : queueRuleRuns(products, COLLECTION_RULES),
+      );
+      return;
+    }
+    if (STRUCTURE.includes(envelope.type)) {
+      // Rules compare values by slug: a new name or color of a value changes nothing.
+      if (envelope.type === 'attribute.value.updated' && !('slug' in (envelope.changes ?? {}))) {
+        return;
+      }
+      await runInScope(scope, () => queueFullRuleRuns());
+      return;
+    }
     const productId = merchandisingProductOf(envelope);
     if (productId === null) return;
-    await runInScope(scope, () => queueRuleRuns(productId));
+    await runInScope(scope, () => queueRuleRuns([productId]));
   },
 };

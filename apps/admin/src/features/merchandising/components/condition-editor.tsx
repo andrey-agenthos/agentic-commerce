@@ -368,6 +368,26 @@ function ConditionCard({
           />
         </Field>
       ) : null}
+      {kind === 'next_value' ? (
+        <div className="grid grid-cols-2 gap-3">
+          <Field id={id('attribute')} label={t(m.attribute)} hint={t(m.attributeHint)}>
+            <Input
+              id={id('attribute')}
+              className="num"
+              disabled={readOnly}
+              {...register(`conditions.${index}.attribute`)}
+            />
+          </Field>
+          <Field id={id('values')} label={t(m.nextValues)} hint={t(m.nextValuesHint)}>
+            <Input
+              id={id('values')}
+              className="num"
+              disabled={readOnly}
+              {...register(`conditions.${index}.values`)}
+            />
+          </Field>
+        </div>
+      ) : null}
       {kind === 'not_same_leaf_category' ? (
         <div className="flex flex-col gap-1">
           <label className="flex items-center gap-2 text-sm">

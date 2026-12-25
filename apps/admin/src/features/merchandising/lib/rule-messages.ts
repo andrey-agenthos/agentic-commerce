@@ -112,6 +112,66 @@ export const ruleMessages = {
     add_on_by_price_band: m('template.add_on_by_price_band', 'Add-on by price band'),
     custom: m('template.custom', 'Custom'),
   },
+  templates: {
+    title: m('templates.title', 'What should the rule link?'),
+    body: {
+      category_map: m(
+        'templates.category_map',
+        'Which categories go together: suits with ties, shirts and belts. One table makes all the rules.',
+      ),
+      attribute_match: m(
+        'templates.attribute_match',
+        'Products that share an attribute value, such as a color or an occasion.',
+      ),
+      compatibility_table: m(
+        'templates.compatibility_table',
+        'Accessories and parts that list the models they fit.',
+      ),
+      same_collection_look: m(
+        'templates.same_collection_look',
+        'Products of the same look or outfit, kept together in a collection.',
+      ),
+      product_upgrade: m(
+        'templates.product_upgrade',
+        'A better product of the same kind that costs a little more.',
+      ),
+      variant_upgrade: m(
+        'templates.variant_upgrade',
+        'The next larger pack, size or storage of the same product.',
+      ),
+      add_on_by_price_band: m(
+        'templates.add_on_by_price_band',
+        'A warranty or service that depends on the price of the product.',
+      ),
+      custom: m('templates.custom', 'Start empty and set everything yourself.'),
+    },
+  },
+  map: {
+    title: m('map.title', 'Category map'),
+    intro: m(
+      'map.intro',
+      'Rows are the categories a shopper looks at, columns the ones to show with them. Each cell sets how they belong together and how many products to show at most.',
+    ),
+    sources: m('map.sources', 'Add a row (source category)'),
+    targets: m('map.targets', 'Add a column (target category)'),
+    empty: m('map.empty', 'Add at least one row and one column.'),
+    corner: m('map.corner', 'Source category'),
+    cell: m('map.cell', '{source} with {target}'),
+    max: m('map.max', 'Most products from {target} for {source}'),
+    none: m('map.none', 'Not linked'),
+    remove: m('map.remove', 'Remove {name}'),
+    count: m(
+      'map.count',
+      '{count, plural, one {# rule} other {# rules}} will be created as drafts.',
+    ),
+    badMax: m('map.bad_max', 'Enter a number from 1 to 50 in every linked cell.'),
+    save: m('map.save', 'Create rules'),
+    created: m('map.created', '{count, plural, one {# rule was} other {# rules were}} created.'),
+    failed: m(
+      'map.failed',
+      '{done} of {count} rules were created and left the table. The next one failed: {message}',
+    ),
+  },
   jobs: {
     empty: m('jobs.empty', 'No jobs have run yet.'),
     column: {
@@ -190,9 +250,10 @@ export const ruleMessages = {
     nameRequired: m('builder.name_required', 'Enter a name.'),
     description: m('builder.description', 'Description'),
     template: m('builder.template', 'Template'),
-    templateHint: m(
-      'builder.template_hint',
-      'The template is a label for now; the conditions below decide which products are linked.',
+    nextValues: m('builder.next_values', 'Values from the lowest to the highest'),
+    nextValuesHint: m(
+      'builder.next_values_hint',
+      'Value slugs separated by commas, for example 256gb, 512gb, 1tb. Each variant points to the variant with the next value; add “Same attribute value” to keep the color.',
     ),
     priority: m('builder.priority', 'Priority'),
     priorityHint: m(
@@ -282,6 +343,9 @@ export const ruleMessages = {
         'Shared attribute value',
       ),
       not_same_leaf_category: m('builder.kind.not_same_leaf_category', 'Different leaf category'),
+      same_leaf_category: m('builder.kind.same_leaf_category', 'Same leaf category'),
+      same_product_type: m('builder.kind.same_product_type', 'Same product type'),
+      next_value: m('builder.kind.next_value', 'Next higher value (variants of one product)'),
     },
     rankingHint: m('builder.ranking_hint', 'Targets are ordered by these keys, first key first.'),
     rankingKey: m('builder.ranking_key', 'Order by {index}'),
@@ -372,6 +436,14 @@ export const ruleMessages = {
     ),
     issuesTitle: m('builder.issues_title', 'Fix these before saving'),
     issue: {
+      nextValues: m(
+        'builder.issue.next_values',
+        'Condition {index}: enter at least two different values, from the lowest to the highest.',
+      ),
+      nextValueType: m(
+        'builder.issue.next_value_type',
+        '“Next higher value” links variants of one product: choose the relation type Upsell and turn off the reverse links.',
+      ),
       name: m('builder.issue.name', 'Enter a name.'),
       tooManyConditions: m(
         'builder.issue.too_many_conditions',

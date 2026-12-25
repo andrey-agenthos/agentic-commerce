@@ -1,6 +1,7 @@
 import { callOperation, type ApiClientOptions } from '@commerce/api-client';
 import { relationList } from '@commerce/contracts';
 import { infiniteQueryOptions } from '@tanstack/react-query';
+import { allOf } from '../../../shared/list';
 import { suggestionFilter, type SuggestionsSearch } from '../lib/suggestion-search';
 
 /** §12.3: suggested relations of one tab, highest score first. */
@@ -20,7 +21,7 @@ export function suggestionsQuery(
         {
           first: 50,
           include_total: true,
-          filter: suggestionFilter(search),
+          filter: allOf(suggestionFilter(search)),
           sort: [{ field: 'score', direction: 'desc' }],
           ...(pageParam === undefined ? {} : { after: pageParam }),
         },

@@ -162,7 +162,7 @@ describe('relation rules list (F11 §12.4)', () => {
     const draft = within(table).getByRole('row', { name: /Suits complete-the-look/ });
     expect(within(draft).getByText('Draft')).toBeTruthy();
     expect(within(draft).getByText('Never')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Create rule' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Create rule' })).toBeTruthy();
   });
 
   it('activates a draft after the confirmation', async () => {
@@ -225,7 +225,7 @@ describe('relation rules list (F11 §12.4)', () => {
     expect(await screen.findByRole('menuitem', { name: 'Edit' })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: 'Activate' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Create rule' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create rule' })).toBeNull();
   });
 });
 

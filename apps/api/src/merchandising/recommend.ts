@@ -886,7 +886,12 @@ export function recommendHandlers(handlers: OperationHandlers, deps: Merchandisi
             drop(target, 'in_cart', row);
             continue;
           }
-          if (filters.exclude_anchor_product && anchorIds.has(target)) {
+          // A variant upgrade stays: the same product in another variant than the shopper's (§8.3.1).
+          const upgrade =
+            row.source_product_id === target &&
+            row.source_variant_id !== null &&
+            row.source_variant_id === own;
+          if (filters.exclude_anchor_product && anchorIds.has(target) && !upgrade) {
             drop(target, 'anchor', row);
             continue;
           }

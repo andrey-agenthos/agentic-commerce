@@ -181,6 +181,48 @@ describe('relation rule runs from product changes (F11.4)', () => {
     expect(runs.map((run) => run.rule_id)).toEqual([active.id]);
     expect([...(runs[0]?.product_ids ?? [])].sort()).toEqual([first, second].sort());
   });
+
+  it('runs the rules that read collections for the products that joined or left one', async () => {
+    const clear = () => runInScope(scope, () => db.execute(sql`delete from relation_rule_run`));
+    await clear();
+    const joined = newId();
+    const change = (added: string[], count = added.length) =>
+      productEvent('collection.products_changed', newId(), {
+        added: added.map((id) => encodePublicId('prd', id)),
+        removed: [],
+        added_count: count,
+        removed_count: 0,
+      });
+    await handle(change([joined]));
+    expect(await queued()).toEqual([]);
+
+    const looks = {
+      ...rule('active'),
+      match_conditions: [{ kind: 'same_collection' }],
+    };
+    await runInScope(scope, () => db.insert(schema.relationRule).values(looks));
+    await handle(change([joined]));
+    expect(await queued()).toEqual([{ rule_id: looks.id, product_ids: [joined] }]);
+    // More members than one run takes: the whole rule runs.
+    await clear();
+    await handle(change([joined], 900));
+    expect(await queued()).toEqual([{ rule_id: looks.id, product_ids: [] }]);
+    await runInScope(scope, () =>
+      db.execute(sql`delete from relation_rule where id = ${looks.id}`),
+    );
+    await clear();
+  });
+
+  it('runs every active rule once when the category tree or a value slug changes', async () => {
+    const renamed = { ...productEvent('attribute.value.updated', newId()), changes: { name: [] } };
+    await handle(renamed);
+    expect(await queued()).toEqual([]);
+    await handle({ ...renamed, changes: { slug: ['navy', 'dark-blue'] } });
+    await handle(productEvent('category.moved', newId()));
+    // The full run covers a product changed meanwhile.
+    await handle(productEvent('product.updated', newId()));
+    expect(await queued()).toEqual([{ rule_id: active.id, product_ids: [] }]);
+  });
 });
 
 describe('co-purchase basket consumer (F11.6)', () => {

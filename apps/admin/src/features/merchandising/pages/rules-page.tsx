@@ -1,9 +1,10 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { getRouteApi, Link, useRouter } from '@tanstack/react-router';
+import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { useT } from '../../../shared/i18n';
-import { Button, PageHeader, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
+import { PageHeader, Tabs, TabsList, TabsTrigger } from '../../../shared/ui';
 import { JobsTab } from '../components/jobs-tab';
+import { NewRuleButton } from '../components/new-rule-button';
 import { RulesTab } from '../components/rules-tab';
 import { ruleMessages as m } from '../lib/rule-messages';
 import { RULE_TABS, type RuleTab, type RulesSearch } from '../lib/rule-search';
@@ -36,11 +37,7 @@ export function RulesPage() {
         title={t(m.title)}
         actions={
           permissions.write ? (
-            <Button variant="primary" asChild>
-              <Link to="/$orgSlug/$storeSlug/$envSlug/merchandising/rules/new" params={params}>
-                {t(m.create)}
-              </Link>
-            </Button>
+            <NewRuleButton params={params}>{t(m.create)}</NewRuleButton>
           ) : undefined
         }
       >
