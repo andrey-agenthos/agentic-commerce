@@ -121,6 +121,10 @@ beforeAll(async () => {
       .insert(schema.environmentLocale)
       .values({ locale: 'bs', sort_order: 1 })
       .onConflictDoNothing();
+    await db
+      .update(schema.channel)
+      .set({ storefront_base_url: 'https://shop.example.com' })
+      .where(eq(schema.channel.id, first.uuid));
     // Only the first channel sells in the second language.
     for (const [channel, locale] of [
       [first, 'en'],
@@ -149,6 +153,8 @@ beforeAll(async () => {
     'categories:read',
     'categories:write',
     'menus:read',
+    'attributes:read',
+    'attributes:write',
     'menus:write',
     'pages:read',
     'pages:write',
@@ -277,7 +283,108 @@ describe('SEO audit of products, menus, files and languages (F21 §8.9.2)', () =
       { channel_id: first.id },
     ]);
     expect(of(found, item('Quiet'))).toMatchObject([{ code: 'NOINDEX_IN_MENU', severity: 'info' }]);
-    expect(of(found, item('Sale'))).toEqual([]);
+    expect(of(found, item('Sale'))).toMatchObject([
+      {
+        code: 'BROKEN_INTERNAL_LINK',
+        severity: 'warning',
+        channel_id: null,
+        details: { link: '/sale', reason: 'not_found' },
+      },
+    ]);
+  });
+
+  it('reports addresses of the store that open nothing', async () => {
+    const open = await page({ title: uniqueName('Delivery'), slug: 'audit-delivery' });
+    const text = (href: string) => ({
+      type: 'paragraph',
+      data: { text: `See <a href="${href}">this</a>` },
+    });
+    const linking = await page({
+      title: uniqueName('Addresses in a text'),
+      canonical_url: 'https://shop.example.com/info/nowhere',
+      content: {
+        blocks: [
+          text('/info/audit-delivery?x=1#top'),
+          text('/info'),
+          text('/c/supplements'),
+          text('/catalog.pdf'),
+          text('https://elsewhere.example.org/info/gone'),
+          text('/info/missing'),
+        ],
+      },
+    });
+    const redirect = await post('/url-redirect', {
+      source_path: '/old-audit',
+      target_type: 'path',
+      target_path: '/info/missing-too',
+    });
+    const found = await audit();
+    expect(open.id).toBeTruthy();
+    expect(of(found, linking.id, 'BROKEN_INTERNAL_LINK')).toMatchObject([
+      { severity: 'warning', channel_id: null, details: { link: '/info/missing' } },
+    ]);
+    expect(of(found, linking.id, 'CANONICAL_INVALID')).toMatchObject([
+      { details: { url: 'https://shop.example.com/info/nowhere', reason: 'not_found' } },
+    ]);
+    expect(of(found, redirect.id, 'REDIRECT_TARGET_NOT_FOUND')).toMatchObject([
+      { severity: 'warning', details: { target: '/info/missing-too', reason: 'not_found' } },
+    ]);
+  });
+
+  it('reports attributes that name an item the shopper cannot open', async () => {
+    const guide = await page({ title: uniqueName('Size guide'), status: 'draft' });
+    const shown = await page({ title: uniqueName('Shown guide') });
+    const attribute = await post('/attribute', {
+      name: uniqueName('Guides'),
+      slug: 'audit-guides',
+      attribute_type: 'page_type',
+      input_type: 'multi_reference',
+      entity_type: 'page',
+    });
+    const type = await post('/page-type', { name: 'Guided', url_prefix: 'guided' });
+    await post(`/page-type/${type.id}/assign-attributes`, {
+      items: [{ attribute_id: attribute.id }],
+    });
+    const naming = await post('/page', {
+      page_type_id: type.id,
+      status: 'published',
+      title: uniqueName('Names guides'),
+      attributes: [{ attribute: attribute.id, multi_reference: { ids: [guide.id, shown.id] } }],
+    });
+    const found = await audit();
+    expect(of(found, naming.id, 'REFERENCE_TO_UNPUBLISHED')).toMatchObject([
+      {
+        severity: 'warning',
+        channel_id: null,
+        details: { attribute: 'audit-guides', target: `entity:page/${guide.id}` },
+      },
+    ]);
+  });
+
+  it('checks a part of the store and leaves the other issues as they are', async () => {
+    const before = await audit();
+    const run = await post('/seo-audit/run', {
+      scope: { entity_types: ['menu_item'], checks: ['NOINDEX_IN_MENU'], channels: [first.id] },
+    });
+    expect(run).toMatchObject({
+      scope: { entity_types: ['menu_item'], checks: ['NOINDEX_IN_MENU'], channels: [first.id] },
+      summary: { by_code: { NOINDEX_IN_MENU: 1 }, resolved: 0, entities_checked: 0 },
+    });
+    const list = async (query: string) =>
+      (await app.call(key, 'GET', `/seo-audit/issues?${query}`)).body;
+    const total = async () => (await list('include_total=true'))['total_count'];
+    expect(await total()).toBe(before.length);
+
+    const grouped = await list('group_by=code');
+    const groups = grouped['groups'] as { code: string; severity: string; count: number }[];
+    expect(grouped['items']).toEqual([]);
+    expect(groups.reduce((sum, group) => sum + group.count, 0)).toBe(before.length);
+    expect(groups).toContainEqual({ code: 'NOINDEX_IN_MENU', severity: 'info', count: 1 });
+
+    const translations = await list(
+      `filter=${encodeURIComponent(JSON.stringify({ locale: { eq: 'bs' } }))}&first=100`,
+    );
+    expect((translations['items'] as Issue[]).every((issue) => issue.locale === 'bs')).toBe(true);
   });
 
   it('checks the sharing image, content images, videos and the canonical host', async () => {
@@ -290,12 +397,6 @@ describe('SEO audit of products, menus, files and languages (F21 §8.9.2)', () =
       external_id: 'gone',
       external_status: 'unavailable',
     });
-    await app.inEnvironment(() =>
-      db
-        .update(schema.channel)
-        .set({ storefront_base_url: 'https://shop.example.com' })
-        .where(eq(schema.channel.id, first.uuid)),
-    );
     const made = await page({
       title: uniqueName('About our shops'),
       og_image_asset_id: small,

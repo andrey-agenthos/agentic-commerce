@@ -16,7 +16,9 @@ import {
   type Operation,
   type SeoAuditCode,
   type SeoAuditIssue,
+  type RouteResult,
   type SeoAuditRun,
+  type SeoAuditScope,
   type seoAuditExport,
   type seoAuditIgnore,
   type seoAuditIssues,
@@ -24,7 +26,7 @@ import {
   type seoAuditRuns,
   type seoAuditUnignore,
 } from '@commerce/contracts';
-import { and, db, eq, inArray, isNull, ne, newId, schema, sql } from '@commerce/db';
+import { and, db, eq, inArray, isNull, newId, schema, sql } from '@commerce/db';
 import type { z } from 'zod';
 import { predicateToSql, type FilterColumns } from '../attributes/sql-filter.js';
 import { emit, environmentOf, writeAudit } from '../attributes/support.js';
@@ -37,7 +39,7 @@ import { escapeLike } from '../media/rules.js';
 import { csvLine } from '../price-lists/csv.js';
 import { channelUrls } from './entity-urls.js';
 import { TARGETS, type TargetType } from './menus.js';
-import { isVisible, pageSourceHash } from './pages.js';
+import { isVisible, pageSourceHash, RESERVED_ROOT_SEGMENTS } from './pages.js';
 import type { ContentDependencies } from './ports.js';
 import {
   assetChecks,
@@ -48,6 +50,7 @@ import {
   entityChecks,
   hiddenIn,
   hostOf,
+  internalPath,
   md5,
   robotsRules,
   thresholdsOf,
@@ -58,6 +61,7 @@ import {
   type ContentLink,
   type EntityType,
   type Found,
+  type PathLink,
   type Settings,
   type Severity,
   type Subject,
@@ -79,6 +83,8 @@ type Environment = Parameters<typeof jobContext>[0];
 const MAX_LIST_PAGES = 100;
 const KEEP_RUNS = 30;
 const WRITE_BATCH = 500;
+/** Different addresses one run asks the route resolution for, so a run stays bounded. */
+const MAX_PATHS = 2_000;
 const SEVERITY_RANK = sql`case severity when 'error' then 0 when 'warning' then 1 else 2 end`;
 
 const LIST_SPEC: ListSpec = {
@@ -87,6 +93,8 @@ const LIST_SPEC: ListSpec = {
     severity: ['eq', 'in'],
     status: ['eq', 'in'],
     entity_type: ['eq', 'in'],
+    channel_id: ['eq', 'in', 'is_null'],
+    locale: ['eq', 'in', 'is_null'],
   },
   sortable: ['severity', 'code', 'last_seen_at'],
   defaultSort: [
@@ -106,6 +114,8 @@ const FILTER_COLUMNS: FilterColumns = {
   severity: { expr: sql`severity`, type: 'text' },
   status: { expr: sql`status`, type: 'text' },
   entity_type: { expr: sql`entity_type`, type: 'text' },
+  channel_id: { expr: sql`channel_id`, type: 'uuid', prefix: 'chn' },
+  locale: { expr: sql`locale`, type: 'text' },
 };
 
 const ENTITY_PREFIX: Partial<Record<EntityType, string>> = {
@@ -122,6 +132,7 @@ function presentRun(row: RunRow): SeoAuditRun {
   const summary = row.summary as NonNullable<SeoAuditRun['summary']> | Record<string, never>;
   return {
     id: encodePublicId('sar', row.id),
+    scope: Object.keys(row.scope).length === 0 ? null : (row.scope as SeoAuditScope),
     trigger: row.trigger,
     status: row.status,
     summary: 'score' in summary ? (summary as NonNullable<SeoAuditRun['summary']>) : null,
@@ -205,7 +216,52 @@ async function listAll<O extends Operation>(
   return items as ItemsOf<O>;
 }
 
-export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationHandlers) {
+/** The route resolution of the storefront, without counting redirect hits (F21.6). */
+type ResolveRoute = (
+  input: { path: string; channel?: string | undefined },
+  context: OperationContext,
+) => Promise<RouteResult>;
+type PathProblem = { channelId: string | null; reason: 'not_found' | 'gone' };
+/** Where an address of the store opens nothing, in the channels it is shown in. */
+type CheckPath = (path: string, shown: ReadonlySet<string>) => Promise<PathProblem[]>;
+
+/** §5.10: whether an issue is one of those a run with this scope looks for. */
+function inScope(scope: SeoAuditScope, issue: Found): boolean {
+  const has = (list: readonly string[] | undefined, value: string | null | undefined) =>
+    list === undefined || value === null || value === undefined || list.includes(value);
+  return (
+    has(scope.entity_types, issue.entityType) &&
+    has(scope.checks, issue.code) &&
+    has(scope.channels, issue.channelId ? encodePublicId('chn', issue.channelId) : null) &&
+    has(scope.locales, issue.locale)
+  );
+}
+
+/** The same for the stored issues. */
+function scopeWhere(scope: SeoAuditScope) {
+  const any = (values: readonly string[]) =>
+    sql`in (${sql.join(
+      values.map((value) => sql`${value}`),
+      sql`, `,
+    )})`;
+  const channels = scope.channels?.flatMap((id) => decodePublicId('chn', id) ?? []);
+  return sql.join(
+    [
+      ...(scope.entity_types ? [sql`entity_type ${any(scope.entity_types)}`] : []),
+      ...(scope.checks ? [sql`code ${any(scope.checks)}`] : []),
+      ...(channels ? [sql`(channel_id is null or channel_id::text ${any(channels)})`] : []),
+      ...(scope.locales ? [sql`(locale is null or locale ${any(scope.locales)})`] : []),
+      sql`true`,
+    ],
+    sql` and `,
+  );
+}
+
+export function seoAuditHandlers(
+  deps: ContentDependencies,
+  handlers: OperationHandlers,
+  resolveRoute: ResolveRoute,
+) {
   async function exists(type: string, id: string, context: OperationContext): Promise<boolean> {
     const op = {
       product: productGet,
@@ -457,6 +513,145 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
     }
   }
 
+  /**
+   * Asks the route resolution (§8.4.3) for the addresses of the store, once per address and
+   * channel. What the storefront may serve itself is not known here: the list of a page type
+   * (`/blog`), the extra URLs of the sitemap and the reserved roots count as open.
+   */
+  async function pathChecker(
+    environmentId: string,
+    settings: Settings,
+    context: OperationContext,
+  ): Promise<CheckPath> {
+    const types = await db
+      .select({
+        prefix: schema.pageType.url_prefix,
+        translations: schema.pageType.url_prefix_translations,
+      })
+      .from(schema.pageType)
+      .where(eq(schema.pageType.environment_id, environmentId));
+    const { default: shared, channels } = settings.sitemap_config;
+    const open = new Set([
+      '/',
+      ...[...RESERVED_ROOT_SEGMENTS].map((segment) => `/${segment}`),
+      ...types.flatMap(({ prefix, translations }) =>
+        [prefix, ...Object.values(translations)].flatMap((value) => (value ? [`/${value}`] : [])),
+      ),
+      ...[shared, ...Object.values(channels ?? {})].flatMap((level) =>
+        (level?.custom_urls ?? []).map(({ path }) => path),
+      ),
+    ]);
+    // What the storefront read says about caching is not part of this answer.
+    const asked = { ...context, response: { append: () => undefined } };
+    const known = new Map<string, Promise<PathProblem['reason'] | null>>();
+    const seen = new Set<string>();
+    return async (path, shown) => {
+      // `/sr/blog` is the list in another language.
+      const plainPath = path.replace(/^\/[a-z]{2,3}(-[a-z0-9]+)*(?=\/|$)/i, '') || '/';
+      if (open.has(path) || open.has(plainPath)) return [];
+      if (!seen.has(path) && seen.size >= MAX_PATHS) return [];
+      seen.add(path);
+      const problems: { channelId: string; reason: PathProblem['reason'] }[] = [];
+      for (const channelId of shown) {
+        const key = `${channelId}:${path}`;
+        let state = known.get(key);
+        if (state === undefined) {
+          state = resolveRoute({ path, channel: encodePublicId('chn', channelId) }, asked).then(
+            ({ type }) => (type === 'not_found' || type === 'gone' ? type : null),
+          );
+          known.set(key, state);
+        }
+        const reason = await state;
+        if (reason !== null) problems.push({ channelId, reason });
+      }
+      const [one] = problems;
+      // Open nowhere is one problem, not one per channel.
+      return one !== undefined && problems.length === shown.size
+        ? [{ channelId: null, reason: one.reason }]
+        : problems;
+    };
+  }
+
+  /**
+   * Links and canonical URLs written as an address that opens nothing. A warning when it is not
+   * found, because the page may be the storefront's own; an error when it was removed (410).
+   */
+  async function pathIssues(
+    links: readonly PathLink[],
+    subjects: readonly Subject[],
+    hosts: ReadonlySet<string>,
+    check: CheckPath,
+  ): Promise<Found[]> {
+    const found: Found[] = [];
+    const at = (subject: Subject) => ({
+      entityType: subject.entityType,
+      entityId: subject.entityId,
+      label: subject.name.slice(0, 255),
+    });
+    for (const { subject, path, blockId } of links) {
+      for (const { channelId, reason } of await check(path, subject.channels)) {
+        found.push({
+          ...at(subject),
+          code: 'BROKEN_INTERNAL_LINK',
+          severity: reason === 'gone' ? 'error' : 'warning',
+          channelId,
+          details: { link: path, reason, block_id: blockId },
+          detailKey: path,
+        });
+      }
+    }
+    for (const subject of subjects) {
+      const path = subject.canonical === null ? null : internalPath(subject.canonical, hosts);
+      if (path === null) continue;
+      for (const { channelId, reason } of await check(path, subject.channels)) {
+        found.push({
+          ...at(subject),
+          code: 'CANONICAL_INVALID',
+          severity: 'warning',
+          channelId,
+          details: { url: subject.canonical, reason },
+        });
+      }
+    }
+    return found;
+  }
+
+  /** `REFERENCE_TO_UNPUBLISHED`: attributes of products and pages that name a hidden item. */
+  function referenceIssues(
+    references: Awaited<ReturnType<typeof loadReferences>>,
+    subjects: readonly Subject[],
+    targets: Targets,
+  ): Found[] {
+    const byId = new Map(subjects.map((subject) => [subject.entityId, subject]));
+    return references.flatMap(({ ownerId, attribute, entity, id }): Found[] => {
+      const subject = byId.get(ownerId);
+      const prefix = ENTITY_PREFIX[entity as EntityType];
+      if (subject === undefined || prefix === undefined) return [];
+      const target = targets.get(`${entity}:${id}`)?.channels ?? new Set<string>();
+      return hiddenIn(subject.channels, target).map((channelId) => ({
+        code: 'REFERENCE_TO_UNPUBLISHED',
+        severity: 'warning',
+        entityType: subject.entityType,
+        entityId: subject.entityId,
+        label: subject.name.slice(0, 255),
+        channelId,
+        details: { attribute, target: `entity:${entity}/${encodePublicId(prefix, id)}` },
+        detailKey: `${attribute}:${id}`,
+      }));
+    });
+  }
+
+  async function loadReferences(subjects: readonly Subject[]) {
+    const out: Awaited<ReturnType<ContentDependencies['attributes']['references']>> = [];
+    for (const kind of ['product', 'page'] as const) {
+      const ids = subjects.filter(({ entityType }) => entityType === kind).map((s) => s.entityId);
+      for (let from = 0; from < ids.length; from += 500) {
+        out.push(...(await deps.attributes.references(kind, ids.slice(from, from + 500))));
+      }
+    }
+    return out;
+  }
+
   /** Links in descriptions and page content: to nothing, or to what the shopper cannot open. */
   async function linkIssues(
     links: readonly ContentLink[],
@@ -502,22 +697,20 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
         and(
           eq(schema.menuItem.environment_id, environmentId),
           eq(schema.menuItem.is_visible, true),
-          ne(schema.menuItem.link_type, 'url'),
         ),
       );
   }
 
   /** Menu items whose target is gone, not visible where the menu is, or hidden from search. */
-  function menuIssues(
+  async function menuIssues(
     rows: Awaited<ReturnType<typeof menuItems>>,
     channels: readonly AuditChannel[],
     targets: Targets,
-  ): Found[] {
-    return rows.flatMap(({ item, menu }): Found[] => {
+    hosts: ReadonlySet<string>,
+    check: CheckPath,
+  ): Promise<Found[]> {
+    const issues = async ({ item, menu }: (typeof rows)[number]): Promise<Found[]> => {
       const type = item.link_type;
-      if (!(type in TARGETS)) return [];
-      const id = item[TARGETS[type as TargetType].column];
-      if (id === null) return [];
       const shown = new Set(
         channels
           .map((channel) => channel.id)
@@ -527,6 +720,23 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
             ),
           ),
       );
+      if (type === 'url') {
+        const path = item.url === null ? null : internalPath(item.url, hosts);
+        if (path === null) return [];
+        return (await check(path, shown)).map(({ channelId, reason }) => ({
+          code: 'BROKEN_INTERNAL_LINK',
+          severity: reason === 'gone' ? 'error' : 'warning',
+          entityType: 'menu_item',
+          entityId: item.id,
+          label: item.name,
+          channelId,
+          details: { menu: encodePublicId('mnu', menu.id), link: path, reason },
+          detailKey: path,
+        }));
+      }
+      if (!(type in TARGETS)) return [];
+      const id = item[TARGETS[type as TargetType].column];
+      if (id === null) return [];
       const at = {
         entityType: 'menu_item' as const,
         entityId: item.id,
@@ -549,7 +759,10 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
           ? [{ ...at, code: 'NOINDEX_IN_MENU', severity: 'info' } satisfies Found]
           : []),
       ];
-    });
+    };
+    const found: Found[] = [];
+    for (const row of rows) found.push(...(await issues(row)));
+    return found;
   }
 
   /** The files the checks need: size of sharing images, alt texts and external videos. */
@@ -636,6 +849,8 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
 
   async function redirectIssues(
     environmentId: string,
+    channels: readonly AuditChannel[],
+    check: CheckPath,
     context: OperationContext,
   ): Promise<Found[]> {
     const rows = await db
@@ -650,10 +865,16 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
     const cutoff = Date.now() - UNUSED_DAYS * 24 * 3_600_000;
     const found: Found[] = [];
     for (const row of rows) {
-      const at = (code: SeoAuditCode, severity: Severity, details: Record<string, unknown>) =>
+      const at = (
+        code: SeoAuditCode,
+        severity: Severity,
+        details: Record<string, unknown>,
+        channelId: string | null = null,
+      ) =>
         found.push({
           code,
           severity,
+          channelId,
           entityType: 'url_redirect',
           entityId: row.id,
           label: row.source_path.slice(0, 255),
@@ -663,6 +884,23 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
         const target = row.target_path.split('?')[0]?.toLowerCase().replace(/\/+$/, '') || '/';
         if (sources.has(target))
           at('REDIRECT_TARGET_NOT_FOUND', 'error', { target: row.target_path, reason: 'chain' });
+        // The target of a prefix or pattern depends on the address that was asked for.
+        else if (row.match_type === 'exact') {
+          const path = internalPath(row.target_path, new Set());
+          const shown = new Set(
+            channels
+              .map(({ id }) => id)
+              .filter((id) => row.channel_id === null || row.channel_id === id),
+          );
+          for (const { channelId, reason } of path === null ? [] : await check(path, shown)) {
+            at(
+              'REDIRECT_TARGET_NOT_FOUND',
+              reason === 'gone' ? 'error' : 'warning',
+              { target: row.target_path, reason },
+              channelId,
+            );
+          }
+        }
       }
       if (
         row.is_enabled &&
@@ -705,6 +943,7 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
     environmentId: string,
     trigger: RunRow['trigger'],
     context: OperationContext,
+    scope: SeoAuditScope = {},
   ): Promise<RunRow> {
     const running = await db
       .select({ id: schema.seoAuditRun.id })
@@ -725,6 +964,7 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
       .values({
         environment_id: environmentId,
         trigger,
+        scope,
         status: 'running',
         started_at: startedAt,
         created_by_type: actor.type as RunRow['created_by_type'],
@@ -737,11 +977,12 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
     const storeName = settings.organization.name ?? '';
     const limits = thresholdsOf(settings.audit_config);
     const channels = await auditChannels(context);
+    const hosts = new Set(channels.flatMap((channel) => hostOf(channel.baseUrl) ?? []));
     const targets: Targets = new Map();
     const audited = [
       ...(await loadPages(environmentId, channels, targets)),
       ...(await loadCatalog(environmentId, channels, targets, context)),
-    ].map((subject) => ({ subject, content: contentOf(subject) }));
+    ].map((subject) => ({ subject, content: contentOf(subject, hosts) }));
     const links = audited.flatMap(({ content }) => content.links);
     const subjects = audited.map(({ subject, content }) => ({
       ...subject,
@@ -749,6 +990,7 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
       videos: [...subject.videos, ...content.videos],
     }));
     const menus = await menuItems(environmentId);
+    const references = await loadReferences(subjects);
     await loadLinkedProducts(
       environmentId,
       [
@@ -756,12 +998,13 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
           link.type === 'product' ? (decodePublicId('prd', link.publicId) ?? []) : [],
         ),
         ...menus.flatMap(({ item }) => item.product_id ?? []),
+        ...references.flatMap(({ entity, id }) => (entity === 'product' ? [id] : [])),
       ],
       subjects,
       targets,
     );
     const assets = await loadAssets(subjects);
-    const hosts = new Set(channels.flatMap((channel) => hostOf(channel.baseUrl) ?? []));
+    const check = await pathChecker(environmentId, settings, context);
     const found: Found[] = [
       ...subjects.flatMap((subject) => [
         ...entityChecks(subject, settings, storeName, limits),
@@ -771,8 +1014,15 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
       ]),
       ...duplicates(subjects, settings, storeName),
       ...(await linkIssues(links, targets, context)),
-      ...menuIssues(menus, channels, targets),
-      ...(await redirectIssues(environmentId, context)),
+      ...(await pathIssues(
+        audited.flatMap(({ content }) => content.paths),
+        subjects,
+        hosts,
+        check,
+      )),
+      ...referenceIssues(references, subjects, targets),
+      ...(await menuIssues(menus, channels, targets, hosts, check)),
+      ...(await redirectIssues(environmentId, channels, check, context)),
       ...(await robotsIssues(subjects, channels, settings, environmentId, context)),
     ];
     if (!settings.organization.name || !settings.organization.logo_asset_id) {
@@ -793,7 +1043,7 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
     const disabled = new Set<string>(settings.audit_config.disabled_checks);
     const byFingerprint = new Map<string, Found>();
     for (const issue of found) {
-      if (disabled.has(issue.code)) continue;
+      if (disabled.has(issue.code) || !inScope(scope, issue)) continue;
       const fingerprint = md5(
         [
           issue.code,
@@ -857,14 +1107,16 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
     const resolved = await db.execute<{ id: string }>(sql`
       update seo_audit_issue set status = 'resolved', resolved_at = now()
       where environment_id = ${environmentId} and status <> 'resolved'
-        and last_seen_run_id <> ${runRow.id}
+        and last_seen_run_id <> ${runRow.id} and ${scopeWhere(scope)}
       returning id`);
 
     const count = (severity: Severity) =>
       issues.filter((issue) => issue.severity === severity).length;
     const byCode: Record<string, number> = {};
     for (const issue of issues) byCode[issue.code] = (byCode[issue.code] ?? 0) + 1;
-    const checked = subjects.length;
+    const checked = subjects.filter(
+      ({ entityType }) => scope.entity_types?.includes(entityType) ?? true,
+    ).length;
     const errors = count('error');
     const warnings = count('warning');
     const score = Math.max(
@@ -952,9 +1204,9 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
   return {
     scheduled,
 
-    run: (async (_input, context) => {
+    run: (async (input, context) => {
       const environment = environmentOf(context);
-      const row = await run(environment.id, 'manual', context);
+      const row = await run(environment.id, 'manual', context, input.scope);
       await writeAudit(deps.audit, context, {
         operation: 'seo_audit.run',
         action: 'execute',
@@ -984,8 +1236,24 @@ export function seoAuditHandlers(deps: ContentDependencies, handlers: OperationH
         search: list.search,
         sort: list.sort,
       };
-      const after = list.after ? context.cursors.verify(list.after, cursorQuery) : undefined;
       const where = issueWhere(environment.id, list);
+      if (input.group_by === 'code') {
+        const grouped = await db.execute<{ code: SeoAuditCode; severity: Severity; count: number }>(
+          sql`select code, severity, count(*)::int as count from seo_audit_issue where ${where}
+            group by code, severity order by ${SEVERITY_RANK}, count(*) desc, code`,
+        );
+        return {
+          items: [],
+          page_info: {
+            has_next_page: false,
+            has_previous_page: false,
+            start_cursor: null,
+            end_cursor: null,
+          },
+          groups: grouped.rows,
+        };
+      }
+      const after = list.after ? context.cursors.verify(list.after, cursorQuery) : undefined;
       const found = await db.execute<IssueRow & { severity_rank: number }>(sql`
         select * from (select *, ${SEVERITY_RANK} as severity_rank from seo_audit_issue) issue
         where ${where} and ${after ? keysetWhere(list.sort, after, SORT_COLUMNS) : sql`true`}

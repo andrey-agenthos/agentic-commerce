@@ -80,6 +80,9 @@ export type ContentLink = {
   blockId: string | null;
 };
 
+/** A link written as an address of the store (`/info/dostava`), not as an entity link. */
+export type PathLink = { subject: Subject; path: string; blockId: string | null };
+
 /** `audit_config.thresholds` defaults (§8.9.1). */
 export const THRESHOLDS = {
   title_max: 60,
@@ -242,13 +245,45 @@ export function hiddenIn(
   return [...source].filter((channel) => !target.has(channel));
 }
 
-/** The entity links of a description or page, with the block each is in, and its files. */
-export function contentOf(subject: Subject): {
+/** Fields of a block that hold an address of their own. */
+const ADDRESS_FIELDS = new Set(['href', 'link', 'source', 'url']);
+
+/** The addresses in a block: links in its texts and the address fields. */
+export function hrefsOf(value: unknown, field = ''): string[] {
+  if (typeof value === 'string') {
+    if (ADDRESS_FIELDS.has(field)) return [value];
+    return [...value.matchAll(/<a\s[^>]*?href="([^"]*)"/g)].map((match) =>
+      (match[1] ?? '').replaceAll('&amp;', '&'),
+    );
+  }
+  if (typeof value !== 'object' || value === null) return [];
+  return Object.entries(value).flatMap(([key, item]) =>
+    hrefsOf(item, Array.isArray(value) ? field : key),
+  );
+}
+
+/** The path of an address on one of the store's hosts, without its query; null for others. */
+export function internalPath(href: string, hosts: ReadonlySet<string>): string | null {
+  const own = /^\/(?!\/)/.test(href);
+  if (!own && !hosts.has(hostOf(href) ?? '')) return null;
+  if (!URL.canParse(href, 'https://store.invalid')) return null;
+  const { pathname } = new URL(href, 'https://store.invalid');
+  // Files (`/katalog.pdf`) are the storefront's own.
+  if (/\.[a-z0-9]{2,5}$/i.test(pathname)) return null;
+  return pathname.replace(/(.)\/+$/, '$1');
+}
+
+/** The links of a description or page, with the block each is in, and its files. */
+export function contentOf(
+  subject: Subject,
+  hosts: ReadonlySet<string>,
+): {
   links: ContentLink[];
+  paths: PathLink[];
   images: Subject['images'];
   videos: string[];
 } {
-  const nothing = { links: [], images: [], videos: [] };
+  const nothing = { links: [], paths: [], images: [], videos: [] };
   if (blocksOf(subject.content).length === 0) return nothing;
   let content;
   try {
@@ -278,6 +313,12 @@ export function contentOf(subject: Subject): {
         },
       ];
     }),
+    paths: document.blocks.flatMap((block) =>
+      hrefsOf(block.data).flatMap((href) => {
+        const path = internalPath(href, hosts);
+        return path === null ? [] : [{ subject, path, blockId: block.id ?? null }];
+      }),
+    ),
     images: files('image').flatMap((ref) => {
       const id = decodePublicId('ast', ref.asset_id);
       const alt = valueAt(document, ref.path.replace(/asset_id$/, 'alt_override'));
