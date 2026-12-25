@@ -352,8 +352,18 @@ export const PageTranslationSchema = z.object({
   excerpt: z.string().nullable(),
   seo_title: z.string().nullable(),
   seo_description: z.string().nullable(),
+  /** The texts the page holds in attributes, in this language (F06 §5.13.5, §5.13.6). */
+  attributes: z.array(
+    z.object({
+      attribute_id: z.string(),
+      plain_text: z.string().nullable(),
+      rich_text: Json.nullable(),
+      is_outdated: z.boolean(),
+    }),
+  ),
   status: z.enum(['draft', 'published']),
   translated_by: z.enum(['human', 'machine']),
+  /** The page or one of the texts changed after it was translated. */
   is_outdated: z.boolean(),
   updated_at: z.iso.datetime(),
 });
@@ -746,7 +756,7 @@ export const pageTranslate = registry.define({
   kind: 'action',
   title: 'Translate a page',
   summary:
-    'Sets the translation of a page in one locale (not the default locale). Null clears a field; a translated slug is unique per locale.',
+    'Sets the translation of a page in one locale (not the default locale). Null clears a field; a translated slug is unique per locale. Attributes take plain_text and rich_text values the page holds.',
   input: z.object({
     id: Reference,
     locale: Locale,
@@ -756,6 +766,7 @@ export const pageTranslate = registry.define({
     excerpt: Nullable(z.string().max(500)),
     seo_title: Nullable(z.string().max(70)),
     seo_description: Nullable(z.string().max(300)),
+    attributes: AttributeEntries,
     status: z.enum(['draft', 'published']).optional(),
     translated_by: z.enum(['human', 'machine']).optional(),
   }),

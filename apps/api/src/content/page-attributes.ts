@@ -1,7 +1,9 @@
 import {
   ApiError,
+  encodePublicId,
   type AssignedAttribute,
   type Page,
+  type PageTranslation,
   type StorefrontPage,
 } from '@commerce/contracts';
 import { db, eq, inArray, schema, sql, type SQL } from '@commerce/db';
@@ -89,6 +91,23 @@ function idsByType(rows: readonly Pick<PageRow, 'id' | 'page_type_id'>[]): Map<s
   const out = new Map<string, string[]>();
   for (const row of rows) out.set(row.page_type_id, [...(out.get(row.page_type_id) ?? []), row.id]);
   return out;
+}
+
+/** The texts the pages hold in attributes, per page and language (F21.12). */
+export async function translatedTexts(
+  attributes: PageAttributes,
+  pageIds: readonly string[],
+): Promise<(pageId: string, locale: string) => PageTranslation['attributes']> {
+  const found = await attributes.translations('page', [...new Set(pageIds)]);
+  return (pageId, locale) =>
+    found
+      .filter((text) => text.ownerId === pageId && text.locale === locale)
+      .map((text) => ({
+        attribute_id: encodePublicId('atr', text.attributeId),
+        plain_text: text.plain_text,
+        rich_text: text.rich_text,
+        is_outdated: text.isOutdated,
+      }));
 }
 
 /**

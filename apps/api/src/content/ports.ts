@@ -19,6 +19,8 @@ export type PageAttributes = Pick<
   | 'pageFacets'
   | 'pagesHolding'
   | 'references'
+  | 'translate'
+  | 'translations'
   | 'deleteHeld'
 >;
 

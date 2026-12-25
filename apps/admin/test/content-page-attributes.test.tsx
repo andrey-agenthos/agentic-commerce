@@ -343,6 +343,7 @@ describe('translation mode of the page editor (F21 §12.4)', () => {
         excerpt: null,
         seo_title: null,
         seo_description: null,
+        attributes: [],
         status: 'published',
         translated_by: 'human',
         is_outdated: false,
@@ -385,6 +386,40 @@ describe('translation mode of the page editor (F21 §12.4)', () => {
       translated({ is_outdated: true }),
     );
     expect(await within(await form()).findByText(/original changed after/)).toBeTruthy();
+  });
+
+  it('translates the texts of attributes next to the original', async () => {
+    const user = userEvent.setup();
+    const { sent } = render(
+      `${BASE}/pages/pag_1?locale=sr`,
+      TRANSLATE,
+      undefined,
+      translated({
+        attributes: [
+          {
+            attribute_id: 'atr_street',
+            plain_text: 'Титова 1',
+            rich_text: null,
+            is_outdated: false,
+          },
+        ],
+      }),
+    );
+    const target = await form();
+    const street = await within(target).findByLabelText<HTMLInputElement>('Street');
+    expect(street.value).toBe('Титова 1');
+    expect(within(target).getByText('Titova 1')).toBeTruthy();
+    // A number is the same in every language.
+    expect(within(target).queryByLabelText('Reading time')).toBeNull();
+    await user.clear(street);
+    await user.type(street, 'Титова 2');
+    await user.click(within(target).getByRole('button', { name: 'Save and publish' }));
+    await waitFor(() => {
+      expect(sent[0]?.body).toMatchObject({
+        attributes: [{ attribute: 'atr_street', plain_text: 'Титова 2' }],
+        status: 'published',
+      });
+    });
   });
 
   it('only shows the translation without translations:write', async () => {

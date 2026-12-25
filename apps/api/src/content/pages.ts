@@ -5,11 +5,12 @@ import {
   encodePublicId,
   type Page,
   type PageState,
+  type PageTranslation,
   type PageType,
 } from '@commerce/contracts';
 import { and, db, eq, inArray, isNull, schema, sql } from '@commerce/db';
 import { notFound } from '../attributes/support.js';
-import { assignedToPages } from './page-attributes.js';
+import { assignedToPages, translatedTexts } from './page-attributes.js';
 import { assignedRows, presentAssignment, presentRoles } from './page-type-attributes.js';
 import type { PageAttributes } from './ports.js';
 
@@ -236,6 +237,27 @@ export async function presentPageTypes(rows: readonly PageTypeRow[]): Promise<Pa
   }));
 }
 
+export function presentTranslation(
+  row: TranslationRow,
+  sourceHash: string,
+  attributes: PageTranslation['attributes'],
+): PageTranslation {
+  return {
+    locale: row.locale,
+    title: row.title,
+    slug: row.slug,
+    content: row.content,
+    excerpt: row.excerpt,
+    seo_title: row.seo_title,
+    seo_description: row.seo_description,
+    attributes,
+    status: row.status,
+    translated_by: row.translated_by,
+    is_outdated: row.source_hash !== sourceHash || attributes.some((text) => text.is_outdated),
+    updated_at: new Date(row.updated_at).toISOString(),
+  };
+}
+
 export async function presentPages(
   attributes: PageAttributes,
   rows: readonly PageRow[],
@@ -263,6 +285,10 @@ export async function presentPages(
     byPage.set(t.page_id, list);
   }
   const assigned = await assignedToPages(attributes, rows);
+  const texts = await translatedTexts(
+    attributes,
+    translations.map((t) => t.page_id),
+  );
   const out: Page[] = [];
   for (const row of rows) {
     const type = typeById.get(row.page_type_id);
@@ -298,19 +324,9 @@ export async function presentPages(
       },
       external_reference: row.external_reference,
       attributes: assigned.get(row.id) ?? [],
-      translations: (byPage.get(row.id) ?? []).map((t) => ({
-        locale: t.locale,
-        title: t.title,
-        slug: t.slug,
-        content: t.content,
-        excerpt: t.excerpt,
-        seo_title: t.seo_title,
-        seo_description: t.seo_description,
-        status: t.status,
-        translated_by: t.translated_by,
-        is_outdated: t.source_hash !== hash,
-        updated_at: new Date(t.updated_at).toISOString(),
-      })),
+      translations: (byPage.get(row.id) ?? []).map((t) =>
+        presentTranslation(t, hash, texts(t.page_id, t.locale)),
+      ),
       warnings,
       metadata: row.metadata,
       private_metadata: row.private_metadata,

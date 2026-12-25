@@ -229,7 +229,7 @@ export const contentMessages = {
         'The original changed after this translation was saved. Check it and save again.',
       ),
       slugHint: m('editor.translation.slug_hint', 'Empty: the address of the original.'),
-      sourceContent: m('editor.translation.source_content', 'Original content'),
+      sourceContent: m('editor.translation.source_content', 'Original: {name}'),
       empty: m('editor.translation.empty', 'Empty in the original'),
       copy: m('editor.translation.copy', 'Copy the original'),
       saveDraft: m('editor.translation.save_draft', 'Save as draft'),

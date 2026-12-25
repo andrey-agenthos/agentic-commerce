@@ -350,6 +350,8 @@ PK `(attribute_value_id, locale)`. Index `(environment_id, locale)`.
 
 Translatability by input type: see §5.13 (only `name` of predefined/boolean values and the `plain_text`/`rich_text` of owned values are translatable; numbers, dates, files, URLs, emails and references are not).
 
+The texts an owner holds are translated through the owner's module (`page.translate`, F21), which calls `translate(owner, entries, {locale, status, translated_by})` and `translations(kind, owner_ids)` of the assignment service. A cleared text takes its translations with it; a changed one keeps them, marked as outdated by `source_hash`. The storefront projection serves the published ones. The texts of products and variants use the same service once F07 exposes them.
+
 ### 5.5 `attribute_group` (prefix `atg`)
 
 | Column | Type | Null | Default | Constraints / FK | Description |
