@@ -100,7 +100,9 @@ function discountOf(
             value: HUNDRED_PERCENT,
             variantId: held.selected_variant_id,
           };
-    default:
+    case 'gift_card':
+    case 'store_credit':
+    case 'custom':
       return null;
   }
 }

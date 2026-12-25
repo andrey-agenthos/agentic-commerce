@@ -764,6 +764,7 @@ export const CheckoutLoyaltyQuoteSchema = z
     ),
   })
   .meta({ id: 'CheckoutLoyaltyQuote' });
+export type CheckoutLoyaltyQuote = z.infer<typeof CheckoutLoyaltyQuoteSchema>;
 
 export const checkoutLoyaltyQuote = registry.define({
   ...STOREFRONT,

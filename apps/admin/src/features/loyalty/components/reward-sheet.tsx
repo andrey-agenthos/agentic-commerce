@@ -44,7 +44,6 @@ function VariantPicker({
 }) {
   const find = async (input: { search?: string; filter?: string }) =>
     (await callOperation(client, variantList, { first: 20, ...input })).items;
-  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- FE-30: `client` is the service object; the environment id in the key identifies it
   const names = useQuery({
     queryKey: ['loyalty-reward-products', client.environmentId, 'names', ids],
     queryFn: () => find({ filter: JSON.stringify({ id: { in: ids } }) }),
@@ -112,9 +111,7 @@ export function RewardSheet({
     reward?.max_discount_by_currency?.[currency] ?? '',
   );
   const [limitPeriod, setLimitPeriod] = useState<LimitPeriod>(reward?.limit_period ?? 'lifetime');
-  const [minTier, setMinTier] = useState(
-    reward?.min_tier_rank == null ? '' : String(reward.min_tier_rank),
-  );
+  const [minTier, setMinTier] = useState(String(reward?.min_tier_rank ?? ''));
   const [startsAt, setStartsAt] = useState(reward?.starts_at ?? '');
   const [endsAt, setEndsAt] = useState(reward?.ends_at ?? '');
   const [active, setActive] = useState(reward?.status !== 'inactive');
