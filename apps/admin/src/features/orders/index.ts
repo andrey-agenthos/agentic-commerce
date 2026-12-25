@@ -14,3 +14,5 @@ export { returnMessages } from './lib/return-messages';
 export { OrderSettingsPage } from './pages/order-settings-page';
 export { ReturnReasonsPage } from './pages/return-reasons-page';
 export { overviewMessages, reasonMessages } from './lib/settings-messages';
+// The bundle rules of the order dialogs, exported for their tests.
+export { wholeBundleQuantities, workLines } from './lib/bundles';

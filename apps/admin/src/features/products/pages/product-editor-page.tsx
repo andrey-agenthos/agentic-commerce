@@ -4,6 +4,7 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { can, dashboardContextQuery } from '../../dashboard';
+import { BundleCard } from '../../merchandising';
 import { AddAttributeDialog, EditTypeAttributesDialog } from '../../product-types';
 import { DetailForm, DetailLayout, HistoryPanel } from '../../../shared/form';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
@@ -252,6 +253,25 @@ export function ProductEditor({ product: initial, mode }: EditorProps) {
                 onOpen={open}
               />
             )}
+            {mode === 'edit' && product.product_type.kind === 'bundle' ? (
+              <BundleCard
+                client={client}
+                product={product}
+                channels={store.channels}
+                canWrite={can(permissions, 'products:write')}
+                canReadCost={canReadCost}
+                canReadStock={can(permissions, 'inventory:read')}
+                onChanged={() => {
+                  // A price that follows the items was written to the channel listings.
+                  void queryClient
+                    .query({ ...productQuery(api, environmentId, product.id), staleTime: 0 })
+                    .then((next) => {
+                      editor.adoptPrices(next);
+                      void queryClient.invalidateQueries({ queryKey: ['product.list'] });
+                    });
+                }}
+              />
+            ) : null}
             <SeoCard slugEditable={mode === 'edit'} />
             <MetadataCard />
           </>

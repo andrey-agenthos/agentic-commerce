@@ -411,7 +411,7 @@ On main and usable, without the parts listed here.
 | F11.7 Recommendation read path | `exclude_purchased_within_days`, personalization, margin filters |
 | F11.8 Placements admin & A/B | Click and revenue columns, experiment results (needs F11.9) |
 | F11.12 Suggestions inbox & feedback loop | Conflicts and Underperforming tabs, evidence card, bulk approve by confidence |
-| F11.14 Bundle checkout/order integration | Bundle tab in the product editor, returns of an incomplete bundle |
+| F11.14 Bundle checkout/order integration | Translated choice group names, choice options by selector, price update when an item price changes, read-only managed price in the pricing table |
 | F11.15 Bundle offers UX | Schedule and budget fields in the wizard |
 | F11.16 Cart nudges & upsell flavors | Bestsellers fallback, repurchase interval from order history |
 | F11.18 Email helper & overview page | Email helper, full health checklist |

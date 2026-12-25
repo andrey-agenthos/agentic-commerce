@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { wholeBundleQuantities, workLines } from '../src/features/orders/lib/bundles';
+import { wholeBundleQuantities, workLines } from '../src/features/orders';
 import { renderDashboard } from './dashboard-fixture';
 import { EVENT, json, ORDER, PAGE, SUMMARY } from './order-fixture';
 
