@@ -779,7 +779,7 @@ Result shape:
 { "type": "gone", "status": 410 }
 { "type": "not_found", "status": 404 }
 ```
-Performance: exact redirects & slugs served from an in-memory/edge cache per environment (invalidated by events); p95 < 20 ms server time.
+Performance: exact redirects & slugs served from an in-memory/edge cache per environment (invalidated by events); p95 < 20 ms server time. As built there is no such cache, see "F21.6 as built, part 4".
 
 #### 8.4.4 Create/update with chain collapse & loop prevention
 
@@ -1206,7 +1206,7 @@ All require publishable key + `channel`; `locale` optional (default channel defa
 |---|---|---|
 | `route.resolve` | `path`, `query?`, `locale?`, `preview_token?` | Result §8.4.3 (entity summary includes `type`, `id`, `slug`, `locale`, `canonical_path`) |
 | `redirect.lookup` | `path`, `locale?` | `{ status, location, redirect_id } \| null` (redirect rules only — for edge middleware that checks redirects before rendering) |
-| `redirect.export_edge` | `format: json\|nginx\|netlify\|vercel` | Exact + prefix rules compiled for edge platforms (≤ 10 000 rules; patterns as regex for nginx/vercel) — publishable key with `redirects_export` scope only (F04 key option) |
+| `redirect.export_edge` | | Built as the Admin operation `url_redirect.export_edge`, see "F21.6 as built, part 4" |
 | `page.get` | `slug` \| `id`, `locale?`, `content_format?`, `resolve_links? (true)`, `expand_assets? (false)`, `preview_token?` | Public page: `id, page_type {slug, name}, title, slug, url, content, excerpt, attributes [{slug, name, input_type, values}], published_at, updated_at, parent {id, title, url}, children? , seo (resolved meta), metadata` |
 | `page.list` | `page_type` slug(s), `filter {attributes [{slug, values}], published_at range, parent}`, `sort (published_at, title, sort)`, `first/after`, `locale` | connection of page summaries (title, slug, url, excerpt, role image, author summary, published_at, tags) |
 | `page_type.get` | `slug` | Public page type (`slug, name, url_prefix, filterable attributes with value facets`) |
@@ -1625,7 +1625,7 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
 - *Entity URLs until F21.4 `url_patterns`:* menus, redirects and sitemaps render product, category and collection URLs through the channel's F05 URL templates (`effective_url_templates`, read with `channel.get`), else the §8.3.1 defaults; the path-prefix locale strategy applies to defaults and to templates without `{locale}` / `{locale_short}`. Redirect rules, automatic ones included, are stored against the default form (`/c/{path}`); `storefront_redirect.lookup` first matches the requested path as given, then its default form (`/kategorija/a` → `/c/a` for a channel with `{base_url}/kategorija/{category_path}`), and entity targets answer in the channel's form (`/sr/kategorija/a`).
 - *Deferred:* hosted XML (the storefront renders XML from `entries`, US-F21-32; a hand-written route would bypass the operation registry), `sitemap_config` with exclusions and custom URLs, alternates and images, cached files with the 15-minute generation bump and `sitemap.updated`, robots text per channel and its validation, the dashboard.
 
-**F21.5 as built, part 2 (hit counting).** A `storefront_redirect.lookup` that answers with a redirect increments `hit_count` and sets `last_hit_at` of the matched rule in the same request (one `UPDATE`, no queue). Lookups the storefront serves from its own cache are not counted, so the count is a floor; `url_redirect.test` never counts. `url_redirect.list` filters `hit_count` (eq, gt, gte, lt, lte, between) and `last_hit_at` (gt, gte, lt, lte, between, is_null), and the dashboard list shows a Last hit column with both filters. Still deferred: the in-memory route cache with event invalidation (§8.4.3; the storefront caches lookups itself), `purge_unused`.
+**F21.5 as built, part 2 (hit counting).** A `storefront_redirect.lookup` that answers with a redirect increments `hit_count` and sets `last_hit_at` of the matched rule in the same request (one `UPDATE`, no queue). Lookups the storefront serves from its own cache are not counted, so the count is a floor; `url_redirect.test` never counts. `url_redirect.list` filters `hit_count` (eq, gt, gte, lt, lte, between) and `last_hit_at` (gt, gte, lt, lte, between, is_null), and the dashboard list shows a Last hit column with both filters. Still deferred: `purge_unused`.
 
 **F21.6 as built, part 1 (automatic redirects on slug change).** §17 question 4 is decided for events: F21 reacts to its owners' events and F07/F08 handlers stay unchanged (BR-F07-20's synchronous call is replaced by the consumer; a window of a few seconds where the old URL 404s is accepted).
 - *Consumer:* `url_redirect_auto` in apps/worker (F04 §9.9.3 catalog) handles `product.updated`, `collection.updated` and `brand.updated` whose `changes.slug` is `[old, new]`. Categories keep the synchronous F08 `RedirectService` port (F21.5 note).
@@ -1637,7 +1637,7 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
   - an exact 301 from the old path to the entity, origin `auto_slug_change` with `origin_entity`; an existing automatic rule for that source is updated, a manual or imported one is left as the merchant set it.
   - Each written row emits `url_redirect.created` or `url_redirect.updated` (actor `system`).
 - *Dashboard:* Settings › SEO › URL structure has the toggle "Redirect old URLs when an address changes".
-- *Deferred:* `route.resolve`, `redirect.export_edge`, localized slugs of products, collections and brands (§17 question 2).
+- *Deferred:* localized slugs of products, collections and brands (§17 question 2).
 
 **F21.6 as built, part 3 (deleted entities, pages, URL patterns).**
 - *Settings:* `seo_settings.get/update` expose `deleted_entity_behavior` (`redirect_parent`, `redirect_home`, `gone`, `none` per product, category, collection, brand and page), merged per key over the §5.9 defaults. Settings › SEO › URL structure has one select per kind.
@@ -1684,7 +1684,15 @@ Parallelism: F21.1 first; then F21.2 ∥ F21.4; F21.5 ∥ F21.7 ∥ F21.8 after 
 - an entity requested at another path than its canonical one in the locale is a `redirect` (301) to that path, with the query kept;
 - then the other redirect rules (exact, pattern, prefix, also in the channel's default URL form); 410 is `gone`; a matched rule counts a hit as `storefront_redirect.lookup` does;
 - else `not_found` (404).
-With a `preview_token` (F21.3 part 2) the page it was made for answers at its own path, after the live entities and before the redirect rules. The in-memory route cache with event invalidation and `redirect.export_edge` are not built.
+With a `preview_token` (F21.3 part 2) the page it was made for answers at its own path, after the live entities and before the redirect rules.
+
+**F21.6 as built, part 4 (export for edge platforms).**
+- *`url_redirect.export_edge`* (`GET /url-redirect/export-edge?format=&channel=`, Admin, `seo:read` and `exports:run`) takes the place of the Storefront `redirect.export_edge`: a publishable key is public, and the list of redirects is not. A build step reads it with a secret or restricted key (§17 question 6). It answers `{filename, content_type, rules, truncated, skipped [{id, source_path, reason}], content}`.
+- *Rules:* those that apply in the channel now, in the order of the lookup. Entity targets are their current paths (home with 302 when not visible). With the path-prefix strategy each rule is written once per language prefix. A category, product, collection or brand path is written in its default form and in the channel's own form. A rule that leads to its own source is left out.
+- *Formats:* `json` (everything, for own middleware); `nginx` (maps on the raw request path, and the conditions for the server block as comments); `netlify` (`_redirects`: 308 and 307 become 301 and 302); `vercel` (`vercel.json`, at most 2 048 rules). The others hold 10 000, forced and exact rules first. `skipped` names what a platform cannot express: `query` (rules that match the query, except json), `gone` (410 on Netlify and Vercel), `pattern` (Netlify, other than whole segments and one `*` at the end).
+- *Differences from the lookup:* the platform answers before the shop, so prefix and pattern rules win over live pages; hits are not counted.
+- *Dashboard:* **Export** opens a dialog with the file (CSV or a platform) and the channel.
+- *No in-memory route cache (§8.4.3), decided:* with 50 000 exact and 100 pattern rules a lookup takes about 25 ms over HTTP in the test environment (p95 30 ms, above the 20 ms goal), and trying every pattern adds only about 2 ms of it. A cache of the rules would save little and could answer with an old address. The storefront caches answers itself.
 
 **F21.11 as built, part 1 (HTML and assets).** `storefront_page.get` takes `content_format: json | html` and `expand_assets`. `html` adds `content_html`: the stored document rendered by the F21.1 renderer, entity links resolved to their storefront paths in the channel and locale (an entity not visible there is a `data-broken` link, BR-F21-22). `expand_assets` adds `assets`: the public assets the content uses, as F09 `PublicAsset` (private, trashed and blocked ones are left out). Both fields are absent without the flags; a page without content has no `content_html`. Not built: `resolve_links` as a separate flag (the HTML always resolves them; JSON keeps `entity:` hrefs), `content_format` on `page.list`, see part 2 for filters and `page_type.get`.
 
@@ -1754,7 +1762,7 @@ With a `preview_token` (F21.3 part 2) the page it was made for answers at its ow
 3. **Page channel visibility** is modelled as `channel_visibility` + `channel_ids uuid[]` on `page` (no `page_channel_listing` table) — acceptable deviation from 01 §14 given pages have no per-channel publish dates? Alternative: add `page_channel_listing` (NEW).
 4. *(Decided with F21.6: events, see "F21.6 as built, part 1".)* **Ordering of slug-change redirects:** F21 creates auto redirects asynchronously from events (F21 is built after F07/F08), leaving a ≤ 5 s window where the old URL 404s. Should F07/F08 call an F21 hook synchronously once F21 exists?
 5. **`store_settings.tagline`** (F05) is assumed for the `{tagline}` template variable.
-6. **F04 publishable key scope** `redirects_export` for `redirect.export_edge` — needs F04 confirmation.
+6. *(Decided with F21.6: no key scope; the export is an Admin operation.)* **F04 publishable key scope** `redirects_export` for `redirect.export_edge`.
 7. **F06 must support** `attribute_type = page_type`, `reference`/`multi_reference` with `reference_types` restricted to page types, and an attribute-value validation API usable by F21.
 8. **Product structured data shipping details** depend on F17 exposing "cheapest method to default country" — optional in v1?
 9. Should menus support **app-provided dynamic items** (e.g. "top 5 categories by sales")? Not in v1.

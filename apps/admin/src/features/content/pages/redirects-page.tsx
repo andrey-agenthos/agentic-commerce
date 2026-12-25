@@ -33,7 +33,8 @@ import {
   Textarea,
   useToast,
 } from '../../../shared/ui';
-import { downloadText, exportRedirects, RedirectImportDialog } from '../components/redirect-import';
+import { RedirectExportDialog } from '../components/redirect-export';
+import { RedirectImportDialog } from '../components/redirect-import';
 import { contentMessages as m } from '../lib/messages';
 import { redirectsList } from '../lib/pages-list';
 import { targetSearch } from '../lib/target-search';
@@ -60,19 +61,8 @@ export function RedirectsPage() {
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const queryClient = useQueryClient();
-  const toast = useToast();
   const client = { ...api, environmentId };
   const canWrite = can(context.permissions, 'seo:write');
-  const runExport = async () => {
-    setExporting(true);
-    try {
-      downloadText('redirects.csv', await exportRedirects(client));
-    } catch {
-      toast.show({ message: t(m.redirects.exportFailed) });
-    } finally {
-      setExporting(false);
-    }
-  };
   const close = () => {
     void navigate({ search: (previous) => ({ ...previous, item: undefined }) });
   };
@@ -91,9 +81,8 @@ export function RedirectsPage() {
         ) : null}
         <Button
           type="button"
-          disabled={exporting}
           onClick={() => {
-            void runExport();
+            setExporting(true);
           }}
         >
           {t(m.redirects.exportCsv)}
@@ -140,6 +129,16 @@ export function RedirectsPage() {
           onDone={() => queryClient.invalidateQueries()}
           onClose={() => {
             setImporting(false);
+          }}
+        />
+      ) : null}
+      {exporting ? (
+        <RedirectExportDialog
+          client={client}
+          channels={context.channels}
+          canExportEdge={can(context.permissions, 'exports:run')}
+          onClose={() => {
+            setExporting(false);
           }}
         />
       ) : null}

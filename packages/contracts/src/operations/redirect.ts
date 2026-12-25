@@ -289,6 +289,40 @@ export const urlRedirectTest = registry.define({
   http: { method: 'POST', path: '/url-redirect/test' },
 });
 
+export const REDIRECT_EXPORT_FORMAT_VALUES = ['json', 'nginx', 'netlify', 'vercel'] as const;
+export const REDIRECT_EXPORT_SKIP_VALUES = ['query', 'gone', 'pattern'] as const;
+
+export const urlRedirectExportEdge = registry.define({
+  name: 'url_redirect.export_edge',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'Export redirects for an edge platform',
+  summary:
+    'The redirects that apply in a channel now, as a file for the platform in front of the storefront: `json`, `nginx` (maps and conditions), `netlify` (`_redirects`) or `vercel` (`vercel.json`). Entity targets are written as their current paths, with one rule per language that has its own path prefix. At most 10 000 rules (2 048 for vercel); `skipped` names the ones the platform cannot express.',
+  input: z.object({
+    format: z.enum(REDIRECT_EXPORT_FORMAT_VALUES),
+    /** Slug or `chn_…`; optional with one channel. */
+    channel: z.string().min(1).max(100).optional(),
+  }),
+  output: z.object({
+    filename: z.string(),
+    content_type: z.enum(['application/json', 'text/plain']),
+    rules: z.number().int(),
+    truncated: z.boolean(),
+    skipped: z.array(
+      z.object({
+        id: z.string(),
+        source_path: z.string(),
+        reason: z.enum(REDIRECT_EXPORT_SKIP_VALUES),
+      }),
+    ),
+    content: z.string(),
+  }),
+  permissions: ['seo:read', 'exports:run'],
+  http: { method: 'GET', path: '/url-redirect/export-edge' },
+});
+export type RedirectEdgeExport = z.infer<typeof urlRedirectExportEdge.output>;
+
 export const storefrontRedirectLookup = registry.define({
   name: 'storefront_redirect.lookup',
   surface: 'storefront',

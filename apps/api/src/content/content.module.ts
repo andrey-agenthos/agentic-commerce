@@ -51,6 +51,7 @@ import {
   urlRedirectDelete,
   urlRedirectGet,
   urlRedirectList,
+  urlRedirectExportEdge,
   urlRedirectTest,
   urlRedirectUpdate,
   storefrontPageList,
@@ -98,6 +99,7 @@ import {
 } from './ports.js';
 import { storefrontMenuHandlers } from './storefront-menus.js';
 import { redirectHandlers } from './redirect.handlers.js';
+import { redirectExportHandler } from './redirect-export.js';
 import { seoMetaHandlers } from './seo-meta.js';
 import { seoAuditHandlers } from './seo-audit.js';
 import { SEO_AUDIT_JOB, seoAuditTick } from './seo-audit-job.js';
@@ -261,6 +263,10 @@ export class ContentModule implements OnModuleInit, OnApplicationBootstrap, OnAp
     this.handlers.implement(urlRedirectBulkEnable, redirects.bulkEnable);
     this.handlers.implement(urlRedirectBulkDisable, redirects.bulkDisable);
     const storefrontRedirects = this.#redirects();
+    this.handlers.implement(
+      urlRedirectExportEdge,
+      redirectExportHandler(this.handlers, new OperationStorefrontReads(this.handlers)),
+    );
     this.handlers.implement(storefrontRedirectLookup, storefrontRedirects.lookup);
     this.handlers.implement(storefrontRouteResolve, storefrontRedirects.route);
     const sitemaps = sitemapHandlers(this.handlers, this.deps.productStock);

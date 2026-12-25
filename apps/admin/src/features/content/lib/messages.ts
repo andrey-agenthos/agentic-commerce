@@ -551,6 +551,42 @@ export const contentMessages = {
     },
     exportCsv: m('redirects.export', 'Export'),
     exportFailed: m('redirects.export.failed', 'The redirects could not be exported.'),
+    exporting: {
+      title: m('redirects.export.title', 'Export redirects'),
+      format: m('redirects.export.format', 'File'),
+      formats: {
+        csv: m('redirects.export.format.csv', 'CSV, all redirects'),
+        json: m('redirects.export.format.json', 'JSON'),
+        nginx: m('redirects.export.format.nginx', 'nginx'),
+        netlify: m('redirects.export.format.netlify', 'Netlify (_redirects)'),
+        vercel: m('redirects.export.format.vercel', 'Vercel (vercel.json)'),
+      },
+      csvHint: m('redirects.export.csv_hint', 'Every redirect, in the columns of the import.'),
+      edgeHint: m(
+        'redirects.export.edge_hint',
+        'The redirects that apply now, for the server in front of the shop. It answers before the shop does: a rule for a prefix or a pattern also redirects pages that exist under it. Export again after changes.',
+      ),
+      channel: m('redirects.export.channel', 'Channel'),
+      done: m(
+        'redirects.export.done',
+        '{count, plural, one {# rule} other {# rules}} written to {file}.',
+      ),
+      truncated: m(
+        'redirects.export.truncated',
+        'The platform takes no more rules than these; the rest is left out and still works in the shop.',
+      ),
+      skipped: m(
+        'redirects.export.skipped',
+        '{count, plural, one {# redirect the platform cannot hold still works} other {# redirects the platform cannot hold still work}} in the shop:',
+      ),
+      reasons: {
+        query: m('redirects.export.reason.query', '(matches the query)'),
+        gone: m('redirects.export.reason.gone', '(410 Gone)'),
+        pattern: m('redirects.export.reason.pattern', '(pattern)'),
+      },
+      run: m('redirects.export.run', 'Download'),
+      close: m('redirects.export.close', 'Close'),
+    },
     importCsv: m('redirects.import', 'Import CSV'),
     import: {
       title: m('redirects.import.title', 'Import redirects'),

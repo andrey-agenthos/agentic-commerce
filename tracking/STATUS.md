@@ -274,6 +274,7 @@ On main. Small leftovers are in the "as built" notes of the feature spec.
 - F21.3 Pages core
 - F21.4 URL patterns & seo_settings core
 - F21.5 Redirect engine
+- F21.6 Route resolution & auto redirects
 - F21.7 Menus
 - F21.8 SEO meta & structured data
 - F21.9 Sitemaps & robots
@@ -494,7 +495,6 @@ On main and usable, without the parts listed here.
 
 | Slice | Still missing |
 |---|---|
-| F21.6 Route resolution & auto redirects | Edge export |
 | F21.12 Dashboard: content models & pages | Machine translation (needs the translation jobs of F05) |
 
 ### F22 Search and analytics: partly built
