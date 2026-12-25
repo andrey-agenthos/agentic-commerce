@@ -155,6 +155,7 @@ export const TIER = {
   earn_multiplier: '1.000',
   benefits: {},
   color_hex: null,
+  free_shipping_promotion_id: null,
   status: 'active',
   member_count: 12,
   version: 1,
@@ -394,19 +395,19 @@ type Handle = (url: string, init?: RequestInit) => Response | undefined;
 
 /**
  * Renders `path` (default the loyalty page) with a fake loyalty API; `handle` answers first, so a
- * test can change one answer or keep state between calls.
+ * test can change one answer or keep state between calls; `outside` answers other modules' calls.
  */
 export function renderLoyalty(
   program: unknown,
   permissions: string[],
   calls: Call[] = [],
-  options: { path?: string; handle?: Handle } = {},
+  options: { path?: string; handle?: Handle; outside?: Handle } = {},
 ) {
   return renderDashboard(options.path ?? `${BASE}/loyalty`, {
     permissions,
     handle: (url, init) => {
       if (!url.startsWith('/env/api/loyalty') && !url.startsWith('/env/api/referrals')) {
-        return undefined;
+        return options.outside?.(url, init);
       }
       calls.push({
         url,

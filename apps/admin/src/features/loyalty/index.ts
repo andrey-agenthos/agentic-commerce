@@ -5,3 +5,5 @@ export { LoyaltyMemberPage } from './pages/member-page';
 export { loyaltyMemberQuery } from './api/queries';
 export { loyaltyMessages } from './lib/messages';
 export { loyaltySearchSchema, setupSearchSchema } from './lib/search';
+// The rule editor model, exported for its tests.
+export { draftFromRule, ruleBody } from './lib/rule-draft';

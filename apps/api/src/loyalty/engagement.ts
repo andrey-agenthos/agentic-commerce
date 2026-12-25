@@ -177,7 +177,7 @@ export function periodStart(period: string, at: Date): Date | null {
 }
 
 /** BR-F20-17: what a member may still earn from a rule in its cap period (null: no cap). */
-async function capRoom(rule: RuleRow, memberId: string, at: Date): Promise<number | null> {
+export async function capRoom(rule: RuleRow, memberId: string, at: Date): Promise<number | null> {
   if (rule.cap_period === null) return null;
   if (rule.cap_count_per_member === null && rule.cap_points_per_member === null) return null;
   const since = periodStart(rule.cap_period, at);
@@ -251,9 +251,9 @@ async function earnReview(environment: Environment, program: Program, work: Even
   }
 }
 
-type AwardSource = {
+export type AwardSource = {
   key: string;
-  sourceType: 'review' | 'consent';
+  sourceType: 'review' | 'consent' | 'birthday' | 'anniversary' | 'social';
   sourceId: string;
   publicSourceId: string;
 };
@@ -262,7 +262,7 @@ type AwardSource = {
  * One fixed award of a non-purchase rule, within its per-member caps, budget and `max_balance`
  * (truncated, BR-F20-17/18); the rule row is locked so concurrent awards respect the budget.
  */
-async function awardFixed(
+export async function awardFixed(
   environment: Environment,
   program: Program,
   memberId: string,
@@ -438,7 +438,13 @@ export async function drainEventWork(
   const rows = await db
     .select()
     .from(schema.loyaltyEventWork)
-    .where(isNull(schema.loyaltyEventWork.processed_at))
+    .where(
+      and(
+        isNull(schema.loyaltyEventWork.processed_at),
+        // Guest claims and order history need F18 order reads: the drains of the order earning.
+        sql`${schema.loyaltyEventWork.kind} not in ('guest_claim', 'order_history')`,
+      ),
+    )
     .orderBy(asc(schema.loyaltyEventWork.created_at))
     .limit(BATCH);
   let done = 0;
@@ -467,4 +473,88 @@ export async function drainEventWork(
     }
   }
   return done;
+}
+
+/** The rules of the type that are live now, by priority. */
+async function liveRules(program: Program, type: RuleRow['rule_type'], now: Date) {
+  const rules = await db
+    .select()
+    .from(schema.loyaltyEarnRule)
+    .where(
+      and(
+        eq(schema.loyaltyEarnRule.program_id, program.id),
+        eq(schema.loyaltyEarnRule.rule_type, type),
+      ),
+    )
+    .orderBy(asc(schema.loyaltyEarnRule.priority), asc(schema.loyaltyEarnRule.created_at));
+  return rules.filter((rule) => live(rule, now));
+}
+
+/**
+ * §9.6 `social_follow.claim`: a member says they followed the page of a live `social_follow` rule
+ * and gets its points, once per rule (`earn:social:{customer}:{rule}`). Null: no such rule.
+ */
+export async function claimSocial(
+  environment: Environment,
+  program: Program,
+  member: schema.LoyaltyMemberRow,
+  ruleId: string,
+  now: Date,
+): Promise<{ points: number; entryId: string | null } | null> {
+  const rule = (await liveRules(program, 'social_follow', now)).find((row) => row.id === ruleId);
+  if (!rule) return null;
+  const key = `earn:social:${member.customer_id}:${rule.id}`;
+  const points = await awardFixed(environment, program, member.id, rule.id, now, {
+    key,
+    sourceType: 'social',
+    sourceId: member.customer_id,
+    publicSourceId: cus(member.customer_id),
+  });
+  if (points === 0) return { points: 0, entryId: null };
+  const [entry] = await db
+    .select({ id: schema.loyaltyPointsLedger.id })
+    .from(schema.loyaltyPointsLedger)
+    .where(eq(schema.loyaltyPointsLedger.idempotency_key, key))
+    .limit(1);
+  return { points, entryId: entry?.id ?? null };
+}
+
+/** `social_follow` rules the member has claimed (raw ids). */
+export async function claimedRules(memberId: string): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ id: schema.loyaltyPointsLedger.earn_rule_id })
+    .from(schema.loyaltyPointsLedger)
+    .where(
+      and(
+        eq(schema.loyaltyPointsLedger.member_id, memberId),
+        eq(schema.loyaltyPointsLedger.source_type, 'social'),
+        eq(schema.loyaltyPointsLedger.entry_type, 'earn'),
+      ),
+    );
+  return rows.flatMap((row) => (row.id ? [row.id] : []));
+}
+
+/**
+ * §9.6 `earn_preview`: what the member gets for a review, a review with a photo (both rules), a
+ * birthday and a referral, from the live rules; types without one are left out.
+ */
+export async function earnPreview(program: Program, now: Date): Promise<Record<string, number>> {
+  if (program.status !== 'active') return {};
+  const sum = (rules: RuleRow[]) =>
+    rules.reduce((total, rule) => total + (rule.points_fixed ?? 0), 0);
+  const review = sum(await liveRules(program, 'review', now));
+  const photo = sum(await liveRules(program, 'photo_review', now));
+  const birthday = (await liveRules(program, 'birthday', now))[0]?.points_fixed ?? 0;
+  const [referral] = await db
+    .select({ reward: schema.referralProgram.referrer_reward })
+    .from(schema.referralProgram)
+    .where(eq(schema.referralProgram.status, 'active'))
+    .limit(1);
+  const values: Record<string, number> = {
+    review_points: review,
+    photo_review_points: photo > 0 ? review + photo : 0,
+    birthday_points: birthday,
+    referral_points: referral?.reward.type === 'points' ? referral.reward.points : 0,
+  };
+  return Object.fromEntries(Object.entries(values).filter(([, points]) => points > 0));
 }

@@ -1,0 +1,2 @@
+ALTER TABLE "loyalty_tier" ADD COLUMN "free_shipping_promotion_id" uuid;--> statement-breakpoint
+ALTER TABLE "loyalty_tier" ADD CONSTRAINT "loyalty_tier_free_shipping_promotion_id_promotion_id_fk" FOREIGN KEY ("free_shipping_promotion_id") REFERENCES "public"."promotion"("id") ON DELETE set null ON UPDATE no action;

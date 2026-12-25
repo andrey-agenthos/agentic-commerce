@@ -190,6 +190,7 @@ describe('loyalty setup wizard (F20 §12.1, F20.15)', () => {
     // Opt-in programs have nobody to backfill.
     expect(calls.find((call) => call.url.endsWith('/program/activate'))?.body).toEqual({
       backfill_existing_customers: false,
+      backfill_historical_orders_days: 0,
     });
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(`${BASE}/loyalty`);

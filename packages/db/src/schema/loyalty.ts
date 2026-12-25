@@ -25,7 +25,7 @@ import {
 } from '../columns.js';
 import { channel } from './channels.js';
 import { customer } from './customers.js';
-import { giftCard, storeCreditAccount, voucher, voucherCode } from './discounts.js';
+import { giftCard, promotion, storeCreditAccount, voucher, voucherCode } from './discounts.js';
 import { citext } from './identity.js';
 import { environment } from './tenancy.js';
 
@@ -275,6 +275,9 @@ export const loyaltyMember = pgTable(
     next_expiry_on: date('next_expiry_on'),
     next_expiry_points: integer('next_expiry_points'),
     last_activity_at: timestamptz('last_activity_at'),
+    // The inactivity expiry date the member was warned about, and the offsets (days) sent for it.
+    inactivity_warning_on: date('inactivity_warning_on'),
+    inactivity_warnings_sent: smallint('inactivity_warnings_sent').array().notNull().default([]),
     birth_date_changed_at: timestamptz('birth_date_changed_at'),
     last_birthday_award_year: smallint('last_birthday_award_year'),
     first_order_awarded: boolean('first_order_awarded').notNull().default(false),
@@ -482,6 +485,7 @@ export const LOYALTY_ORDER_WORK_KINDS = [
   'delivered',
   'cancelled',
   'refunded',
+  'edited',
 ] as const;
 export type LoyaltyOrderWorkKind = (typeof LOYALTY_ORDER_WORK_KINDS)[number];
 
@@ -601,6 +605,8 @@ export const LOYALTY_EVENT_WORK_KINDS = [
   'review_published',
   'review_removed',
   'newsletter_opt_in',
+  'guest_claim',
+  'order_history',
 ] as const;
 export type LoyaltyEventWorkKind = (typeof LOYALTY_EVENT_WORK_KINDS)[number];
 
@@ -669,8 +675,11 @@ export const loyaltyTier = pgTable(
       .default('1.000'),
     benefits: jsonb('benefits').$type<Record<string, unknown>>().notNull().default({}),
     color_hex: char('color_hex', { length: 7 }),
-    // `icon_asset_id`, `segment_id` (F19) and `free_shipping_promotion_id` (F13) come with the
-    // integrations (F20.7).
+    // BR-F20-46: the F13 shipping promotion F20 manages for `benefits.free_shipping` (F20.7).
+    free_shipping_promotion_id: uuid('free_shipping_promotion_id').references(() => promotion.id, {
+      onDelete: 'set null',
+    }),
+    // `icon_asset_id` and `segment_id` (F19) come with their integrations.
     status: text('status')
       .$type<(typeof LOYALTY_TIER_STATUSES)[number]>()
       .notNull()

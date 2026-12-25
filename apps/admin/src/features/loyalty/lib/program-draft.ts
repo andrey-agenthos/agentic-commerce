@@ -447,3 +447,7 @@ export const QUICK_RULES = [
   { key: 'review', rule_type: 'review', points: 50 },
 ] as const;
 export type QuickRule = (typeof QUICK_RULES)[number];
+
+/** The days of past orders to credit at activation (BR-F20-03, 0–365); empty is none. */
+export const historyDaysOf = (value: string): number =>
+  Math.min(365, Math.max(0, Math.trunc(Number(value)) || 0));

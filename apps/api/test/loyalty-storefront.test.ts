@@ -187,4 +187,51 @@ describe('F20.10 storefront loyalty', () => {
       'LOYALTY_NOT_MEMBER',
     );
   });
+
+  it('gives the points of a social follow once and shows what the member may earn (F20.4)', async () => {
+    const rule = (body: Json) => call('POST', '/loyalty/earn-rules', body);
+    const social = {
+      rule_type: 'social_follow',
+      name: 'Follow us',
+      award_mode: 'fixed',
+      points_fixed: 15,
+    };
+    const refused = errorOf(
+      await rule({ ...social, storefront_action: { url: 'javascript:alert(1)' } }),
+    );
+    expect(refused).toMatchObject({ code: 'LOYALTY_RULE_INVALID', field: 'storefront_action' });
+    const action = { url: 'https://instagram.com/club', network: 'instagram', cta: 'Prati nas' };
+    const follow = ok<{ id: string }>(await rule({ ...social, storefront_action: action }), 201);
+    const birthday = ok<{ id: string }>(
+      await rule({
+        rule_type: 'birthday',
+        name: 'Birthday',
+        award_mode: 'fixed',
+        points_fixed: 200,
+      }),
+      201,
+    );
+    const lana = await shopper('lana@example.com');
+    const claim = (id: string) => sf('/loyalty/me/social-follows', lana.token, { rule_id: id });
+    expect(errorOf(await claim(follow.id))?.code).toBe('LOYALTY_NOT_MEMBER');
+    ok(await sf('/loyalty/me/enroll', lana.token, { accept_terms: true, channel: channelId }));
+    const program = ok<{ ways_to_earn: { rule_id: string | null; action: Json | null }[] }>(
+      await sf(`/loyalty/program?channel=${channelId}`, undefined, undefined, 'GET'),
+    );
+    expect(program.ways_to_earn.find((way) => way.rule_id === follow.id)?.action).toEqual(action);
+    const me = () =>
+      sf(`/loyalty/me?channel=${channelId}`, lana.token, undefined, 'GET').then((result) =>
+        ok<Json>(result),
+      );
+    expect(await me()).toMatchObject({
+      earn_preview: { birthday_points: 200 },
+      claimed_rule_ids: [],
+    });
+    const given = ok<{ ledger_entry_id: string | null; points: number }>(await claim(follow.id));
+    expect(given.points).toBe(15);
+    expect(given.ledger_entry_id).toMatch(/^lle_/);
+    expect(ok(await claim(follow.id))).toEqual({ ledger_entry_id: null, points: 0 });
+    expect(errorOf(await claim(birthday.id))?.code).toBe('LOYALTY_RULE_INVALID');
+    expect(await me()).toMatchObject({ balance_available: 15, claimed_rule_ids: [follow.id] });
+  });
 });

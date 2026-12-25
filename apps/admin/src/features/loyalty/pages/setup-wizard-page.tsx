@@ -25,6 +25,7 @@ import {
   useToast,
 } from '../../../shared/ui';
 import { loyaltyProgramQuery, loyaltyTiersQuery } from '../api/queries';
+import { HistoryDaysField } from '../components/history-days-field';
 import {
   AvailabilityFields,
   BasicsFields,
@@ -61,6 +62,7 @@ import {
   type SetupTemplate,
   type TierDraft,
   type WizardStep,
+  historyDaysOf,
 } from '../lib/program-draft';
 
 const m = loyaltyMessages;
@@ -154,6 +156,7 @@ function Wizard({
   const [rules, setRules] = useState<string[]>(['signup']);
   const [created, setCreated] = useState<string[]>([]);
   const [backfill, setBackfill] = useState(true);
+  const [historyDays, setHistoryDays] = useState('');
   const [problems, setProblems] = useState<DraftProblem[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
   const [blocked, setBlocked] = useState<string[]>([]);
@@ -290,8 +293,10 @@ function Wizard({
         made = [...made, rule.key];
         setCreated(made);
       }
+      const enrollsAll = backfill && draft.enrollment_mode === 'automatic';
       const result = await callOperation(client, loyaltyProgramActivate, {
-        backfill_existing_customers: backfill && draft.enrollment_mode === 'automatic',
+        backfill_existing_customers: enrollsAll,
+        backfill_historical_orders_days: enrollsAll ? historyDaysOf(historyDays) : 0,
       });
       await queryClient.invalidateQueries();
       show({ message: t(m.action.activated, { count: result.enrolled_count }) });
@@ -455,6 +460,9 @@ function Wizard({
                   <Checkbox checked={backfill} onCheckedChange={setBackfill} />
                   {t(m.action.backfill)}
                 </label>
+              ) : null}
+              {draft.enrollment_mode === 'automatic' && backfill ? (
+                <HistoryDaysField value={historyDays} onChange={setHistoryDays} />
               ) : null}
               <p className="text-muted-fg text-xs">{t(m.wizard.activateDraft)}</p>
               {blocked.length === 0 ? null : (

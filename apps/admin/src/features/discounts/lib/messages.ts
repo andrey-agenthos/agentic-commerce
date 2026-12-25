@@ -68,6 +68,10 @@ export const discountsMessages = {
   },
   detail: {
     since: m('detail.since', 'Created {date}'),
+    managedByLoyalty: m(
+      'detail.managed_by_loyalty',
+      'Managed by Loyalty: the free shipping benefit of a loyalty tier. Change it on the tier.',
+    ),
     activate: m('detail.activate', 'Activate'),
     unschedule: m('detail.unschedule', 'Back to draft'),
     pause: m('detail.pause', 'Pause'),

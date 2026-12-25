@@ -104,12 +104,12 @@ const SETTINGS = {
 
 const BASE = '/demo/webshop/production';
 
-function render(path: string, permissions: string[]) {
+function render(path: string, permissions: string[], promotion: object = PROMOTION) {
   return renderDashboard(path, {
     permissions,
     handle: (url) => {
       if (url.startsWith('/env/api/discount-settings')) return json(200, SETTINGS);
-      if (url.startsWith('/env/api/promotion/prm_1')) return json(200, PROMOTION);
+      if (url.startsWith('/env/api/promotion/prm_1')) return json(200, promotion);
       if (url.startsWith('/env/api/promotion')) return json(200, { items: [PROMOTION], ...PAGE });
       return undefined;
     },
@@ -132,6 +132,16 @@ describe('discounts (F13)', () => {
   it('hides activation and saving without the permissions', async () => {
     render(`${BASE}/promotions/prm_1`, ['discounts:read']);
     expect(await screen.findByRole('heading', { name: 'Black Friday suits' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Activate' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it('shows a loyalty tier promotion read-only, managed by Loyalty (F20.7)', async () => {
+    render(`${BASE}/promotions/prm_1`, ['discounts:read', 'discounts:write', 'discounts:publish'], {
+      ...PROMOTION,
+      external_reference: 'loyalty_tier_free_shipping:ltr_gold',
+    });
+    expect(await screen.findByTestId('managed-by-loyalty')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Activate' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });

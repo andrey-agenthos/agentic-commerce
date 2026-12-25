@@ -43,6 +43,7 @@ import { jobContext } from '../checkout/auto-complete.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { creditPoints, debitPoints, lle } from './points.js';
 import type { LoyaltyDependencies } from './ports.js';
+import { serviceCall } from './service-call.js';
 import { ltr } from './tiers.js';
 
 // F20.8 (part 1): the rewards catalog (§5.7) and account redemption (§5.10, §8.8). A redemption
@@ -346,8 +347,6 @@ export async function rewardsAvailable(
   return out;
 }
 
-type Handler = (input: unknown, context: OperationContext) => Promise<unknown>;
-
 /** Points of a redemption back to the member as a new available lot (BR-F20-37), once. */
 async function restorePoints(
   context: OperationContext,
@@ -450,32 +449,25 @@ export async function expireRedemptions(
 
 export function rewardHandlers(deps: LoyaltyDependencies, handlers: OperationHandlers) {
   /** Runs an F13 operation as the loyalty module (§9.5 service call), with its own permission. */
-  async function f13<O extends Operation>(
+  function f13<O extends Operation>(
     operation: O,
     input: z.input<O['input']>,
     context: OperationContext,
   ): Promise<z.output<O['output']>> {
-    const handler = handlers.get(operation.name) as Handler | undefined;
-    if (!handler) throw loyaltyError('LOYALTY_REWARD_ISSUE_FAILED');
-    const permissions = new Set([...context.principal.permissions, ...operation.permissions]);
-    if (operation.name === voucherCreate.name) permissions.add('discounts:publish');
-    if (operation.name === storeCreditCredit.name) permissions.add('store_credit:approve');
-    const service = {
-      ...context,
-      operation: operation.name,
-      principal: { ...context.principal, permissions },
-    } as OperationContext;
-    try {
-      return (await handler(operation.input.parse(input), service)) as z.output<O['output']>;
-    } catch (error) {
-      if (error instanceof ApiError) {
-        throw loyaltyError('LOYALTY_REWARD_ISSUE_FAILED', undefined, {
-          operation: operation.name,
-          code: error.items[0]?.code,
-        });
-      }
-      throw error;
-    }
+    return serviceCall(handlers, operation, input, context, {
+      grant:
+        operation.name === voucherCreate.name
+          ? ['discounts:publish']
+          : operation.name === storeCreditCredit.name
+            ? ['store_credit:approve']
+            : [],
+      fail: (failure) =>
+        loyaltyError(
+          'LOYALTY_REWARD_ISSUE_FAILED',
+          undefined,
+          failure ? { operation: operation.name, code: failure.code } : undefined,
+        ),
+    });
   }
 
   async function findReward(programId: string, ref: string, lock = false): Promise<RewardRow> {

@@ -65,9 +65,12 @@ export function PromotionPage() {
   const client = { ...api, environmentId };
   const { data: promotion } = useSuspenseQuery(promotionQuery(api, environmentId, promotionId));
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
-  const canWrite = can(dashboard.permissions, 'discounts:write');
-  const canPublish = can(dashboard.permissions, 'discounts:publish');
-  const canDelete = can(dashboard.permissions, 'discounts:delete');
+  // F20.7: the free shipping promotion of a loyalty tier is kept in step by Loyalty (read-only here).
+  const managedByLoyalty =
+    promotion.external_reference?.startsWith('loyalty_tier_free_shipping:') === true;
+  const canWrite = can(dashboard.permissions, 'discounts:write') && !managedByLoyalty;
+  const canPublish = can(dashboard.permissions, 'discounts:publish') && !managedByLoyalty;
+  const canDelete = can(dashboard.permissions, 'discounts:delete') && !managedByLoyalty;
   const [problem, setProblem] = useState<string | null>(null);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [conflict, setConflict] = useState(false);
@@ -247,6 +250,11 @@ export function PromotionPage() {
             {t(m.detail.redemptions, { count: promotion.redemption_count })}
           </span>
         </div>
+        {managedByLoyalty ? (
+          <p data-testid="managed-by-loyalty" className="text-muted-fg text-sm">
+            {t(m.detail.managedByLoyalty)}
+          </p>
+        ) : null}
         {problem ? (
           <div role="alert" className="text-bad-fg text-sm">
             <p>{problem}</p>

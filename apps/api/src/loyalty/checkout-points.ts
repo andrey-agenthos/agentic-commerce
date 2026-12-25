@@ -358,8 +358,20 @@ export async function restoreCheckoutPoints(
   context: OperationContext,
   program: ProgramRow,
   orderId: string,
+  trigger:
+    | { kind: 'cancelled' }
+    | {
+        kind: 'refunded';
+        refundId: string;
+        /** The refunded share (0–1, all refunds so far) of a redemption's discount. */
+        share: (redemptionId: string) => number;
+      },
 ): Promise<void> {
-  if (!program.restore_points_on_order_cancel) return;
+  const restores =
+    trigger.kind === 'cancelled'
+      ? program.restore_points_on_order_cancel
+      : program.restore_points_on_refund;
+  if (!restores) return;
   const rows = await db
     .select()
     .from(schema.loyaltyRedemption)
@@ -372,7 +384,9 @@ export async function restoreCheckoutPoints(
     )
     .for('update');
   for (const row of rows) {
-    const points = row.points - row.points_restored;
+    const target =
+      trigger.kind === 'cancelled' ? row.points : Math.round(row.points * trigger.share(row.id));
+    const points = target - row.points_restored;
     if (points <= 0 || row.ledger_entry_id === null) continue;
     const movement = await creditPoints({
       program,
@@ -386,12 +400,19 @@ export async function restoreCheckoutPoints(
       status: 'available',
       availableAt: null,
       countsAsEarned: false,
-      key: `redeem_reversal:${row.id}`,
+      key:
+        trigger.kind === 'cancelled'
+          ? `redeem_reversal:${row.id}`
+          : `redeem_reversal:${row.id}:${trigger.refundId}`,
       actor: context.principal.actor,
     });
     await db
       .update(schema.loyaltyRedemption)
-      .set({ status: 'reversed', points_restored: row.points, version: sql`version + 1` })
+      .set({
+        status: target === row.points ? 'reversed' : 'partially_reversed',
+        points_restored: target,
+        version: sql`version + 1`,
+      })
       .where(eq(schema.loyaltyRedemption.id, row.id));
     if (!movement.created) continue;
     await emit(context, 'loyalty.points_reversed', row.member_id, {
@@ -401,9 +422,9 @@ export async function restoreCheckoutPoints(
       related_entry_id: lle(row.ledger_entry_id),
       points,
       direction: 'redemption_restored',
-      reason: 'order_cancelled',
+      reason: trigger.kind === 'cancelled' ? 'order_cancelled' : 'order_refunded',
       order_id: ord(orderId),
-      refund_id: null,
+      refund_id: trigger.kind === 'refunded' ? trigger.refundId : null,
       debt_after: movement.member.points_debt,
       balance_after: {
         available: movement.member.balance_available,

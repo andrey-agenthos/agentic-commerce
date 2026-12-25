@@ -759,20 +759,20 @@ export async function referralOrderWork(
   }
   // §8.12: refunded down to nothing, or below the minimum.
   const remaining = order.lines
-    .filter((line) => !line.is_gift_card && line.quantity > 0)
+    .filter((line) => !line.is_gift_card && line.quantity > line.quantity_cancelled)
     .reduce(
       (sum, line) =>
         sum +
         Math.round(
           (Math.round(Number(line.total_price.net) * 100) *
-            (line.quantity - Math.min(line.quantity, line.quantity_refunded))) /
-            line.quantity,
+            Math.max(0, line.quantity - line.quantity_cancelled - line.quantity_refunded)) /
+            (line.quantity - line.quantity_cancelled),
         ),
       0,
     );
   const minimum = program.min_order_by_currency?.[order.currency];
   const belowMinimum = minimum !== undefined && remaining < Math.round(Number(minimum) * 100);
-  if (kind === 'refunded' && (remaining <= 0 || belowMinimum)) {
+  if ((kind === 'refunded' || kind === 'edited') && (remaining <= 0 || belowMinimum)) {
     await setStatus(context, row, { status: 'rejected', rejected_reason: 'order_refunded' }, now);
   }
 }

@@ -3,6 +3,7 @@ import type { AuditWriter } from '../audit/ports.js';
 import { DatabaseAuditWriter } from '../audit/writer.js';
 import { DatabaseLoyaltyChannels } from '../channels/loyalty-links.js';
 import { DatabaseLoyaltyCustomers } from '../customers/loyalty-links.js';
+import { DbCatalogueFacts, type CatalogueFactsSource } from '../discounts/facts.js';
 
 // Ports of the loyalty module (F20). F14 owns customers and F05 channels: F20 reads them through
 // these, never from their tables.
@@ -29,6 +30,27 @@ export interface LoyaltyCustomers {
    * insensitive), for the members search (§12.3).
    */
   search(environmentId: string, text: string, limit: number): Promise<string[]>;
+  /**
+   * F20.4 birthday points: raw customer id → birth date (`YYYY-MM-DD`) of the active, registered
+   * customers among `ids` whose birthday (month and day) is one of `monthDays` (`MM-DD`).
+   */
+  birthdays(
+    environmentId: string,
+    ids: readonly string[],
+    monthDays: readonly string[],
+  ): Promise<Map<string, string>>;
+  /**
+   * F20.4 account anniversaries: a page (after the raw id `after`) of the active, registered
+   * customers whose account was created on one of `monthDays` (`MM-DD`, in `timezone`), with that
+   * day (`YYYY-MM-DD`).
+   */
+  anniversaries(
+    environmentId: string,
+    monthDays: readonly string[],
+    timezone: string,
+    after: string | null,
+    limit: number,
+  ): Promise<{ customer_id: string; created_on: string }[]>;
 }
 
 export interface LoyaltyChannels {
@@ -38,12 +60,16 @@ export interface LoyaltyChannels {
   resolve(environmentId: string, ref: string): Promise<string | undefined>;
   /** The storefront URL of a channel (its own base URL, else the store's), for share links. */
   storefrontUrl(channelId: string): Promise<string | null>;
+  /** The store's IANA time zone (F05 store settings), for the days of birthday points. */
+  timezone(environmentId: string): Promise<string>;
 }
 
 export type LoyaltyDependencies = {
   audit: AuditWriter;
   customers: LoyaltyCustomers;
   channels: LoyaltyChannels;
+  /** F13 catalogue facts of variants (category tree, brand, collections, tags) for rule selectors. */
+  catalogue: CatalogueFactsSource;
   jobsConnection?: Redis;
 };
 
@@ -60,5 +86,6 @@ export function resolveLoyaltyDependencies(
     audit: options.audit ?? new DatabaseAuditWriter(),
     customers: options.customers ?? new DatabaseLoyaltyCustomers(),
     channels: options.channels ?? new DatabaseLoyaltyChannels(),
+    catalogue: options.catalogue ?? new DbCatalogueFacts(),
   };
 }

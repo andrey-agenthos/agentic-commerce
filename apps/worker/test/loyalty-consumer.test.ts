@@ -144,6 +144,35 @@ describe('loyalty enrollment by customer events (F20.1)', () => {
   });
 });
 
+describe('loyalty birth date changes (F20.4 E11)', () => {
+  it('stamps birth_date_changed_at when the birth date of a member changes', async () => {
+    const person = await customer(false);
+    await handle(
+      customerEvent('customer.created', person, { is_guest_profile: false, status: 'active' }),
+    );
+    const changedAt = () =>
+      runInScope(
+        scope,
+        async () =>
+          (
+            await db.execute<{ birth_date_changed_at: Date | string | null }>(
+              sql`select birth_date_changed_at from loyalty_member where customer_id = ${person}`,
+            )
+          ).rows[0]?.birth_date_changed_at ?? null,
+      );
+    await handle({
+      ...customerEvent('customer.updated', person, { is_guest_profile: false, status: 'active' }),
+      changes: { first_name: ['A', 'B'] },
+    });
+    expect(await changedAt()).toBeNull();
+    await handle({
+      ...customerEvent('customer.updated', person, { is_guest_profile: false, status: 'active' }),
+      changes: { birth_date: [null, '1990-06-15'] },
+    });
+    expect(new Date(String(await changedAt())).toISOString()).toBe('2026-12-20T10:00:00.000Z');
+  });
+});
+
 describe('loyalty order work (F20.3)', () => {
   it('queues each order event once for the points job', async () => {
     const orderId = newId();
@@ -160,7 +189,11 @@ describe('loyalty order work (F20.3)', () => {
     await handle(
       event('order.fulfillment.delivered', { order: { id: ord }, fulfillment: { id: 'ful_1' } }),
     );
+    // Only an edit of the lines matters to the points (E9); each edit once.
     await handle(event('order.updated', { id: ord }));
+    const edit = { ...event('order.updated', { id: ord }), changes: { lines: [[], []] } };
+    await handle(edit);
+    await handle(edit);
     const rows = await runInScope(
       scope,
       async () =>
@@ -172,6 +205,7 @@ describe('loyalty order work (F20.3)', () => {
     );
     expect(rows).toEqual([
       { kind: 'delivered', ref: 'ful_1' },
+      { kind: 'edited', ref: edit.id },
       { kind: 'paid', ref: 'paid' },
       { kind: 'refunded', ref: 'rfd_1' },
     ]);
@@ -253,6 +287,73 @@ describe('loyalty order work (F20.3)', () => {
         return result.rows[0]?.n ?? 0;
       });
     }
+  });
+});
+
+describe('loyalty guest claims and sign-ins (F20.3, F20.5)', () => {
+  const work = (customerId: string) =>
+    runInScope(
+      scope,
+      async () =>
+        (
+          await db.execute<{ kind: string }>(
+            sql`select kind from loyalty_event_work where subject_id = ${customerId}`,
+          )
+        ).rows,
+    );
+  const lastActivity = (customerId: string) =>
+    runInScope(
+      scope,
+      async () =>
+        (
+          await db.execute<{ last_activity_at: Date | string | null }>(
+            sql`select last_activity_at from loyalty_member where customer_id = ${customerId}`,
+          )
+        ).rows[0]?.last_activity_at ?? null,
+    );
+
+  it('enrolls a claimed guest and queues its orders once when the program allows it', async () => {
+    const guest = await customer(true);
+    const claimed = {
+      ...customerEvent('customer.account_claimed', guest, {}),
+      data: { customer_id: encodePublicId('cus', guest), orders_linked: 2 },
+    } as EventEnvelope;
+    await runInScope(scope, () =>
+      db.execute(sql`update loyalty_program set allow_guest_earning_claim = false`),
+    );
+    await handle(claimed);
+    expect((await members()).some((row) => row.customer_id === guest)).toBe(true);
+    expect(await work(guest)).toEqual([]);
+    await runInScope(scope, () =>
+      db.execute(sql`update loyalty_program set allow_guest_earning_claim = true`),
+    );
+    await handle(claimed);
+    await handle(claimed);
+    expect(await work(guest)).toEqual([{ kind: 'guest_claim' }]);
+  });
+
+  it('restarts the inactivity clock on sign-in only when the program counts it', async () => {
+    const person = await customer(false);
+    await handle(
+      customerEvent('customer.created', person, { is_guest_profile: false, status: 'active' }),
+    );
+    const signedIn = (impersonation: boolean) =>
+      handle({
+        ...customerEvent('customer.signed_in', person, {}),
+        data: { customer_id: encodePublicId('cus', person), method: 'password', impersonation },
+      });
+    await signedIn(false);
+    expect(await lastActivity(person)).toBeNull();
+    await runInScope(scope, () =>
+      db.execute(sql`update loyalty_program set expiry_policy = 'inactivity', inactivity_months = 12,
+        inactivity_activity_types = '{earn_purchase,login}'`),
+    );
+    await signedIn(true);
+    expect(await lastActivity(person)).toBeNull();
+    await signedIn(false);
+    expect(new Date(String(await lastActivity(person))).toISOString()).toBe(
+      '2026-12-20T10:00:00.000Z',
+    );
   });
 });
 

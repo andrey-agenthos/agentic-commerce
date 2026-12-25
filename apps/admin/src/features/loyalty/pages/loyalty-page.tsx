@@ -26,6 +26,7 @@ import {
   type StatusTone,
 } from '../../../shared/ui';
 import { loyaltyProgramQuery } from '../api/queries';
+import { HistoryDaysField } from '../components/history-days-field';
 import { MembersTab } from '../components/members-tab';
 import { OverviewTab } from '../components/overview-tab';
 import { ReportsTab } from '../components/reports-tab';
@@ -36,7 +37,7 @@ import { TiersTab } from '../components/tiers-tab';
 import { SettingsTab } from '../components/settings-tab';
 import { loyaltyMessages } from '../lib/messages';
 import { problemOf } from '../lib/problem';
-import type { SetupTemplate } from '../lib/program-draft';
+import { historyDaysOf, type SetupTemplate } from '../lib/program-draft';
 import { LOYALTY_TABS, type LoyaltyTab } from '../lib/search';
 
 const m = loyaltyMessages;
@@ -139,6 +140,8 @@ export function LoyaltyPage() {
             environmentId={environmentId}
             program={program}
             canWrite={canWrite}
+            canSeeOrders={can(dashboard.permissions, 'orders:read')}
+            channels={dashboard.channels}
             timeZone={dashboard.store_settings.timezone}
           />
         ) : null}
@@ -243,6 +246,7 @@ function ProgramActions({
   const client = { ...api, environmentId };
   const [pending, setPending] = useState<Pending>(null);
   const [backfill, setBackfill] = useState(true);
+  const [historyDays, setHistoryDays] = useState('');
   const [force, setForce] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
 
@@ -276,6 +280,7 @@ function ProgramActions({
     const done = await run(async () => {
       const result = await callOperation(client, loyaltyProgramActivate, {
         backfill_existing_customers: backfill,
+        backfill_historical_orders_days: backfill ? historyDaysOf(historyDays) : 0,
       });
       enrolled = result.enrolled_count;
     });
@@ -362,6 +367,9 @@ function ProgramActions({
             />
             {t(m.action.backfill)}
           </label>
+        ) : null}
+        {program.enrollment_mode === 'automatic' && backfill ? (
+          <HistoryDaysField value={historyDays} onChange={setHistoryDays} />
         ) : null}
         {problems.length === 0 ? null : (
           <div role="alert" className="text-bad-fg text-sm">

@@ -170,6 +170,16 @@ function ledgerValues(input: Common, member: MemberRow) {
   };
 }
 
+/** §5.1 `inactivity_activity_types`: whether an entry restarts the member's inactivity clock. */
+function isActivity(input: Common): boolean {
+  const types = input.program.inactivity_activity_types;
+  if (input.entryType === 'redeem') return types.includes('redeem');
+  if (input.entryType !== 'earn') return false;
+  return (
+    types.includes('earn_any') || (input.sourceType === 'order' && types.includes('earn_purchase'))
+  );
+}
+
 /** §8.3: a credit of `points` > 0, available now or pending until `availableAt`. */
 export async function creditPoints(
   input: Common & {
@@ -180,7 +190,7 @@ export async function creditPoints(
     /** F20.4 `expiry_months_override` of the earning rule. */
     expiryMonthsOverride?: number | null;
     countsAsEarned?: boolean;
-    /** Whether the credit counts as activity for `inactivity` expiry (purchase earn, BR-F20-05). */
+    /** Whether the credit may count as activity for `inactivity` expiry (`inactivity_activity_types`). */
     countsAsActivity?: boolean;
   },
 ): Promise<Movement> {
@@ -236,7 +246,7 @@ export async function creditPoints(
   }
   const updated = await refreshMemberCaches(member.id, {
     points_debt: member.points_debt - repaid,
-    ...(input.countsAsActivity ? { last_activity_at: now } : {}),
+    ...(input.countsAsActivity && isActivity(input) ? { last_activity_at: now } : {}),
     ...(input.countsAsEarned === false
       ? {}
       : { lifetime_points_earned: member.lifetime_points_earned + input.points }),
@@ -345,7 +355,7 @@ export async function debitPoints(
     ...(input.countsAsRedeemed
       ? { lifetime_points_redeemed: member.lifetime_points_redeemed + input.points }
       : {}),
-    ...(input.entryType === 'redeem' ? { last_activity_at: now } : {}),
+    ...(isActivity(input) ? { last_activity_at: now } : {}),
   });
   return { entry, member: updated, created: true };
 }

@@ -50,8 +50,13 @@ function order(
       total_price: { net: line.net, gross: line.net },
       quantity: line.quantity ?? 1,
       quantity_refunded: line.refunded ?? 0,
+      quantity_cancelled: 0,
     })),
-    totals: { shipping: { net: '15.00', gross: '15.00' } },
+    totals: {
+      shipping: { net: '15.00', gross: '15.00' },
+      total: { net: '1000.00', gross: '1000.00' },
+    },
+    payment: { gift_card_tender: '0.00', store_credit_tender: '0.00' },
     refunds: [],
     paid_at: new Date().toISOString(),
     fulfilled_at: null,
@@ -162,5 +167,83 @@ describe('F20.3 purchase points', () => {
         .filter((event) => (event.data as { reason: string }).reason === 'order_cancelled')
         .map((event) => (event.data as { points: number }).points),
     ).toEqual([100]);
+  });
+
+  it('reverses a price refund without units, an edit and cancelled units, never twice (§8.4, E9)', async () => {
+    const paid = order([{ net: '400.00', quantity: 4 }, { net: '100.00' }]);
+    await apply('paid', 'paid', paid);
+    const start = (await member()).balance_pending;
+    expect(start).toBe(500);
+    const [boots, socks] = paid.lines as [Order['lines'][number], Order['lines'][number]];
+    const refund = (extra: Json) =>
+      ({
+        status: 'succeeded',
+        is_settlement: false,
+        reason_code: 'goodwill',
+        adjustment_amount: '0.00',
+        shipping_amount: '0.00',
+        lines: [],
+        ...extra,
+      }) as unknown as Order['refunds'][number];
+    // 25.00 of the socks' 100.00 given back, the goods stay.
+    const price = refund({
+      lines: [{ order_line_id: socks.id, quantity: 0, amount: '25.00', is_cancellation: false }],
+    });
+    await apply('refunded', 'rfd_price', { ...paid, refunds: [price] });
+    expect((await member()).balance_pending).toBe(475);
+    // One of four boots cancelled: the line total falls; the settlement refund is not counted again.
+    const settlement = refund({ is_settlement: true, adjustment_amount: '100.00' });
+    const fewer = {
+      ...paid,
+      refunds: [price, settlement],
+      lines: [
+        { ...boots, quantity_cancelled: 1, total_price: { net: '300.00', gross: '300.00' } },
+        socks,
+      ],
+    };
+    await apply('edited', 'evt_1', fewer);
+    await apply('edited', 'evt_1', fewer);
+    await apply('refunded', 'rfd_settlement', fewer);
+    expect((await member()).balance_pending).toBe(375);
+    // Two of the three left are returned.
+    const returned = {
+      ...fewer,
+      lines: [{ ...fewer.lines[0], quantity_refunded: 2 }, socks],
+    } as Order;
+    await apply('refunded', 'rfd_units', returned);
+    expect((await member()).balance_pending).toBe(175);
+    // An edit to a larger order gives nothing more.
+    await apply('edited', 'evt_2', {
+      ...returned,
+      lines: [
+        { ...returned.lines[0], quantity: 9, total_price: { net: '800.00', gross: '800.00' } },
+        socks,
+      ],
+    } as Order);
+    expect((await member()).balance_pending).toBe(175);
+    const reasons = (await app.eventsOf('loyalty.points_reversed')).map(
+      (event) => (event.data as { reason: string }).reason,
+    );
+    expect(reasons).toContain('order_edited');
+  });
+
+  it('takes a refund of the order as a whole off by its share of the total', async () => {
+    const before = (await member()).balance_pending;
+    const paid = order([{ net: '1000.00' }]);
+    await apply('paid', 'paid', paid);
+    await apply('refunded', 'rfd_whole', {
+      ...paid,
+      refunds: [
+        {
+          status: 'succeeded',
+          is_settlement: false,
+          reason_code: 'goodwill',
+          adjustment_amount: '100.00',
+          shipping_amount: '0.00',
+          lines: [],
+        },
+      ],
+    } as unknown as Order);
+    expect((await member()).balance_pending - before).toBe(900);
   });
 });

@@ -14,6 +14,7 @@ import {
   type storefrontLoyaltyEnroll,
   type storefrontLoyaltyLedger,
   type storefrontLoyaltyMe,
+  type storefrontLoyaltyClaimSocial,
   type storefrontLoyaltyOptOut,
   type storefrontLoyaltyProgram,
   type loyaltyMemberEnroll,
@@ -46,9 +47,10 @@ import {
   notFound,
   writeAudit,
 } from '../attributes/support.js';
-import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
+import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { createSystemRule, ler } from './earn-rules.js';
+import { claimedRules, claimSocial, earnPreview } from './engagement.js';
 import { liveRewards, rewardsAvailable, storefrontReward } from './rewards.js';
 import type { LoyaltyCustomer, LoyaltyDependencies } from './ports.js';
 import {
@@ -86,6 +88,7 @@ const MEMBER_SORT: SortColumns = {
 /** At most this many customers match a members search (§12.3); a narrower text finds the rest. */
 const MEMBER_SEARCH_LIMIT = 1000;
 const dayEnd = (day: string) => sql`(${day}::date + 1)::timestamptz`;
+const DAY_MS = 86_400_000;
 const BACKFILL_PAGE = 500;
 const MEMBER_STATUSES = ['active', 'suspended', 'opted_out', 'closed'] as const;
 
@@ -381,8 +384,8 @@ function presentLot(row: schema.LoyaltyPointsLotRow): LoyaltyLot {
   };
 }
 
-export function loyaltyHandlers(deps: LoyaltyDependencies) {
-  const tiers = tierHandlers(deps);
+export function loyaltyHandlers(deps: LoyaltyDependencies, registered: OperationHandlers) {
+  const tiers = tierHandlers(deps, registered);
   async function resolveChannel(environmentId: string, ref: string, field: string) {
     const id = await deps.channels.resolve(environmentId, ref);
     if (!id) throw notFound(field);
@@ -698,6 +701,11 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
         problems.push('liability_value_missing');
       }
       if (problems.length > 0) throw invalid('status', 'activation_blocked', { problems });
+      const enrollsAll =
+        input.backfill_existing_customers && current.enrollment_mode === 'automatic';
+      if (input.backfill_historical_orders_days > 0 && !enrollsAll) {
+        throw invalid('backfill_historical_orders_days', 'needs_customer_backfill');
+      }
       const row = await programTransition(
         context,
         ['draft'],
@@ -707,7 +715,7 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
         { launched_at: new Date(), paused_at: null },
       );
       let enrolled = 0;
-      if (input.backfill_existing_customers && row.enrollment_mode === 'automatic') {
+      if (enrollsAll) {
         let after: string | null = null;
         for (;;) {
           const ids = await deps.customers.registeredAfter(environment.id, after, BACKFILL_PAGE);
@@ -733,6 +741,21 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
           enrolled += inserted.length;
           if (ids.length < BACKFILL_PAGE) break;
         }
+      }
+      // BR-F20-03: the points job credits the orders of the last days (`drainOrderHistory`).
+      if (input.backfill_historical_orders_days > 0) {
+        const to = row.launched_at ?? new Date();
+        const from = new Date(to.getTime() - input.backfill_historical_orders_days * DAY_MS);
+        await db
+          .insert(schema.loyaltyEventWork)
+          .values({
+            id: newId(),
+            kind: 'order_history',
+            subject_id: row.id,
+            payload: { from: from.toISOString(), to: to.toISOString() },
+            occurred_at: to,
+          })
+          .onConflictDoNothing();
       }
       return { ...(await presentProgram(row)), enrolled_count: enrolled };
     }) satisfies OperationHandler<typeof loyaltyProgramActivate>,
@@ -1378,7 +1401,8 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
         member,
         programChannel?.channel_id ?? null,
       ),
-      earn_preview: {},
+      earn_preview: await earnPreview(program, new Date()),
+      claimed_rule_ids: (await claimedRules(member.id)).map(ler),
     };
   }
 
@@ -1432,6 +1456,7 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
             points: null,
             multiplier: null,
             ends_at: null,
+            action: null,
           },
           ...(await storefrontRules(program.id, new Date())),
         ],
@@ -1476,6 +1501,33 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
       }
       return summaryOf(program, row, await programChannelOf(environment.id, input.channel));
     }) satisfies OperationHandler<typeof storefrontLoyaltyEnroll>,
+
+    storefrontClaimSocial: (async (input, context) => {
+      const environment = environmentOf(context);
+      const { program, member } = await myMember(environment.id, shopper(context));
+      if (program.status !== 'active') throw loyaltyError('LOYALTY_PROGRAM_INACTIVE');
+      if (member?.status !== 'active') throw loyaltyError('LOYALTY_NOT_MEMBER');
+      const ruleId = decodePublicId('ler', input.rule_id);
+      const claimed = ruleId
+        ? await claimSocial(
+            {
+              id: environment.id,
+              organization_id: environment.organizationId,
+              store_id: environment.storeId,
+              type: environment.kind,
+            },
+            program,
+            member,
+            ruleId,
+            new Date(),
+          )
+        : null;
+      if (!claimed) throw loyaltyError('LOYALTY_RULE_INVALID', 'rule_id');
+      return {
+        ledger_entry_id: claimed.entryId ? lle(claimed.entryId) : null,
+        points: claimed.points,
+      };
+    }) satisfies OperationHandler<typeof storefrontLoyaltyClaimSocial>,
 
     storefrontOptOut: (async (_input, context) => {
       const environment = environmentOf(context);
@@ -1526,6 +1578,17 @@ export function loyaltyHandlers(deps: LoyaltyDependencies) {
   };
 }
 
+/** §5.6 `storefront_action`: the page, network and label of a `social_follow` rule. */
+function storefrontAction(action: Record<string, unknown> | null) {
+  if (!action) return null;
+  const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : null);
+  return {
+    url: text(action['url']),
+    network: text(action['network']),
+    cta: text(action['cta']),
+  };
+}
+
 /** §9.6 `ways_to_earn`: the live rules shown in the storefront, by priority (F20.4). */
 async function storefrontRules(programId: string, now: Date) {
   const rules = await db
@@ -1551,5 +1614,6 @@ async function storefrontRules(programId: string, now: Date) {
     points: rule.points_fixed,
     multiplier: rule.multiplier,
     ends_at: rule.ends_at?.toISOString() ?? null,
+    action: storefrontAction(rule.storefront_action),
   }));
 }
