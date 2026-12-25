@@ -256,7 +256,7 @@ describe('pages (F21.3)', () => {
     const audited = { ...PAGE_ROW, seo_issues: { error: 0, warning: 1, info: 0 } };
     const view = render(`${BASE}/pages`, [...ALL, 'seo:read'], { rows: [audited] });
     expect(await screen.findByText('1 open issue')).toBeTruthy();
-    await view.router.navigate({ to: `${BASE}/pages/pag_1` });
+    await view.router.navigate({ to: `${BASE}/pages/pag_1` as never });
     const issues = await screen.findByRole('list', { name: 'Open SEO issues' });
     expect(within(issues).getByText('No meta description')).toBeTruthy();
   });
