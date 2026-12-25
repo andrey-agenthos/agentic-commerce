@@ -16,6 +16,8 @@ import {
   throwBlocked,
   type Issue,
 } from './conversion.js';
+import { heldUsage, type OwnerKind } from './assignment-store.js';
+import { ownerOfRow, publicOwner } from './owned.js';
 import type { AttributeDependencies } from './ports.js';
 import { loadAttributeTranslations, presentAttribute } from './present.js';
 import { unitIssue, UNIQUE_ALLOWED_TYPES } from './rules.js';
@@ -75,6 +77,7 @@ export function conversionHandlers(deps: AttributeDependencies) {
       assignments: number;
       products: number;
       variants: number;
+      pages: number;
       published: number;
       ownedRows?: number;
     },
@@ -88,7 +91,7 @@ export function conversionHandlers(deps: AttributeDependencies) {
         product_types: row.assigned_type_count,
         products: plan.products,
         variants: plan.variants,
-        pages: 0,
+        pages: plan.pages,
         assignments: plan.assignments,
         owned_values_deleted: plan.ownedRows ?? 0,
         published_products: plan.published,
@@ -299,15 +302,7 @@ export function conversionHandlers(deps: AttributeDependencies) {
         warnings.push({ code: 'BASE_VALUES_RECOMPUTED', details: { values: held } });
       }
     }
-    const usage = await db.execute<{ products: number; variants: number; published: number }>(
-      sql`select
-        (select count(distinct product_id) from product_attribute_value where attribute_id = ${row.id}::uuid)::int as products,
-        (select count(distinct variant_id) from variant_attribute_value where attribute_id = ${row.id}::uuid)::int as variants,
-        (select count(*) from product p where p.status = 'active' and p.id in (
-            select product_id from product_attribute_value where attribute_id = ${row.id}::uuid
-            union select product_id from variant_attribute_value where attribute_id = ${row.id}::uuid))::int as published`,
-    );
-    const counts = usage.rows[0] ?? { products: 0, variants: 0, published: 0 };
+    const counts = await heldUsage({ attributeId: row.id });
     const plan = { blocking: [], warnings, assignments: held, ...counts };
     const impact = await report(UNIT, row, plan, context);
     if (input.dry_run === true) {
@@ -410,6 +405,7 @@ export function conversionHandlers(deps: AttributeDependencies) {
     id: string;
     owner_product_id: string | null;
     owner_variant_id: string | null;
+    owner_page_id: string | null;
     plain_text: string | null;
     rich_text: Record<string, unknown> | null;
     numeric_value: string | null;
@@ -457,11 +453,6 @@ export function conversionHandlers(deps: AttributeDependencies) {
     return typeof reason === 'string' ? reason : (item?.code ?? 'INVALID');
   };
 
-  const ownerOf = (held: { owner_product_id: string | null; owner_variant_id: string | null }) =>
-    held.owner_product_id
-      ? { type: 'product' as const, id: encodePublicId('prd', held.owner_product_id) }
-      : { type: 'variant' as const, id: encodePublicId('var', held.owner_variant_id ?? '') };
-
   async function validateExisting(
     input: Parameters<OperationHandler<typeof attributeValidateExisting>>[0],
     context: OperationContext,
@@ -470,7 +461,7 @@ export function conversionHandlers(deps: AttributeDependencies) {
     const row = await findAttribute(environment.id, input.id);
     const limit = input.first ?? 100;
     const items: {
-      owner: { type: 'product' | 'variant'; id: string };
+      owner: { type: OwnerKind; id: string };
       value: unknown;
       reason: string;
       code: string;
@@ -481,16 +472,18 @@ export function conversionHandlers(deps: AttributeDependencies) {
       let after = '00000000-0000-0000-0000-000000000000';
       for (;;) {
         const batch = await db.execute<Held>(
-          sql`select id, owner_product_id, owner_variant_id, plain_text, rich_text,
+          sql`select id, owner_product_id, owner_variant_id, owner_page_id, plain_text, rich_text,
               numeric_value::text as numeric_value, date_value, date_time_value::text as date_time_value,
               file_asset_id, url_value, email_value::text as email_value
             from attribute_value
             where attribute_id = ${row.id}::uuid and id > ${after}::uuid
-              and (owner_product_id is not null or owner_variant_id is not null)
+              and num_nonnulls(owner_product_id, owner_variant_id, owner_page_id) = 1
             order by id limit 1000`,
         );
         if (batch.rows.length === 0) break;
         for (const held of batch.rows) {
+          const owner = ownerOfRow(held);
+          if (!owner) continue;
           const raw = rawOf(row, held);
           try {
             await validateOwnedValue(
@@ -503,7 +496,7 @@ export function conversionHandlers(deps: AttributeDependencies) {
             if (items.length < limit) {
               const first = error.items[0];
               items.push({
-                owner: ownerOf(held),
+                owner,
                 value: raw,
                 reason: reasonOf(first),
                 code: first?.code ?? 'INVALID',
@@ -516,16 +509,15 @@ export function conversionHandlers(deps: AttributeDependencies) {
     } else if (row.input_type === 'multiselect' || row.input_type === 'multi_reference') {
       const min = Number(row.input_config['min_values'] ?? 0);
       const max = Number(row.input_config['max_values'] ?? 100);
-      const counted = await db.execute<{
-        owner_product_id: string | null;
-        owner_variant_id: string | null;
-        n: number;
-      }>(
-        sql`select product_id as owner_product_id, null::uuid as owner_variant_id, count(*)::int as n
+      const counted = await db.execute<{ kind: OwnerKind; owner: string; n: number }>(
+        sql`select 'product' as kind, product_id as owner, count(*)::int as n
             from product_attribute_value where attribute_id = ${row.id}::uuid group by product_id
           union all
-          select null::uuid, variant_id, count(*)::int
-            from variant_attribute_value where attribute_id = ${row.id}::uuid group by variant_id`,
+          select 'variant', variant_id, count(*)::int
+            from variant_attribute_value where attribute_id = ${row.id}::uuid group by variant_id
+          union all
+          select 'page', page_id, count(*)::int
+            from page_attribute_value where attribute_id = ${row.id}::uuid group by page_id`,
       );
       for (const entry of counted.rows) {
         const code = entry.n < min ? 'TOO_FEW_VALUES' : entry.n > max ? 'TOO_MANY_VALUES' : null;
@@ -533,7 +525,7 @@ export function conversionHandlers(deps: AttributeDependencies) {
         invalidCount += 1;
         if (items.length < limit) {
           items.push({
-            owner: ownerOf(entry),
+            owner: publicOwner(entry.kind, entry.owner),
             value: entry.n,
             reason: code === 'TOO_FEW_VALUES' ? 'below_min_values' : 'above_max_values',
             code,

@@ -345,7 +345,8 @@ export async function storefrontAttributesOf(
   const visible = [...allowed.values()]
     .filter(
       (entry) =>
-        entry.attribute.visible_in_storefront && entry.attribute.attribute_type === 'product_type',
+        entry.attribute.visible_in_storefront &&
+        entry.attribute.attribute_type === (owner.kind === 'page' ? 'page_type' : 'product_type'),
     )
     .filter((entry) => !options.onlySelection || entry.selection)
     .sort((a, b) => a.sort - b.sort);
@@ -417,9 +418,15 @@ export async function groupAssignments(
   kind: AttributeOwner['kind'],
   typeId: string,
 ): Promise<Map<string, string | null>> {
-  const table = kind === 'product' ? 'product_type_attribute' : 'product_type_variant_attribute';
+  const [table, type] =
+    kind === 'page'
+      ? ['page_type_attribute', 'page_type_id']
+      : [
+          kind === 'product' ? 'product_type_attribute' : 'product_type_variant_attribute',
+          'product_type_id',
+        ];
   const found = await db.execute<{ attribute_id: string; attribute_group_id: string | null }>(
-    sql`select attribute_id, attribute_group_id from ${sql.raw(table)} where product_type_id = ${typeId}`,
+    sql`select attribute_id, attribute_group_id from ${sql.raw(table)} where ${sql.raw(type)} = ${typeId}`,
   );
   return new Map(found.rows.map((row) => [row.attribute_id, row.attribute_group_id]));
 }

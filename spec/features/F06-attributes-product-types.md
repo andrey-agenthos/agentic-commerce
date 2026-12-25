@@ -1665,8 +1665,8 @@ Per-type `values[]` element (storefront and admin; admin adds IDs of owned rows)
 | `product.set_attributes` *(defined here, exposed under F07 resource)* | `product`, `attributes [AttributeInput]` | product attributes | `products:write` | Thin wrapper of §8.1 (F07 `product.update` accepts the same `attributes` field) |
 | `variant.set_attributes` | `variant`, `attributes` | variant attributes | `products:write` | |
 | `page.set_attributes` | `page`, `attributes` | page attributes | `pages:write` (F21) | |
-| `attribute.bulk_assign` | `attribute`, `owner_kind`, `owner_ids[≤100]`, `value_input`, `mode: replace\|add\|remove` (add/remove for multi types) | results | `products:write` / `pages:write` | Used by dashboard bulk edit ("Set Material = Cotton for 37 products"); > 100 owners → F23 bulk operation |
-| `catalog.completeness` | `owner_ids[≤100]` | `{items:[{owner, missing:[{attribute, slug, name, level}], incomplete}]}` | `products:read` / `pages:read` | §8.5 |
+| `attribute.bulk_assign` | `attribute`, `owner_kind`, `owner_ids[≤100]`, `value_input`, `mode: replace\|add\|remove` (add/remove for multi types) | results | `products:write`; pages also `pages:write` | Used by dashboard bulk edit ("Set Material = Cotton for 37 products"); > 100 owners → F23 bulk operation |
+| `catalog.completeness` | `owner_ids[≤100]` | `{items:[{owner, missing:[{attribute, slug, name, level}], incomplete}]}` | `products:read`; pages also `pages:read` | §8.5 |
 
 AttributeInput shape (one entry per attribute; exactly one value key):
 

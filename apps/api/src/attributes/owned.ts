@@ -23,7 +23,7 @@ const OWNER_COLUMN = {
 const OWNER_PREFIX = { product: 'prd', variant: 'var', page: 'pag' } as const;
 
 const ownerColumn = (owner: OwnerRef) => sql.raw(OWNER_COLUMN[owner.kind]);
-const publicOwner = (kind: OwnerRef['kind'], id: string) => ({
+export const publicOwner = (kind: OwnerRef['kind'], id: string) => ({
   type: kind,
   id: encodePublicId(OWNER_PREFIX[kind], id),
 });
@@ -57,7 +57,8 @@ export function uniqueKeyOf(type: schema.InputType, row: ValueRow): string | nul
 }
 
 type RowOwners = Pick<ValueRow, 'owner_product_id' | 'owner_variant_id' | 'owner_page_id'>;
-function ownerOfRow(row: RowOwners): { type: OwnerRef['kind']; id: string } | undefined {
+/** The owner of an owned value row as `{type, id}`; undefined for a shared row. */
+export function ownerOfRow(row: RowOwners): { type: OwnerRef['kind']; id: string } | undefined {
   if (row.owner_product_id) return publicOwner('product', row.owner_product_id);
   if (row.owner_variant_id) return publicOwner('variant', row.owner_variant_id);
   if (row.owner_page_id) return publicOwner('page', row.owner_page_id);

@@ -7,7 +7,13 @@ import {
 } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
-import { assignmentTable, refreshUsage, uuidArray } from './assignment-store.js';
+import {
+  assignmentTable,
+  heldUsage,
+  OWNER_KINDS,
+  refreshUsage,
+  uuidArray,
+} from './assignment-store.js';
 import { typeSignatures } from './owners.js';
 import type { AttributeDependencies } from './ports.js';
 import { valueSourceHash } from './present.js';
@@ -57,32 +63,8 @@ export function valueMerge(deps: AttributeDependencies) {
   // -------------------------------------------------------------------------------------------
   // what values are used by
 
-  /** Owners holding any of the values, at both levels. */
-  async function usageOf(valueIds: readonly string[]) {
-    const ids = uuidArray(valueIds);
-    const found = await db.execute<{
-      products: number;
-      variants: number;
-      rows: number;
-      published: number;
-    }>(
-      sql`select
-        (select count(distinct product_id) from product_attribute_value where attribute_value_id = any(${ids}))::int as products,
-        (select count(distinct variant_id) from variant_attribute_value where attribute_value_id = any(${ids}))::int as variants,
-        ((select count(*) from product_attribute_value where attribute_value_id = any(${ids}))
-          + (select count(*) from variant_attribute_value where attribute_value_id = any(${ids})))::int as rows,
-        (select count(*) from product p where p.status = 'active' and p.id in (
-            select product_id from product_attribute_value where attribute_value_id = any(${ids})
-            union select product_id from variant_attribute_value where attribute_value_id = any(${ids})))::int as published`,
-    );
-    const row = found.rows[0];
-    return {
-      products: row?.products ?? 0,
-      variants: row?.variants ?? 0,
-      rows: row?.rows ?? 0,
-      published: row?.published ?? 0,
-    };
-  }
+  /** Owners holding any of the values, of every kind. */
+  const usageOf = (valueIds: readonly string[]) => heldUsage({ valueIds });
 
   /** The types that use the attribute as a selection attribute. */
   async function selectionTypes(attributeId: string): Promise<string[]> {
@@ -153,7 +135,7 @@ export function valueMerge(deps: AttributeDependencies) {
         product_types: (await selectionTypes(attribute.id)).length,
         products: usage.products,
         variants: usage.variants,
-        pages: 0,
+        pages: usage.pages,
         assignments: usage.rows,
         owned_values_deleted: 0,
         published_products: usage.published,
@@ -190,7 +172,11 @@ export function valueMerge(deps: AttributeDependencies) {
     await engine.assertUnlocked(context, [{ kind: 'attribute', id: attribute.id }]);
 
     const usage = await usageOf(sourceIds);
-    const affected: Counts = { products: usage.products, variants: usage.variants, pages: 0 };
+    const affected: Counts = {
+      products: usage.products,
+      variants: usage.variants,
+      pages: usage.pages,
+    };
     const remap = new Map(sourceIds.map((id) => [id, target.id] as const));
     const collisions = await collisionsOf(attribute.id, remap);
     const blocking =
@@ -271,7 +257,7 @@ export function valueMerge(deps: AttributeDependencies) {
     sourceIds: readonly string[],
   ): Promise<void> {
     const sources = uuidArray(sourceIds);
-    for (const kind of ['product', 'variant'] as const) {
+    for (const kind of OWNER_KINDS) {
       const table = assignmentTable(kind);
       const parent = kind === 'variant' ? sql`, product_id` : sql``;
       const moved = await db.execute<{ owner: string }>(

@@ -1,11 +1,11 @@
 import { db, schema, sql } from '@commerce/db';
 import type { MissingAttribute } from '../products/ports.js';
-import { uuidArray, type OwnerKind } from './assignment-store.js';
+import { OWNER_KINDS, uuidArray, type OwnerKind } from './assignment-store.js';
 import { missingRequiredOf } from './assignments.js';
 
 /**
- * F06 §8.5 `CompletenessService`: which effectively required attributes products and variants
- * lack. The publish gate itself is F07's (`publishGate` calls `AttributeAssignments.missingRequired`);
+ * F06 §8.5 `CompletenessService`: which effectively required attributes products, variants
+ * and pages lack. The publish gate itself is F07's (`publishGate` calls `AttributeAssignments.missingRequired`);
  * this is the set-based read the dashboard and `catalog.completeness` use.
  */
 export class CompletenessService {
@@ -14,7 +14,7 @@ export class CompletenessService {
     owners: readonly { kind: OwnerKind; id: string }[],
   ): Promise<Map<string, MissingAttribute[]>> {
     const out = new Map<string, MissingAttribute[]>(owners.map((owner) => [key(owner), []]));
-    for (const kind of ['product', 'variant'] as const) {
+    for (const kind of OWNER_KINDS) {
       const ids = owners.filter((owner) => owner.kind === kind).map((owner) => owner.id);
       if (ids.length === 0) continue;
       for (const item of await missingRequiredOf(kind, ids)) out.get(key(item.owner))?.push(item);

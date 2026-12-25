@@ -9,17 +9,34 @@ import {
 import { db, schema, sql } from '@commerce/db';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { selectionSignature } from '../products/rules.js';
-import { heldRows, isMultiValued, loadOwner, type OwnerKind } from './assignment-store.js';
+import {
+  heldRows,
+  isMultiValued,
+  loadOwner,
+  OWNER_KINDS,
+  type OwnerKind,
+} from './assignment-store.js';
 import type { DatabaseAttributeAssignments } from './assignments.js';
 import type { CompletenessService } from './completeness.js';
 import type { AttributeDependencies } from './ports.js';
 import { assertFamilyPermission, environmentOf, findAttribute, writeAudit } from './support.js';
 
-const PREFIX = { product: 'prd', variant: 'var' } as const;
+const PREFIX = { product: 'prd', variant: 'var', page: 'pag' } as const;
 
-/** `prd_…` or `var_…` to an owner; null when it is neither. */
+/** Pages also need the permission of their own module (§9.2.5). */
+function assertPagePermission(
+  context: OperationContext,
+  kinds: readonly OwnerKind[],
+  code: 'pages:read' | 'pages:write',
+): void {
+  if (kinds.includes('page') && !context.principal.permissions.has(code)) {
+    throw new ApiError({ code: 'PERMISSION_DENIED', details: { missing_permissions: [code] } });
+  }
+}
+
+/** `prd_…`, `var_…` or `pag_…` to an owner; null when it is none of them. */
 function ownerOf(publicId: string): { kind: OwnerKind; id: string } | null {
-  for (const kind of ['product', 'variant'] as const) {
+  for (const kind of OWNER_KINDS) {
     const id = decodePublicId(PREFIX[kind], publicId);
     if (id) return { kind, id };
   }
@@ -66,6 +83,7 @@ export function assignmentHandlers(
 
   const bulkAssign: OperationHandler<typeof attributeBulkAssign> = async (input, context) => {
     const environment = environmentOf(context);
+    assertPagePermission(context, [input.owner_kind], 'pages:write');
     const attribute = await findAttribute(environment.id, input.attribute, { field: 'attribute' });
     assertFamilyPermission(context, attribute.attribute_type);
     const keys = Object.keys(input.value_input);
@@ -128,7 +146,7 @@ export function assignmentHandlers(
             context,
           );
           if (owner.kind === 'variant') await settleVariant(owner.id, 'value_input');
-          touchedProducts.add(info.productId);
+          if (info.productId !== null) touchedProducts.add(info.productId);
         });
         result.updated = true;
       } catch (error) {
@@ -194,12 +212,17 @@ export function assignmentHandlers(
     return { [listKey]: next };
   }
 
-  const completenessOp: OperationHandler<typeof catalogCompleteness> = async (input) => {
+  const completenessOp: OperationHandler<typeof catalogCompleteness> = async (input, context) => {
     const owners = input.owner_ids.map((publicId) => {
       const owner = ownerOf(publicId);
       if (!owner) throw new ApiError({ code: 'NOT_FOUND', field: 'owner_ids' });
       return { ...owner, publicId };
     });
+    assertPagePermission(
+      context,
+      owners.map((owner) => owner.kind),
+      'pages:read',
+    );
     for (const owner of owners) {
       if (!(await loadOwner(owner))) throw new ApiError({ code: 'NOT_FOUND', field: 'owner_ids' });
     }
