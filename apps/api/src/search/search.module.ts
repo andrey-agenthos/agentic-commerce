@@ -24,6 +24,7 @@ import {
   searchIndexList,
   searchIndexReindex,
   searchIndexReindexEntities,
+  searchAnalyticsSummary,
   searchIndexRollback,
   searchSuggest,
   searchPreview,
@@ -49,6 +50,7 @@ import {
 import { startJobProcessor, type RunningJobs } from '@commerce/events';
 import type { Redis } from 'ioredis';
 import { OperationHandlers } from '../gateway/handlers.js';
+import { searchAnalyticsHandlers } from './analytics.handlers.js';
 import { searchIndexHandlers } from './index.handlers.js';
 import {
   SEARCH_BOOST_TAGS_JOB,
@@ -248,5 +250,7 @@ export class SearchModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     h.implement(searchIndexRollback, indexes.rollback);
     h.implement(searchIndexDocument, indexes.document);
     h.implement(searchIndexReindexEntities, indexes.reindexEntities);
+
+    h.implement(searchAnalyticsSummary, searchAnalyticsHandlers(this.deps).summary);
   }
 }

@@ -186,7 +186,7 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
     node('analytics_overview', '/analytics', 'analytics:read', { planned: true }),
     node('reports', '/analytics/reports', 'reports:read', { planned: true }),
     node('live_view', '/analytics/live', 'analytics:read', { planned: true }),
-    node('search_insights', '/analytics/search', 'search_settings:read', { planned: true }),
+    node('search_insights', '/analytics/search', 'analytics:read'),
   ]),
   section('extensions', 'apps', [
     node('extensions_installed', '/extensions', anyOf('apps:read', 'integrations:read'), {

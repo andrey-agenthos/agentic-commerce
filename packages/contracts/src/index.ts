@@ -257,6 +257,7 @@ export * from './operations/recommendations.js';
 export * from './operations/merchandising-bundle-offer.js';
 export * from './operations/search-settings.js';
 export * from './operations/search-index.js';
+export * from './operations/search-analytics.js';
 export * from './operations/review.js';
 export * from './operations/collection.js';
 export * from './operations/storefront-collection.js';
