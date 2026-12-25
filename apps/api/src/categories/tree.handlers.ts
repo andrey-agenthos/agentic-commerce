@@ -291,7 +291,11 @@ export function treeHandlers(deps: CategoryDependencies) {
     const snapshots = new Map<string, Awaited<ReturnType<typeof snapshotOf>>>();
     for (const row of deleted) snapshots.set(row.id, await snapshotOf(row));
     const pathsBefore = createRedirects ? await snapshotPaths(environment.id, deleted) : null;
-    const targetPaths = target ? await snapshotPaths(environment.id, [target]) : null;
+    // Without a category for the products the old URLs lead to the parent, if there is one.
+    const heir =
+      target ??
+      (node.parent_id === null ? null : await findCategory(environment.id, cat(node.parent_id)));
+    const targetPaths = heir ? await snapshotPaths(environment.id, [heir]) : null;
 
     if (childrenStrategy === 'move_to_parent') {
       const parent =
@@ -311,21 +315,20 @@ export function treeHandlers(deps: CategoryDependencies) {
 
     if (pathsBefore) {
       const redirects: RedirectRequest[] = [];
-      if (targetPaths) {
-        for (const entry of pathsBefore.values()) {
-          if (!entry.visible) continue;
-          const to =
-            [...targetPaths.values()].find((candidate) => candidate.locale === entry.locale) ??
-            [...targetPaths.values()].find((candidate) => candidate.locale === undefined);
-          if (!to) continue;
-          redirects.push({
-            from: `${CATEGORY_ROUTE_PREFIX}${entry.path}`,
-            to: `${CATEGORY_ROUTE_PREFIX}${to.path}`,
-            ...(entry.locale === undefined ? {} : { locale: entry.locale }),
-            reason: 'category_deleted',
-            categoryId: entry.categoryId,
-          });
-        }
+      const targets = [...(targetPaths?.values() ?? [])];
+      for (const entry of pathsBefore.values()) {
+        if (!entry.visible) continue;
+        const to =
+          targets.find((candidate) => candidate.locale === entry.locale) ??
+          targets.find((candidate) => candidate.locale === undefined);
+        redirects.push({
+          from: `${CATEGORY_ROUTE_PREFIX}${entry.path}`,
+          to: to ? `${CATEGORY_ROUTE_PREFIX}${to.path}` : '/',
+          ...(entry.locale === undefined ? {} : { locale: entry.locale }),
+          reason: 'category_deleted',
+          categoryId: entry.categoryId,
+          heir: { id: heir?.id ?? null, chosen: productsStrategy === 'reassign_to' },
+        });
       }
       await sendRedirects(deps.redirects, redirects, context);
     }

@@ -36,6 +36,11 @@ export type RedirectRequest = {
   reason: 'category_moved' | 'category_slug_changed' | 'category_deleted';
   /** Raw uuid of the category the redirect belongs to. */
   categoryId: string;
+  /**
+   * For a deleted category: the one `to` names (null: none, `to` is the home page) and whether the
+   * merchant picked it. A picked one wins over `seo_settings.deleted_entity_behavior`.
+   */
+  heir?: { id: string | null; chosen: boolean };
 };
 
 /** F21 `url_redirect` service (BR-F08-12); until F21 is merged nothing is recorded. */

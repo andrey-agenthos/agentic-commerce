@@ -23,6 +23,14 @@ import { checkName, checkSlug } from '../categories/rules.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import {
+  pathsOfType,
+  reclaimPages,
+  redirectLostPages,
+  redirectMovedPages,
+  redirectPrefixChange,
+  type PagePaths,
+} from './page-redirects.js';
+import {
   findPageType,
   pag,
   pageCounts,
@@ -313,6 +321,14 @@ export function pageTypeHandlers(deps: ContentDependencies, handlers: OperationH
           });
         }
       }
+      const moves =
+        changes.is_routable !== undefined ||
+        changes.url_prefix !== undefined ||
+        changes.nested_urls !== undefined ||
+        changes.url_prefix_translations !== undefined;
+      const located: PagePaths = moves
+        ? await pathsOfType(environment.id, current.id)
+        : new Map<string, never>();
       let updated: PageTypeRow | undefined;
       try {
         [updated] = await db
@@ -343,6 +359,16 @@ export function pageTypeHandlers(deps: ContentDependencies, handlers: OperationH
         out,
         diffFields(current, updated, CHANGE_FIELDS),
       );
+      if (current.is_routable && !updated.is_routable) {
+        await redirectLostPages(context, deps, located, { parentId: null, deleted: false });
+      } else if (!current.is_routable && updated.is_routable) {
+        await reclaimPages(context, await pathsOfType(environment.id, updated.id));
+      } else if (current.nested_urls !== updated.nested_urls) {
+        const after = await pathsOfType(environment.id, updated.id);
+        await redirectMovedPages(context, deps, located, after, 'auto_path_change');
+      } else if (moves) {
+        await redirectPrefixChange(context, deps, current, updated, located);
+      }
       return out;
     }) satisfies OperationHandler<typeof pageTypeUpdate>,
 
@@ -463,6 +489,8 @@ export function pageTypeHandlers(deps: ContentDependencies, handlers: OperationH
           });
         }
       }
+      const located = await pathsOfType(environment.id, row.id);
+      await redirectLostPages(context, deps, located, { parentId: null, deleted: true });
       await db.delete(schema.page).where(eq(schema.page.page_type_id, row.id));
       const snapshot = await present(row);
       await db.delete(schema.pageType).where(eq(schema.pageType.id, row.id));

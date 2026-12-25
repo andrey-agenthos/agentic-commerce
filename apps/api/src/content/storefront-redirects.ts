@@ -96,7 +96,12 @@ export function storefrontRedirectHandlers(
     // The channel's own URL form (F05 templates) against rules stored in the default form.
     const canonical = urls.canonical(input.path);
     if (canonical === null) return { redirect: null };
-    const again = await lookupRedirect(environment.id, canonical, scopeOf, resolve);
+    const again = await lookupRedirect(
+      environment.id,
+      canonical,
+      { ...scopeOf, canonical: true },
+      resolve,
+    );
     if (!again || again.result.location === input.path.split('?')[0]) return { redirect: null };
     await countHit(again.row.id);
     return { redirect: again.result };
@@ -239,7 +244,7 @@ export function storefrontRedirectHandlers(
         : await lookupRedirect(
             environment.id,
             urls.canonical(input.path) as string,
-            scopeOf,
+            { ...scopeOf, canonical: true },
             resolve,
             [],
             'rest',

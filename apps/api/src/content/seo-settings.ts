@@ -2,8 +2,10 @@ import {
   ApiError,
   decodePublicId,
   encodePublicId,
+  MAX_PATTERN_REDIRECTS,
   SeoOrganizationSchema,
   SitemapConfigSchema,
+  urlPatternRule,
   type SeoSettings,
   type seoSettingsGet,
   type seoSettingsUpdate,
@@ -63,6 +65,7 @@ const MERGED = [
   'default_meta_description',
   'verification_tags',
   'structured_data_enabled',
+  'deleted_entity_behavior',
 ] as const;
 const REPLACED = [
   'locale_url_strategy',
@@ -96,6 +99,13 @@ export const urlPatternsOf = (settings: LoadedSeoSettings): Record<string, strin
   ...settings.url_patterns,
 });
 
+/** What the URL of a deleted entity of each kind does (BR-F21-45): stored over the defaults. */
+export const deletedBehaviorOf = (settings: LoadedSeoSettings) =>
+  ({
+    ...schema.DEFAULT_DELETED_ENTITY_BEHAVIOR,
+    ...settings.deleted_entity_behavior,
+  }) as Required<SeoSettings['deleted_entity_behavior']>;
+
 export function presentSeoSettings(row: LoadedSeoSettings): SeoSettings {
   return {
     url_patterns: urlPatternsOf(row),
@@ -123,6 +133,7 @@ export function presentSeoSettings(row: LoadedSeoSettings): SeoSettings {
     // Rows written before F21.9 hold `{}`; anything unreadable counts as the defaults.
     sitemap_config: SitemapConfigSchema.catch({}).parse(row.sitemap_config),
     auto_redirect_on_slug_change: row.auto_redirect_on_slug_change,
+    deleted_entity_behavior: deletedBehaviorOf(row),
     updated_at: row.updated_at ? row.updated_at.toISOString() : null,
     version: row.version,
   };
@@ -131,6 +142,29 @@ export function presentSeoSettings(row: LoadedSeoSettings): SeoSettings {
 /** Merges a jsonb map per top-level key; `null`-free by schema. */
 const merge = <T extends Record<string, unknown>>(before: T, patch: T | undefined): T =>
   patch === undefined ? before : { ...before, ...patch };
+
+/** BR-F21-53: a change that needs a redirect per entity is refused above the limit. */
+async function assertRedirectable(
+  kind: (typeof PATTERN_KINDS)[number],
+  before: string | undefined,
+  after: string | undefined,
+) {
+  if (before === undefined || after === undefined || urlPatternRule(before, after)) return;
+  const table = {
+    product: schema.product,
+    category: schema.category,
+    collection: schema.collection,
+    brand: schema.brand,
+  }[kind];
+  const count = await db.$count(table);
+  if (count > MAX_PATTERN_REDIRECTS) {
+    throw new ApiError({
+      code: 'PLAN_LIMIT_EXCEEDED',
+      field: `url_patterns.${kind}`,
+      details: { limit: MAX_PATTERN_REDIRECTS, count },
+    });
+  }
+}
 
 export function seoSettingsHandlers(deps: ContentDependencies) {
   const get: OperationHandler<typeof seoSettingsGet> = async (_input, context) =>
@@ -161,6 +195,9 @@ export function seoSettingsHandlers(deps: ContentDependencies) {
           field: 'confirm_url_change',
           details: { changed_patterns: changed },
         });
+      }
+      for (const kind of changed) {
+        await assertRedirectable(kind, before.url_patterns[kind], next.url_patterns[kind]);
       }
     }
     if (input.title_templates !== undefined) {
@@ -208,6 +245,7 @@ export function seoSettingsHandlers(deps: ContentDependencies) {
       robots_txt: next.robots_txt,
       sitemap_config: next.sitemap_config,
       auto_redirect_on_slug_change: next.auto_redirect_on_slug_change,
+      deleted_entity_behavior: next.deleted_entity_behavior,
       updated_at: new Date(),
       updated_by_type: actor.type,
       updated_by_id: actor.id,

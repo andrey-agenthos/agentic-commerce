@@ -1,4 +1,6 @@
 import {
+  SEO_DELETED_ENTITY_KINDS,
+  type SEO_DELETED_ENTITY_BEHAVIORS,
   SEO_STRUCTURED_DATA_KEYS,
   SEO_VERIFICATION_KEYS,
   SITEMAP_CONFIG_TYPE_VALUES,
@@ -70,6 +72,10 @@ export type SeoValues = {
   search_template: string;
   breadcrumbs_home: boolean;
   auto_redirect: boolean;
+  deleted: Record<
+    (typeof SEO_DELETED_ENTITY_KINDS)[number],
+    (typeof SEO_DELETED_ENTITY_BEHAVIORS)[number]
+  >;
   robots: string;
   sitemap: {
     enabled: boolean;
@@ -124,6 +130,10 @@ export function valuesOf(settings: SeoSettings): SeoValues {
     search_template: settings.website_search_action.target_template,
     breadcrumbs_home: settings.breadcrumbs.include_home,
     auto_redirect: settings.auto_redirect_on_slug_change,
+    deleted: record(
+      SEO_DELETED_ENTITY_KINDS,
+      (key) => settings.deleted_entity_behavior[key] ?? 'gone',
+    ),
     robots: settings.robots_txt['default'] ?? '',
     sitemap: sitemapValuesOf(settings),
   };
@@ -261,6 +271,7 @@ export function patchOf(values: SeoValues, settings: SeoSettings) {
     },
     breadcrumbs: { ...settings.breadcrumbs, include_home: values.breadcrumbs_home },
     auto_redirect_on_slug_change: values.auto_redirect,
+    deleted_entity_behavior: values.deleted,
     robots_txt: withDefault(settings.robots_txt, values.robots),
     sitemap_config: sitemapPatchOf(values.sitemap, settings),
   };

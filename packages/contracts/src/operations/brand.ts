@@ -442,8 +442,11 @@ export const brandDeleted = eventRegistry.define({
   emitterModule: 'F08',
   subjectType: 'brand',
   description: 'A brand was deleted (also as the source of a merge).',
-  data: BrandEventSchema,
-  sample: SAMPLE_BRAND,
+  data: BrandEventSchema.extend({
+    /** The brand it was merged into (`brand.merge`), else null. */
+    merged_into_id: z.string().nullable(),
+  }),
+  sample: { ...SAMPLE_BRAND, merged_into_id: null },
   requiredPermission: 'brands:read',
 });
 export const brandMerged = eventRegistry.define({
