@@ -135,6 +135,7 @@ import { CarrierConnectionReferences } from './shipping/carriers/references.js';
 import { ChannelTaxSettingsProvider } from './taxes/channel-tax.js';
 import { NoTaxProviders } from './taxes/ports.js';
 import { DatabaseAuditWriter } from './audit/writer.js';
+import { DashboardLayoutsModule } from './dashboard-layouts/dashboard-layouts.module.js';
 import { SavedViewsModule } from './saved-views/saved-views.module.js';
 import { StaffNotificationsModule } from './staff-notifications/staff-notifications.module.js';
 import { DbDefaultLocaleSwap } from './translations/locale-swap.js';
@@ -373,6 +374,7 @@ export class AppModule implements OnApplicationShutdown {
               TaxesModule.forRoot({}, taxes),
               TranslationsModule.forRoot(),
               StaffNotificationsModule.forRoot(),
+              DashboardLayoutsModule,
               SavedViewsModule.forRoot(),
               AttributesModule.forRoot(attributes),
               MediaModule.forRoot(media),

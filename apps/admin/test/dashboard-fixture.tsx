@@ -239,6 +239,14 @@ export const ME = {
   version: 1,
 };
 
+const HOME_LAYOUT = {
+  layout_key: 'home',
+  resolved_from: 'environment_default',
+  role: null,
+  widgets: [],
+  version: 1,
+};
+
 /** A fetch that answers the two `dashboard.*` operations and records every request. */
 export function fakeApi({
   permissions = ['orders:read'],
@@ -255,6 +263,8 @@ export function fakeApi({
       Promise.resolve(new Response(JSON.stringify(body), { status }));
     const first = handle?.(url, init);
     if (first) return Promise.resolve(first);
+    // Home without cards; its own tests answer this themselves.
+    if (url.startsWith('/env/api/dashboard-layout')) return json(200, HOME_LAYOUT);
     if (url === '/org/api/me') return json(200, ME);
     if (url === '/org/api/me/sessions') return json(200, { items: [] });
     if (url.startsWith('/org/api/me/security-events'))

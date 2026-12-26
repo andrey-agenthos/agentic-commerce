@@ -12,6 +12,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { environmentId, standardColumns, tenantIsolation, timestamptz } from '../columns.js';
+import { role } from './access.js';
 import { userAccount } from './identity.js';
 import { environment } from './tenancy.js';
 
@@ -79,5 +80,49 @@ export const userPreference = pgTable(
     tenantIsolation('environment'),
     primaryKey({ columns: [t.environment_id, t.user_id, t.key] }),
     check('user_preference_value_size', sql`pg_column_size(${t.value}) <= 16384`),
+  ],
+);
+
+export type DashboardWidgetValue = {
+  instance_id: string;
+  widget_key: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  config: Record<string, unknown>;
+};
+
+// F25 §5.4 (slice F25.10): the home widgets of a person, a role or the whole environment.
+export const dashboardLayout = pgTable(
+  'dashboard_layout',
+  {
+    ...standardColumns(),
+    environment_id: environmentId().references(() => environment.id, { onDelete: 'cascade' }),
+    layout_key: text('layout_key').notNull().default('home'),
+    scope: text('scope', { enum: ['environment_default', 'role', 'user'] }).notNull(),
+    role_id: uuid('role_id').references(() => role.id, { onDelete: 'cascade' }),
+    user_id: uuid('user_id').references(() => userAccount.id, { onDelete: 'cascade' }),
+    widgets: jsonb('widgets').$type<DashboardWidgetValue[]>().notNull().default([]),
+  },
+  (t) => [
+    tenantIsolation('environment'),
+    uniqueIndex('uq_dashboard_layout_environment')
+      .on(t.environment_id, t.layout_key)
+      .where(sql`${t.scope} = 'environment_default'`),
+    uniqueIndex('uq_dashboard_layout_role')
+      .on(t.environment_id, t.layout_key, t.role_id)
+      .where(sql`${t.scope} = 'role'`),
+    uniqueIndex('uq_dashboard_layout_user')
+      .on(t.environment_id, t.layout_key, t.user_id)
+      .where(sql`${t.scope} = 'user'`),
+    index('ix_dashboard_layout_role').on(t.role_id),
+    index('ix_dashboard_layout_user').on(t.user_id),
+    check('dashboard_layout_key', sql`${t.layout_key} in ('home', 'analytics_overview')`),
+    check(
+      'dashboard_layout_owner',
+      sql`(${t.scope} = 'role') = (${t.role_id} is not null) and (${t.scope} = 'user') = (${t.user_id} is not null)`,
+    ),
+    check('dashboard_layout_widgets', sql`jsonb_array_length(${t.widgets}) <= 40`),
   ],
 );

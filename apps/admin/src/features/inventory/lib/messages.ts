@@ -26,6 +26,15 @@ export const inventoryMessages = {
       sku: m('stock.filter.sku', 'SKU'),
       bin: m('stock.filter.bin', 'Bin location'),
       onHand: m('stock.filter.on_hand', 'On hand'),
+      status: m('stock.filter.status', 'Stock'),
+      statuses: {
+        in_stock: m('stock.status.in_stock', 'In stock'),
+        low: m('stock.status.low', 'Running low'),
+        out: m('stock.status.out', 'Out of stock'),
+        negative: m('stock.status.negative', 'Below zero'),
+        backordered: m('stock.status.backordered', 'Backordered'),
+        over_reorder: m('stock.status.over_reorder', 'Above the reorder point'),
+      },
     },
   },
   movements: {

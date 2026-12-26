@@ -62,10 +62,20 @@ export const orderMessages = {
     }),
     delivered: defineMessage({ key: 'orders.shipment.delivered', source: 'Delivered' }),
   },
+  authorize: {
+    none: defineMessage({ key: 'orders.authorize.none', source: 'Nothing' }),
+    partial: defineMessage({ key: 'orders.authorize.partial', source: 'Part of the amount' }),
+    full: defineMessage({ key: 'orders.authorize.full', source: 'Whole amount' }),
+  },
   filters: {
     status: defineMessage({ key: 'orders.filter.status', source: 'Status' }),
     chargeStatus: defineMessage({ key: 'orders.filter.charge_status', source: 'Payment' }),
     shipmentStatus: defineMessage({ key: 'orders.filter.shipment_status', source: 'Shipment' }),
+    authorizeStatus: defineMessage({
+      key: 'orders.filter.authorize_status',
+      source: 'Reserved on the card',
+    }),
+    onHold: defineMessage({ key: 'orders.filter.on_hold', source: 'On hold' }),
     placedAt: defineMessage({ key: 'orders.filter.placed_at', source: 'Date' }),
     customer: defineMessage({ key: 'orders.filter.customer', source: 'Customer' }),
   },

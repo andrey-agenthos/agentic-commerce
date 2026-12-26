@@ -95,6 +95,7 @@ export const NAMESPACES: readonly NamespaceDefinition[] = [
     ],
     banned_exempt_prefix: 'campaigns.dev.',
   },
+  ns('home', 'F25', 'dashboard'),
 ];
 
 const namespaceKeys = new Set(NAMESPACES.map((n) => n.key));

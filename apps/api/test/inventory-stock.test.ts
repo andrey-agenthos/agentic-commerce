@@ -382,6 +382,10 @@ describe('stock rows', () => {
       await get(`/stock?stock_status=out&filter=${flt({ variant_id: { eq: v.id } })}`),
     );
     expect(out.items).toHaveLength(0);
+    const outOrIn = ok<{ items: StockBody[] }>(
+      await get(`/stock?stock_status=out,in_stock&filter=${flt({ variant_id: { eq: v.id } })}`),
+    );
+    expect(outOrIn.items).toHaveLength(1);
     const listed = ok<{
       items: { id: string; stock_summary: { units_on_hand: number }; channels: { id: string }[] }[];
     }>(await get(`/warehouse?channel_id=${channelA.id}&has_stock_of_variant_id=${v.id}`));

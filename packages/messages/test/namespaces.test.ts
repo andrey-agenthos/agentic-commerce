@@ -12,8 +12,8 @@ import {
 import { sourceHash } from '../src/tooling.js';
 
 describe('namespaces', () => {
-  it('has the v1 namespaces, hosted_checkout (F30) and campaigns (F19), each matching the ui_namespace pattern', () => {
-    expect(NAMESPACES).toHaveLength(36);
+  it('has the v1 namespaces, hosted_checkout (F30), campaigns (F19) and home (F25), each matching the ui_namespace pattern', () => {
+    expect(NAMESPACES).toHaveLength(37);
     for (const n of NAMESPACES) expect(n.key).toMatch(/^[a-z][a-z0-9_]{1,31}$/);
     expect(isRegisteredNamespace('orders')).toBe(true);
     expect(isRegisteredNamespace('nope')).toBe(false);
