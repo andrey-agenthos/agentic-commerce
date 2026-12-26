@@ -1138,6 +1138,8 @@ Modal (large): title "This {entity} was changed by {actor} {relative time}". Tab
 
 **Empty/loading/error states**: standardized components with slots (illustration, title, body, primary/secondary CTA); loading skeletons sized to content; error states always show code + request id + Retry; offline detection banner "You're offline — changes can't be saved".
 
+> **As built: nothing fails silently.** A read that fails for a passing reason (no connection, 429, 5xx) is tried again twice, any other refusal at once stays a refusal. When it still fails, a notice at the bottom right says "Part of this page didn't load." with **Try again**, which loads the failed parts again; this covers every screen, also one without its own error state. A refusal (403, 404, validation) is left to the screen that asked. A 401 anywhere shows "Your session has ended." with **Sign in**, except on the public pages. An action that fails outside a form (sign out, move to trash, saved views, media changes) shows a toast with the API's message. A detail page whose entity does not exist shows the 404 page, not the 500 page.
+
 **Confirm dialogs**: title, consequence text, optional typed confirmation input, destructive styling; focus on safe button by default for destructive actions.
 
 ### 12.12 Command palette (⌘K / Ctrl+K)

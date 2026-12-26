@@ -10,7 +10,7 @@ import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useT } from '../../../shared/i18n';
 import { csrfStore } from '../../../shared/session/csrf';
-import { Button, Input } from '../../../shared/ui';
+import { Button, Input, useFailureToast } from '../../../shared/ui';
 import { AuthCard } from '../components/auth-card';
 import { authMessages } from '../messages';
 
@@ -161,8 +161,10 @@ export function VerifyEmailPage({ api, token }: { api: ApiClientOptions; token: 
     staleTime: Infinity,
   });
   const [email, setEmail] = useState('');
+  const failed = useFailureToast();
   const resend = useMutation({
     mutationFn: () => callOperation(api, authResendVerification, { email: email.trim() }),
+    onError: failed,
   });
   return (
     <AuthCard title={m.verifyTitle}>

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import type { StorefrontOrder } from '@commerce/contracts';
 import { notFound } from 'next/navigation';
-import { storefront } from '../../../../lib/api';
+import { isTemporary, storefront } from '../../../../lib/api';
 import { apiUrlFor, keyFor, readConfig } from '../../../../lib/config';
 import { lineImages } from '../../../../lib/images';
 import { m } from '../../../../lib/messages';
@@ -10,6 +10,7 @@ import { themeStyle, type Theme } from '../../../../lib/theme';
 import { money, translator } from '../../../../lib/translate';
 import { uiMessages } from '../../../../lib/ui-messages';
 import { CheckIcon } from '../../../../shared/ui/icons';
+import { Busy } from '../../../../shared/ui/busy';
 import { PageLanguage } from '../../../../shared/ui/page-language';
 import { StoreHeader } from '../../../../shared/ui/store-header';
 
@@ -47,6 +48,7 @@ export default async function OrderPage({
   const caller = { config, apiUrl: apiUrlFor(config, env), key, context: null };
   const ui = await uiMessages(caller, found.ok ? found.data.customer_locale : null);
   const t = translator(ui);
+  if (isTemporary(found)) return <Busy ui={ui} />;
   if (!found.ok) {
     return (
       <main className="hc-center" lang={ui.locale}>

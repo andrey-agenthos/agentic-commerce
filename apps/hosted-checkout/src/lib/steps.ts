@@ -38,3 +38,21 @@ export function openSection(
 export const summaryNeedsAttention = (c: Pick<Checkout, 'lines' | 'problems'>): boolean =>
   c.problems.some((p) => p.severity === 'blocking' && p.code === 'PRICE_CHANGED') ||
   c.lines.some((line) => line.problems.some((p) => p.severity === 'blocking'));
+
+/** The checkout takes no more steps: it became an order in another tab, or it expired (§13). */
+const CLOSED = new Set([
+  'CHECKOUT_NOT_ACTIVE',
+  'CHECKOUT_EXPIRED',
+  'CHECKOUT_NOT_READY_FOR_PAYMENT',
+  'ALREADY_COMPLETED',
+]);
+
+/** Whether the page has to be read again, because the checkout is not the one it shows. */
+export const isClosed = (errors: readonly { code: string }[]): boolean =>
+  errors.some((error) => CLOSED.has(error.code));
+
+/** What a step answers when the browser could not reach this page: the entered values stay. */
+export const lostConnection = () => ({
+  ok: false as const,
+  errors: [{ code: 'CONNECTION_LOST', message: '' }],
+});

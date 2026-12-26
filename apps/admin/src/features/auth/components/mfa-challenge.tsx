@@ -3,7 +3,7 @@ import { startAuthentication } from '@simplewebauthn/browser';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT, type MessageDescriptor } from '../../../shared/i18n';
-import { Button, Input } from '../../../shared/ui';
+import { Button, Input, useFailureToast } from '../../../shared/ui';
 import { rememberSession, type SignInResult } from '../lib/finish-sign-in';
 import { authMessages } from '../messages';
 import type { ApiClientOptions } from '@commerce/api-client';
@@ -77,6 +77,7 @@ export function MfaChallenge({ api, challenge, onSignedIn, onRestart }: Props) {
       onSignedIn(result);
     },
   });
+  const failed = useFailureToast();
   const send = useMutation({
     mutationFn: () =>
       signInApi.mfaChallenge(api, {
@@ -86,6 +87,7 @@ export function MfaChallenge({ api, challenge, onSignedIn, onRestart }: Props) {
     onSuccess: (sent) => {
       setSentTo(sent.sent_to ?? '');
     },
+    onError: failed,
   });
 
   const choose = (next: { method: Method; factorId?: string }) => {

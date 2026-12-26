@@ -1,3 +1,4 @@
+import { ApiRequestError } from '@commerce/api-client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import {
@@ -14,7 +15,7 @@ import {
 import { signOutMutation } from '../../features/auth';
 import { useThemePreference } from '../../shared/hooks/use-theme-preference';
 import { useT } from '../../shared/i18n';
-import { KEY_PALETTE, Kbd, Popover, cn, useSidebar } from '../../shared/ui';
+import { KEY_PALETTE, Kbd, Popover, cn, useFailureToast, useSidebar } from '../../shared/ui';
 import { shellMessages } from '../messages';
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from './menu';
 
@@ -69,6 +70,7 @@ export function SidebarUser({ name }: { name: string }) {
   const queryClient = useQueryClient();
   const { collapsed } = useSidebar();
   const [theme, setTheme] = useThemePreference();
+  const failed = useFailureToast();
   const signOut = useMutation(signOutMutation(router.options.context.api));
 
   const themes = [
@@ -135,9 +137,13 @@ export function SidebarUser({ name }: { name: string }) {
       <MenuItem
         disabled={signOut.isPending}
         onSelect={() => {
-          // Signed out or not (an expired session answers 401), the way out is the sign-in page.
           signOut.mutate(undefined, {
-            onSettled: () => {
+            onSettled: (_, error) => {
+              // An ended session (401) is signed out too; after any other failure it still runs.
+              if (error && !(error instanceof ApiRequestError && error.status === 401)) {
+                failed(error);
+                return;
+              }
               queryClient.clear();
               void router.navigate({ to: '/sign-in', search: {} });
             },

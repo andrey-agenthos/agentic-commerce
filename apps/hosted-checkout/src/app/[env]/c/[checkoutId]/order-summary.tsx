@@ -24,7 +24,7 @@ import {
   translator,
   type UiMessages,
 } from '../../../../lib/translate';
-import { summaryNeedsAttention } from '../../../../lib/steps';
+import { isClosed, lostConnection, summaryNeedsAttention } from '../../../../lib/steps';
 import { Amount } from '../../../../shared/ui/amount';
 import { Fold } from '../../../../shared/ui/fold';
 import { CheckIcon, UpIcon } from '../../../../shared/ui/icons';
@@ -93,9 +93,10 @@ export function OrderSummary({
 
   const act = (area: Area, action: () => Promise<StepResult>, done?: () => void) => {
     start(async () => {
-      const result = await action();
+      const result = await action().catch(lostConnection);
       if (!result.ok) {
         setFailed({ area, errors: result.errors });
+        if (isClosed(result.errors)) router.refresh();
         return;
       }
       setFailed(null);
@@ -107,7 +108,11 @@ export function OrderSummary({
     failed?.area === area ? (
       <p className="hc-field-error" role="alert">
         {failed.errors
-          .map((e) => errorText(t, e.code, e.message || t.t(m.error_generic)))
+          .map((e) =>
+            e.code === 'CONNECTION_LOST'
+              ? t.t(m.connection_lost)
+              : errorText(t, e.code, e.message || t.t(m.error_generic)),
+          )
           .join(' ')}
       </p>
     ) : null;

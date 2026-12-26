@@ -1,4 +1,5 @@
 import type { Checkout } from '@commerce/contracts';
+import { isTemporary, type ApiError } from './api';
 import { renderSuccessUrl } from './success-url';
 
 // F30 §8.5 payment and §8.6 confirmation, as plain steps over one `call` to the Storefront API,
@@ -13,11 +14,18 @@ export type Call = <T>(
 
 /** A Storefront call that answered an error; `code` is its first error code. */
 export class CallFailed extends Error {
-  constructor(readonly code: string) {
+  constructor(
+    readonly code: string,
+    /** The API failed or was not reached, so what the call did is not known. */
+    readonly temporary = false,
+  ) {
     super(code);
     this.name = 'CallFailed';
   }
 }
+
+export const callFailed = (result: { ok: false; status: number; errors: ApiError[] }) =>
+  new CallFailed(result.errors[0]?.code ?? 'INTERNAL', isTemporary(result));
 
 /** F16 §9.2 session result, the fields the page reads. */
 export type SessionResult = {
@@ -159,19 +167,23 @@ export async function continuePayment(
 /** §8.5 `complete` and §8.6: the order, then the merchant's thank-you page or the order page. */
 export async function completeAndConfirm(
   call: Call,
-  input: { environment: string; checkoutId: string; transactionId: string },
+  input: { environment: string; checkoutId: string },
 ): Promise<string> {
-  const done = await call<{ order: { token: string; number: string | null }; checkout: Checkout }>(
-    'POST',
-    `/checkout/${encodeURIComponent(input.checkoutId)}/complete`,
-    {},
-  );
+  const done = await completeOnce(call, input.checkoutId).catch((error: unknown) => {
+    // Completing twice gives the same order (F15 §8.8), so an answer that got lost is asked again.
+    if (error instanceof CallFailed && error.temporary) return completeOnce(call, input.checkoutId);
+    throw error;
+  });
   const config = await call<{ confirmation_mode: string; success_url_template: string | null }>(
     'GET',
     `/hosted-checkout/config?channel=${encodeURIComponent(done.checkout.channel.id)}`,
     undefined,
-  );
-  return config.confirmation_mode === 'redirect' && config.success_url_template
+  ).catch((error: unknown) => {
+    // The order exists: without the settings its own page confirms it.
+    if (error instanceof CallFailed) return null;
+    throw error;
+  });
+  return config?.confirmation_mode === 'redirect' && config.success_url_template
     ? renderSuccessUrl(config.success_url_template, {
         order_token: done.order.token,
         order_number: done.order.number ?? '',
@@ -180,6 +192,13 @@ export async function completeAndConfirm(
       })
     : `/${input.environment}/o/${done.order.token}`;
 }
+
+const completeOnce = (call: Call, checkoutId: string) =>
+  call<{ order: { token: string; number: string | null }; checkout: Checkout }>(
+    'POST',
+    `/checkout/${encodeURIComponent(checkoutId)}/complete`,
+    {},
+  );
 
 /** §8.5 return URL on this host; F16 accepts only https, so local http gets none. */
 export function returnUrlFor(
@@ -194,6 +213,10 @@ export function returnUrlFor(
 /** The cookie that carries the started transaction to the return route (§8.5 "query/cookie"). */
 export const paymentCookieName = (checkoutId: string) => `hcp_${checkoutId}`;
 
+/** The payment may have gone through: the shopper waits instead of being asked to pay again. */
+export const isUndecided = (error: CallFailed): boolean =>
+  error.code === 'PAYMENT_PENDING' || error.temporary;
+
 /** What the waiting view does after one look at the checkout (§8.5 pending). */
 export type PendingCheck =
   { kind: 'done'; next: string } | { kind: 'waiting' } | { kind: 'failed' };
@@ -205,12 +228,19 @@ type PendingCheckout = {
 
 /**
  * §8.5 "Pending": reads the checkout; completes it when it is completed or paid. `final` (after
- * 60 s) tries the completion anyway, so a payment that failed meanwhile is told apart from one
- * that is still pending.
+ * 60 s) asks the gateway for the result once more, in case the return route could not, and tries
+ * the completion anyway, so a payment that failed meanwhile is told apart from one that is still
+ * pending.
  */
 export async function checkPending(
   call: Call,
-  input: { environment: string; checkoutId: string; final: boolean },
+  input: {
+    environment: string;
+    checkoutId: string;
+    final: boolean;
+    /** The payment this browser started, if any. */
+    transactionId?: string | undefined;
+  },
 ): Promise<PendingCheck> {
   const checkout = await call<PendingCheckout>(
     'GET',
@@ -224,14 +254,26 @@ export async function checkPending(
     checkout.payment.charge_status === 'overcharged';
   if (!paid && !input.final) return { kind: 'waiting' };
   try {
+    if (!paid && input.transactionId !== undefined) {
+      const { checkoutId, transactionId } = input;
+      const step = await continuePayment(call, { checkoutId, transactionId, data: {} }).catch(
+        (error: unknown) => {
+          // A payment with nothing to ask for (cash on delivery) is left to the completion.
+          if (error instanceof CallFailed && !error.temporary) return null;
+          throw error;
+        },
+      );
+      if (step?.kind === 'failed') {
+        return { kind: step.code === 'PAYMENT_PENDING' ? 'waiting' : 'failed' };
+      }
+    }
     const next = await completeAndConfirm(call, {
       environment: input.environment,
       checkoutId: input.checkoutId,
-      transactionId: '',
     });
     return { kind: 'done', next };
   } catch (error) {
-    if (error instanceof CallFailed && error.code === 'PAYMENT_PENDING') return { kind: 'waiting' };
+    if (error instanceof CallFailed && isUndecided(error)) return { kind: 'waiting' };
     // CHECKOUT_NOT_FULLY_PAID (the payment failed meanwhile) and F15 reactions such as a price
     // change send the shopper back to the checkout (§8.5).
     if (error instanceof CallFailed) return { kind: 'failed' };

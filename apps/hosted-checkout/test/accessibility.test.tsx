@@ -10,8 +10,10 @@ import {
   type DeliveryOption,
   type PaymentOption,
 } from '../src/app/[env]/c/[checkoutId]/checkout-form';
+import { Finished } from '../src/app/[env]/c/[checkoutId]/finished';
 import { Handoff } from '../src/app/[env]/c/[checkoutId]/handoff';
 import { PendingPayment } from '../src/app/[env]/c/[checkoutId]/pending-payment';
+import { Busy } from '../src/shared/ui/busy';
 import type { GiftOptions, LoyaltyQuote } from '../src/lib/summary';
 
 // AC-F30-19: axe finds no WCAG 2.2 A/AA violation in any state of the checkout page. Contrast is
@@ -31,6 +33,7 @@ vi.mock('../src/app/[env]/c/[checkoutId]/actions', () => ({
   ),
   saveEmail: vi.fn(() => Promise.resolve({ ok: true })),
   chooseDelivery: vi.fn(() => Promise.resolve({ ok: true })),
+  openOrder: vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
   checkPendingPayment: vi.fn(() => Promise.resolve({ state: 'waiting' })),
 }));
 
@@ -208,6 +211,19 @@ describe('the checkout page (AC-F30-16, 19)', () => {
       'an unreadable checkout',
       <Handoff key="h" environment="env_1" checkoutId="chk_1" redeemed={false} ui={UI} />,
     ],
+    ['a store that does not answer', <Busy key="b" ui={UI} />],
+    [
+      'a finished checkout',
+      <Finished
+        key="f"
+        environment="env_1"
+        checkoutId="chk_1"
+        expired={false}
+        canOpen
+        storeUrl="https://shop.test"
+        ui={UI}
+      />,
+    ],
   ])('has no violations: %s', async (_name, page) => {
     render(page);
     expect(await violations()).toEqual([]);
@@ -280,6 +296,30 @@ describe('step by step (§8.4.1)', () => {
     expect(document.activeElement).toBe(heading('Delivery'));
     expect(screen.getByRole('button', { name: 'Edit: Contact' })).toBeDefined();
     expect(payButton().disabled).toBe(true);
+  });
+
+  it('keeps what was typed when the connection drops', async () => {
+    vi.mocked(saveEmail).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(checkoutPage(NEW));
+    const email = screen.getByLabelText<HTMLInputElement>('Email');
+    fireEvent.change(email, { target: { value: 'mia@example.com' } });
+    submit('Continue');
+    expect(await screen.findByText(/connection was interrupted/)).toBeDefined();
+    expect(email.value).toBe('mia@example.com');
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('reads the page again when the checkout was finished in another tab', async () => {
+    vi.mocked(saveEmail).mockResolvedValueOnce({
+      ok: false,
+      errors: [{ code: 'CHECKOUT_NOT_ACTIVE', message: '' }],
+    });
+    render(checkoutPage(NEW));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'mia@example.com' } });
+    submit('Continue');
+    await vi.waitFor(() => {
+      expect(refresh).toHaveBeenCalledOnce();
+    });
   });
 
   it('keeps delivery open until one of several methods is chosen and confirmed (AC-F30-22)', async () => {

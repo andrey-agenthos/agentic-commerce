@@ -54,6 +54,51 @@ export const m = {
     description: 'Shown when the checkout cannot be opened (expired, unknown or used link).',
     ui_element: 'message',
   }),
+  busy: defineMessage({
+    key: 'hosted_checkout.page.busy',
+    source: 'The store is not answering',
+    description: 'Heading of the page shown when the store cannot be reached for a moment.',
+    ui_element: 'heading',
+  }),
+  busy_text: defineMessage({
+    key: 'hosted_checkout.page.busy_text',
+    source: 'Nothing you entered is lost. Try again in a moment.',
+    description: 'Text of the page shown when the store cannot be reached for a moment.',
+    ui_element: 'message',
+  }),
+  try_again: defineMessage({
+    key: 'hosted_checkout.page.try_again',
+    source: 'Try again',
+    description: 'Button that opens the page once more after it could not be loaded.',
+    ui_element: 'button',
+    max_length: 40,
+  }),
+  connection_lost: defineMessage({
+    key: 'hosted_checkout.page.connection_lost',
+    source: 'The connection was interrupted. Check it and try again.',
+    description: 'Shown at a checkout step when the browser could not reach the page.',
+    ui_element: 'message',
+  }),
+  order_placed: defineMessage({
+    key: 'hosted_checkout.page.order_placed',
+    source: 'This order was already placed',
+    description:
+      'Heading of the page of a checkout that became an order (in another tab, for example).',
+    ui_element: 'heading',
+  }),
+  view_order: defineMessage({
+    key: 'hosted_checkout.page.view_order',
+    source: 'View the order',
+    description: 'Button that opens the order of a finished checkout.',
+    ui_element: 'button',
+    max_length: 40,
+  }),
+  expired: defineMessage({
+    key: 'hosted_checkout.page.expired',
+    source: 'Your cart has expired',
+    description: 'Heading of the page of a checkout that expired.',
+    ui_element: 'heading',
+  }),
   sign_in_required: defineMessage({
     key: 'hosted_checkout.page.sign_in_required',
     source: 'Sign in to the store to continue this checkout.',

@@ -10,6 +10,10 @@ export const uiMessages = {
   loading: defineMessage({ key: 'ui.loading', source: 'Loading…' }),
   errorTitle: defineMessage({ key: 'ui.error.title', source: "Couldn't load this" }),
   errorGeneric: defineMessage({ key: 'ui.error.generic', source: 'Something went wrong.' }),
+  actionFailed: defineMessage({
+    key: 'ui.action_failed',
+    source: 'That did not work. Check the connection and try again.',
+  }),
   errorCode: defineMessage({ key: 'ui.error.code', source: 'Code: {code}' }),
   errorRequestId: defineMessage({ key: 'ui.error.request_id', source: 'Request ID: {id}' }),
   typedConfirmation: defineMessage({

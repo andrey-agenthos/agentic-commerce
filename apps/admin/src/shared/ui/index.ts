@@ -37,4 +37,5 @@ export { Calendar, DatePicker } from './date-picker';
 export { EmptyPanel, ErrorPanel } from './state-panels';
 export { StatusBadge, type StatusTone } from './status-badge';
 export { Tabs, TabsList, TabsTrigger } from './tabs';
+export { useFailureToast } from './use-failure-toast';
 export { ToastProvider, useToast, type ToastInput } from './toast';

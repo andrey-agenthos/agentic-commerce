@@ -9,7 +9,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT } from '../../../../shared/i18n';
 import type { BulkDialogProps } from '../../../../shared/list';
-import { Button, Checkbox, Input, Select } from '../../../../shared/ui';
+import { Button, Checkbox, Input, Select, useFailureToast } from '../../../../shared/ui';
 import { useStoreContext } from '../../hooks/use-channels';
 import { selectionInput } from '../../lib/bulk';
 import { productMessages as m } from '../../lib/messages';
@@ -97,8 +97,10 @@ export function AdjustPricesDialog(props: BulkDialogProps) {
     error_policy: 'reject_failed_rows' as const,
     dry_run: dryRun,
   });
+  const failed = useFailureToast();
   const preview = useMutation({
     mutationFn: () => callOperation(props.api, productBulkUpdate, input(true)),
+    onError: failed,
   });
   const large = props.count > CONFIRM_ABOVE;
 

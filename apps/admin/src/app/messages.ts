@@ -110,6 +110,15 @@ export const shellMessages = {
     }),
     requestId: defineMessage({ key: 'errors.server.request_id', source: 'Request ID: {id}' }),
     retry: defineMessage({ key: 'errors.server.retry', source: 'Try again' }),
+    partMissing: defineMessage({
+      key: 'errors.part_missing',
+      source: "Part of this page didn't load.",
+    }),
+    sessionEnded: defineMessage({
+      key: 'errors.session_ended',
+      source: 'Your session has ended. Sign in again to continue.',
+    }),
+    signIn: defineMessage({ key: 'errors.sign_in', source: 'Sign in' }),
     maintenanceTitle: defineMessage({
       key: 'errors.maintenance.title',
       source: 'This environment is unavailable',

@@ -919,6 +919,15 @@ Parallelization: after F30.2, slices F30.3 and F30.4 in parallel; F30.9 and F30.
 - **Accessibility:** axe (WCAG 2.2 A/AA) runs in the tests over the checkout page with every section, an empty checkout, a pending payment and an unreadable checkout. Contrast is not part of it, because the colors are checked when they are saved (§8.8, AC-F30-15). The document has the language of the shopper's texts, a level-one heading and a `main` landmark. The manual screen-reader pass per release stays open.
 - **Pay button (BR-F30-33):** the obligation wording shows when the channel's default country or the shipping address is in DE or AT. Not built: the German text (F26.11) and refusing an override that removes the wording (`MESSAGE_OVERRIDE_REQUIRED_WORDING`).
 
+**Failures as built (§13).**
+
+- **The API does not answer** (no connection, no answer within 15 s for a read and 40 s for a write, 429 or 5xx): the page says that the store is not answering, with _Try again_. The same page shows when the delivery methods, payment methods or countries cannot be read, so the page never claims that nothing can be delivered or paid. Loyalty, gifts, logo and pictures are left out instead.
+- **A step fails:** the message stands at the step and what the shopper typed stays, also when the shopper's own connection drops.
+- **Payment whose result is not known:** completing is asked again once (it gives the same order, F15 §8.8), then the waiting view of §8.5 takes over. The shopper is never told that a payment failed because the API did not answer. After 60 s the waiting view asks the gateway for the result (`payment.transaction_process`) before it tries the completion. When the order exists but the channel settings cannot be read, the hosted order page confirms it.
+- **Completed or expired checkout:** "This order was already placed" with _View the order_ only in the browser that paid it (cookie `hcp_{checkout}`), or "Your cart has expired"; both with _Return to store_. A step refused because the checkout is closed reads the page again.
+- **Links that open no checkout** (§8.7, §8.10) go to `/{environment}/link`, which says that the link is not valid, or offers another try when only the API failed. Before, the browser showed its own 404 page.
+- **Texts:** the `bs`, `hr` and `sr` texts of `packages/messages/translations` are built into the service and used for keys that F26 does not answer.
+
 ## 17. Open questions
 
 1. **Hosted customer account pages** (order history, returns, address book): not decided. Recommendation: wait for demand from hosted-checkout merchants; the order page by token covers confirmation emails.

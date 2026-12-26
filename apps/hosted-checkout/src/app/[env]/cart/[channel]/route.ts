@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { storefront } from '../../../../lib/api';
+import { isTemporary, storefront } from '../../../../lib/api';
 import { VISITOR_COOKIE, callWith, keyCaller, visitorOf } from '../../../../lib/caller';
+import { linkProblem } from '../../../../lib/link-problem';
+import { CallFailed } from '../../../../lib/payment';
 import {
   PERMALINK_REUSE_SECONDS,
   openPermalink,
@@ -14,24 +16,23 @@ import {
 
 type Config = { cart_permalinks_enabled: boolean; permalink_max_lines: number };
 
-const notFound = () => new NextResponse(null, { status: 404 });
-
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ env: string; channel: string }> },
 ): Promise<NextResponse> {
   const { env, channel } = await params;
   const caller = keyCaller(env);
-  if (caller === null) return notFound();
+  if (caller === null) return new NextResponse(null, { status: 404 });
   const config = await storefront<Config>(
     caller,
     'GET',
     `/hosted-checkout/config?channel=${encodeURIComponent(channel)}`,
   );
-  if (!config.ok || !config.data.cart_permalinks_enabled) return notFound();
+  if (!config.ok) return linkProblem(request, env, isTemporary(config));
+  if (!config.data.cart_permalinks_enabled) return linkProblem(request, env, false);
   const query = request.nextUrl.searchParams;
   const items = parseItems(query.get('items'), config.data.permalink_max_lines);
-  if (items === null) return notFound();
+  if (items === null) return linkProblem(request, env, false);
   const code = query.get('code')?.trim() || null;
   const key = permalinkKey(items, code);
   const page = (id: string, skipped = 0) => {
@@ -63,8 +64,8 @@ export async function GET(
       locale: query.get('locale'),
       visitorId: visitor.id,
     });
-  } catch {
-    return notFound();
+  } catch (error) {
+    return linkProblem(request, env, error instanceof CallFailed && error.temporary);
   }
   const response = NextResponse.redirect(page(opened.checkoutId, opened.skipped.length), 303);
   const secure = caller.config.secureCookies;

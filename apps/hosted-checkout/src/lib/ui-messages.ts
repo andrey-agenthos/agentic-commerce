@@ -4,6 +4,9 @@ import {
   PAYMENT_ERRORS,
   STANDARD_ERROR_CODES,
 } from '@commerce/contracts';
+import bs from '@commerce/messages/translations/bs.json';
+import hr from '@commerce/messages/translations/hr.json';
+import sr from '@commerce/messages/translations/sr.json';
 import { headers } from 'next/headers';
 import { storefront, type Caller } from './api';
 import { firstLanguage, type UiMessages } from './translate';
@@ -29,9 +32,21 @@ const ERROR_KEYS = [
   ]),
 ].slice(0, 500);
 
+/** The texts this release was built with, for the page when F26 does not answer or lacks a key. */
+const BUNDLED: Readonly<Record<string, Readonly<Record<string, string>>>> = { bs, hr, sr };
+
+function bundled(locale: string): Record<string, string> {
+  const texts = BUNDLED[locale.split('-')[0] ?? ''] ?? {};
+  const shown = new Set(ERROR_KEYS);
+  return Object.fromEntries(
+    Object.entries(texts).filter(([key]) => key.startsWith('hosted_checkout.') || shown.has(key)),
+  );
+}
+
 /**
  * The texts for `locale`; without one (a page shown before the checkout is read) the visitor's
- * `Accept-Language` decides. Falls back to English sources when the call fails.
+ * `Accept-Language` decides. What F26 does not answer comes from the bundled texts, and what those
+ * lack is the English source.
  */
 export async function uiMessages(
   caller: Pick<Caller, 'config' | 'apiUrl' | 'key'>,
@@ -54,11 +69,17 @@ export async function uiMessages(
       keys: ERROR_KEYS,
     }),
   ]);
-  if (!page.ok) return { locale: locale ?? 'en', messages: {} };
+  if (!page.ok) return { locale: wanted, messages: bundled(wanted) };
   const value = {
     locale: page.data.locale_resolved,
-    messages: { ...(errors.ok ? errors.data.messages : {}), ...page.data.messages },
+    messages: {
+      ...bundled(page.data.locale_resolved),
+      ...(errors.ok ? errors.data.messages : {}),
+      ...page.data.messages,
+    },
   };
+  // A half of the answer is not kept.
+  if (!errors.ok) return value;
   if (cache.size > 200) cache.clear();
   cache.set(cacheKey, { value, expires: now() + TTL_MS });
   return value;

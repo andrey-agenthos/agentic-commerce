@@ -103,7 +103,6 @@ describe('card payment through a PSP redirect (§8.5)', () => {
     const next = await completeAndConfirm(monri.call, {
       environment: 'env_1',
       checkoutId: 'chk_1',
-      transactionId: 'txn_1',
     });
     expect(next).toBe('https://shop.example.com/narudzba/ot_9');
     expect(monri.requests.map((r) => r.path)).toEqual([
@@ -275,5 +274,54 @@ describe('pending payment (§8.5)', () => {
     expect(await checkPending(pending.call, { ...input, final: true })).toEqual({
       kind: 'waiting',
     });
+  });
+
+  it('asks the gateway once more after 60 s when the return route could not', async () => {
+    const monri = fakeMonri('declined');
+    const unpaid = fakeCheckout({ status: 'active', authorize: 'none', charge: 'none' }, 'order');
+    const call: Call = (method, path, body) =>
+      path.startsWith('/payment/')
+        ? monri.call(method, path, body)
+        : unpaid.call(method, path, body);
+    const look = { ...input, final: true, transactionId: 'txn_1' };
+    expect(await checkPending(call, look)).toEqual({ kind: 'failed' });
+    expect(unpaid.paths).toEqual(['GET /checkout/chk_1']);
+    // Cash on delivery has nothing to ask: the completion decides.
+    const manual: Call = (method, path, body) =>
+      path.startsWith('/payment/')
+        ? Promise.reject(new CallFailed('TRANSACTION_NOT_PROCESSABLE'))
+        : unpaid.call(method, path, body);
+    expect(await checkPending(manual, look)).toMatchObject({ kind: 'done' });
+  });
+});
+
+describe('an answer that got lost (§13)', () => {
+  const lost = () => Promise.reject(new CallFailed('SERVICE_UNAVAILABLE', true));
+  const input = { environment: 'env_1', checkoutId: 'chk_1' };
+  const order = {
+    order: { token: 'ot_7', number: null },
+    checkout: { channel: { id: 'chn_1' }, locale: 'bs' },
+  };
+
+  it('completes again, and confirms on the order page without the settings', async () => {
+    let completions = 0;
+    const call: Call = <T>(_method: string, path: string) => {
+      if (!path.endsWith('/complete')) return lost();
+      completions += 1;
+      return completions === 1 ? lost() : Promise.resolve(order as T);
+    };
+    expect(await completeAndConfirm(call, input)).toBe('/env_1/o/ot_7');
+    expect(completions).toBe(2);
+  });
+
+  it('keeps the shopper waiting instead of asking for a second payment', async () => {
+    const call: Call = <T>(method: string) =>
+      method === 'GET'
+        ? Promise.resolve({
+            status: 'active',
+            payment: { authorize_status: 'none', charge_status: 'none' },
+          } as T)
+        : lost();
+    expect(await checkPending(call, { ...input, final: true })).toEqual({ kind: 'waiting' });
   });
 });

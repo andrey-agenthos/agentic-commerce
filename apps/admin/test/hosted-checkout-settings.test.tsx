@@ -201,6 +201,23 @@ describe('Settings › Hosted checkout', () => {
     });
   });
 
+  it('says that someone else changed the settings when the version is old', async () => {
+    render(['checkouts:read', 'checkouts:configure'], [], (call) =>
+      call.method === 'PATCH'
+        ? json(409, {
+            errors: [{ code: 'CONFLICT', message: 'Version mismatch.', message_key: 'x' }],
+            request_id: 'r',
+            documentation_url: 'd',
+          })
+        : undefined,
+    );
+    await userEvent.type(await screen.findByLabelText('Text on accent'), '#FFFFFF');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Someone else changed');
+    });
+  });
+
   it('saves a channel: redirect with a success URL and return origins', async () => {
     const calls: Call[] = [];
     render(['checkouts:read', 'checkouts:configure'], calls);
