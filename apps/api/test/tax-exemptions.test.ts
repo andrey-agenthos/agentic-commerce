@@ -1,4 +1,5 @@
-import { db, newId, runInScope, schema } from '@commerce/db';
+import { encodePublicId } from '@commerce/contracts';
+import { db, eq, newId, runInScope, schema } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateToken } from '../src/api-keys/token.js';
 import { exemptionExpiryTick } from '../src/taxes/exemptions.js';
@@ -243,6 +244,69 @@ describe('lifecycle (§7.1, BR-F12-32)', () => {
       await call('POST', `/tax-exemption/${submitted.id}/reject`, { reason: 'Unreadable scan' }),
     );
     expect(rejected).toMatchObject({ status: 'rejected', rejection_reason: 'Unreadable scan' });
+  });
+});
+
+describe('certificates and filters', () => {
+  it('a certificate is an existing file, and is in use while the exemption names it', async () => {
+    const c = await customer();
+    const file = newId();
+    await app.inEnvironment(() =>
+      db.insert(schema.asset).values({
+        id: file,
+        kind: 'document',
+        status: 'ready',
+        visibility: 'private',
+        source: 'upload',
+        name: 'Certificate',
+        seo_filename: 'certificate',
+        extension: 'pdf',
+        mime_type: 'application/pdf',
+      }),
+    );
+    const usage = async () => {
+      const [row] = await app.inEnvironment(() =>
+        db
+          .select({ count: schema.asset.usage_count })
+          .from(schema.asset)
+          .where(eq(schema.asset.id, file)),
+      );
+      return row?.count;
+    };
+    const missing = await call('POST', '/tax-exemption', {
+      subject_type: 'customer',
+      customer_id: c,
+      reason: 'resale',
+      certificate_asset_id: encodePublicId('ast', newId()),
+    });
+    expect(missing.status).toBe(422);
+    expect(errorOf(missing)).toMatchObject({
+      field: 'certificate_asset_id',
+      code: 'ASSET_NOT_FOUND',
+    });
+    const created = await exempt({
+      subject_type: 'customer',
+      customer_id: c,
+      certificate_asset_id: encodePublicId('ast', file),
+    });
+    expect(await usage()).toBe(1);
+    ok(await call('PATCH', `/tax-exemption/${created.id}`, { certificate_asset_id: null }));
+    expect(await usage()).toBe(0);
+  });
+
+  it('lists one kind', async () => {
+    const c = await customer();
+    await exempt({ subject_type: 'customer', customer_id: c });
+    const verified = await exempt({
+      subject_type: 'customer',
+      customer_id: c,
+      kind: 'reverse_charge',
+      reason: 'b2b_verified',
+    });
+    const found = ok<{ items: Exemption[] }>(
+      await call('POST', '/tax-exemption/list', { customer_id: c, kind: 'reverse_charge' }),
+    );
+    expect(found.items.map((item) => item.id)).toEqual([verified.id]);
   });
 });
 

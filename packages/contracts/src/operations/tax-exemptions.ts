@@ -89,9 +89,10 @@ export const taxExemptionList = registry.define({
   kind: 'get',
   title: 'List tax exemptions',
   summary:
-    'Exemptions of customers and customer groups, newest first. Filter by status, subject, customer, group, reason, or `expiring_within_days` (active ones whose `valid_until` falls in the next N days).',
+    'Exemptions of customers and customer groups, newest first. Filter by status, kind, subject, customer, group, reason, or `expiring_within_days` (active ones whose `valid_until` falls in the next N days).',
   input: z.object({
     status: z.array(z.enum(TAX_EXEMPTION_STATUSES)).max(5).optional(),
+    kind: z.enum(TAX_EXEMPTION_KINDS).optional(),
     subject_type: z.enum(TAX_EXEMPTION_SUBJECTS).optional(),
     customer_id: Id.optional(),
     customer_group_id: Id.optional(),

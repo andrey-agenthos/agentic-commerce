@@ -460,8 +460,8 @@ Spec: [F12 §16](../spec/features/F12-taxes-price-lists.md#16-build-slices)
 
 | Slice | Still missing | Waits for |
 |---|---|---|
-| F12.4 VAT validation & reverse charge | Dashboard tab | — |
-| F12.5 Exemptions | Dashboard tab, card on the customer page | — |
+| F12.4 VAT validation & reverse charge | VIES check, reverse charge and the dashboard tab work. Missing: using the VAT ID saved on the customer when the checkout has none, and checking it when the customer changes; stopping the checkout when VIES does not answer (`block_checkout`); a second check 24 h later that flags the order (`VAT_ID_INVALID_AFTER_ORDER`); registers of the UK and Switzerland; deleting checks after 10 years; the yearly EU sales meter | F14 port, F15, F24, F12.12 |
+| F12.5 Exemptions | Staff side is complete (list, review, certificates, customer card). Missing: a screen in the shop where a customer sends a certificate (`tax_exemption.submit` and `tax_exemption.list_mine` exist), exemption codes for tax apps, exempting a single order | F12.6, F18 |
 
 ### F13 Discounts, gift cards, store credit: partly built
 

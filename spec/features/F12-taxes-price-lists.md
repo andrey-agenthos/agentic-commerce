@@ -1134,7 +1134,7 @@ Conventions per 01 §11 (cursor lists, `expected_version`, `Idempotency-Key`, st
 - Reuse window: any check other than `format_invalid`/`error` is reused until its `expires_at` (valid: `vat_validation_cache_days`, invalid: 7 days, unavailable: 1 hour), so a VIES outage is not asked again on every recalculation. `checked_by` is `checked_by_type` + `checked_by_id`. Public id prefix `vnv`.
 - Requester: the store's `vat_registrations` entry of the origin country (else any EU one) — F12 data, no F05 read. VIES is the `VatRegistry` port; the default client calls the VIES REST service (`check-vat-number`) and treats anything but a clear valid/invalid answer as `unavailable`. It is not exercised against the live service by tests (they inject a fake).
 - Calculation: the buyer VAT ID is checked only when reverse charge could apply (enabled, EU origin, destination ≠ origin). F15 passes the billing address `vat_id`. `vat_validation_mode = off` ignores buyer VAT IDs in calculations; `format_only` (and GB/CH numbers) count a well-formed ID as valid. `accept_format_valid` applies reverse charge while VIES is unavailable. The reverse-charge breakdown carries `{vat_id, validation_id, status, source, consultation_number, checked_at}`.
-- Not yet: the customer `vat_id` fallback and the `customer.updated` trigger (F14 port), `block_checkout` (`VAT_VALIDATION_UNAVAILABLE` at completion, F15), the 24 h async revalidation with `VAT_ID_INVALID_AFTER_ORDER`, HMRC/UID connectors (F24), the EU VAT & OSS tab, and the 10-year retention purge.
+- Not yet: the customer `vat_id` fallback and the `customer.updated` trigger (F14 port), `block_checkout` (`VAT_VALIDATION_UNAVAILABLE` at completion, F15), the 24 h async revalidation with `VAT_ID_INVALID_AFTER_ORDER`, HMRC/UID connectors (F24), and the 10-year retention purge. The dashboard tab is built (§12.6).
 
 **Build notes (implementation, F12.5)**
 
@@ -1142,7 +1142,8 @@ Conventions per 01 §11 (cursor lists, `expected_version`, `Idempotency-Key`, st
 - `reviewed_by` is stored as `reviewed_by_type` + `reviewed_by_id`. Rejecting requires `reason` (stored as `rejection_reason`); `update` also accepts `expected_version`.
 - Matching (BR-F12-30): the customer's own active exemptions come before its groups' (F14 membership through `CustomerGroupPricingContext`), oldest first. A line matches when `tax_class_ids` is empty or holds its class; the shipping (tax-class mode) matches on `applies_to_shipping`. In `weighted_by_lines` mode the shipping follows the line decisions. The engine takes the match through `exemptionFor(tax_class_id, shipping)`; `tax.calculate` accepts `customer_id` for this (debugging surface), and the F15 tax step passes the checkout's customer and records the applied exemption in `checkout.tax_exemption_id`. The checkout pricing hash includes the newest exemption change of the customer and of all groups.
 - Expiry (BR-F12-33): job `taxes.exemption_expiry` once a day (cross-env reason `tax_exemption_expiry`); `tax_exemption.expiring` carries `days_left` (30 or 7) and is emitted on the day the exemption is exactly that far from `valid_until`.
-- Not yet: the certificate asset check (`ASSET_NOT_FOUND`, F09 private assets), the Exemptions tab and the F14 customer card (dashboard slice), passing exemption codes to tax apps (F12.6), and F18 `order` exemptions.
+- `tax_exemption.list` also filters by `kind`. `certificate_asset_id` must be a file of the media library (`ASSET_NOT_FOUND`); the exemption is recorded as its usage (F09 §8.9.1, entity `tax_exemption`, private, not detachable), so a certificate in use cannot be deleted.
+- Not yet: passing exemption codes to tax apps (F12.6), F18 `order` exemptions, and a screen in the shop where a customer sends a certificate (the storefront operations exist).
 
 ### 9.4 Internal service ops (module-to-module; also exposed read-only to Admin for debugging)
 
@@ -1331,10 +1332,14 @@ List columns: Name, Code, Rate category, Default (star), Used by (product types 
 
 List: Customer/Group (link), Kind, Reason, Certificate #, Countries/Subdivisions (chips), Valid (from–until with "expires in 12 days" warning), Status (Pending review amber, Active green, Expired grey, Revoked/Rejected red). Filters: status, reason, kind, expiring within (7/30/90 days), subject type. Bulk: Approve, Revoke, Export. Detail drawer: certificate preview (image/PDF viewer from F09 private asset), all fields editable when active/pending, actions Approve / Reject (reason textarea) / Revoke / Extend. Create from here or from customer detail (F14 embeds "Tax exemptions" card using these ops).
 
+**Implementation note (2026-12-26).** The list shows up to 500 exemptions, read in one call. A row opens a sheet (`?item=<id>`); adding, editing and extending use the same dialog over it, so an expired exemption is extended by a new end date. Bulk approve and revoke leave out those in another state and say how many. The certificate opens in a new window from a signed URL instead of a viewer in the page. Names of customers need `customers:read`; without it a row says "Customer". The exemption code of a tax app is not shown until tax apps exist (F12.6). The customer page has the card "Tax exemptions" (`taxes:read`; changes need `taxes:exempt`).
+
 ### 12.6 EU VAT & OSS tab
 
 Form (`tax_configuration`): Origin country & subdivision; EU rate basis radio ("Destination country rates — OSS / registered" vs "Origin country rates — below €10 000 threshold") with YTD meter (progress bar "€6 420 of €10 000 cross-border EU B2C sales in 2026"); OSS registered toggle + member state; IOSS toggle; VAT registrations table (country, VAT ID, since); Reverse charge toggle; VAT validation mode select; When VIES is unavailable select; Validation cache days; Missing rate behaviour select; Default tax classes (product, shipping, gift card) selects; Tax app timeout (ms, 1 000–20 000) and default failure policy; Exemptions require review toggle.
 Right rail: "VAT ID checker" (input → validate → result card with consultation number, copy button).
+
+**Implementation note (2026-12-26).** The checker is a section under the form, not a right rail: it also lists earlier checks of the same VAT ID and lets staff with `taxes:exempt` set the result by hand with a note (`vat.override`). "Refuse to finish the checkout" (`block_checkout`) is offered only where it is already set, because the checkout does not enforce it yet (F15). Not shown until they have an effect: the yearly EU sales meter and its alert (F12.12), IOSS, and the timeout and failure policy of tax apps (F12.6). The default product class is set in the Tax classes tab.
 
 ### 12.7 Simulator tab
 
