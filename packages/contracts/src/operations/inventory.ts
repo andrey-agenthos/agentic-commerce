@@ -382,10 +382,15 @@ export const stockList = registry.define({
   kind: 'list',
   title: 'List stock rows',
   summary:
-    'One row per variant × warehouse. `filter` takes warehouse_id, variant_id, product_id, sku, quantity_on_hand, quantity_available, bin_location, reorder_point, last_movement_at; `channel_id` limits to the warehouses of a channel; `stock_status` is in_stock, low, out, negative, backordered or over_reorder; `has_bin` and `bin_prefix` filter bin locations; `search` matches SKU, variant, product name, GTIN and bin. Sort by sku, product_name, quantity_on_hand, quantity_available, updated_at or last_movement_at.',
+    'One row per variant × warehouse. `filter` takes warehouse_id, variant_id, product_id, sku, quantity_on_hand, quantity_available, bin_location, reorder_point, last_movement_at; `channel_id` limits to the warehouses of a channel; `stock_status` is one or more of in_stock, low, out, negative, backordered and over_reorder; `has_bin` and `bin_prefix` filter bin locations; `search` matches SKU, variant, product name, GTIN and bin. Sort by sku, product_name, quantity_on_hand, quantity_available, updated_at or last_movement_at.',
   input: listInput({
     channel_id: Reference.optional(),
-    stock_status: z.enum(STOCK_STATUS_VALUES).optional(),
+    stock_status: z
+      .preprocess(
+        (value) => (typeof value === 'string' ? value.split(',') : value),
+        z.array(z.enum(STOCK_STATUS_VALUES)).min(1).max(STOCK_STATUS_VALUES.length),
+      )
+      .optional(),
     has_bin: OptionalBoolean,
     bin_prefix: z.string().min(1).max(64).optional(),
     updated_since: Timestamp.optional(),

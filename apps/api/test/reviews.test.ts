@@ -806,6 +806,12 @@ describe('F14.12 reviews', () => {
 
     const lowest = ok<{ items: Detailed[] }>(await get(`/review?${both}&sort=rating_asc&first=1`));
     expect(lowest.items.map((item) => item.rating)).toEqual([2]);
+    // The count is of everything that matches, not of the page.
+    const counted = ok<{ total_count: number; items: Detailed[] }>(
+      await get(`/review?${both}&first=1&include_total=true`),
+    );
+    expect(counted.items).toHaveLength(1);
+    expect(counted.total_count).toBe(2);
     const next = ok<{ items: Detailed[]; page_info: { end_cursor: string | null } }>(
       await get(`/review?${both}&sort=rating_asc&first=1`),
     );

@@ -439,7 +439,7 @@ Spec: [F10 §16](../spec/features/F10-inventory-warehouses.md#16-build-slices)
 |---|---|---|
 | F10.9 Transfers | Operations and screens are built. Missing: packing slip PDF (`stock_transfer.packing_slip`); carrier list from shipping instead of free text; who did each step in the detail; bulk cancel of drafts and list export | PDF rendering (F09) for the packing slip; F23.7 for the export |
 | F10.10 Stocktakes | Operations and screens are built (counting, review, CSV of the differences). Missing: printable count sheet (`stocktake.export_count_sheet`); assigned counters with notices; scope by category, brand or ABC class; camera scanning; note per line; value of the differences; counts that survive a closed tab | PDF rendering (F09) for the count sheet |
-| F10.11 Availability events | Dashboard home widgets | — |
+| F10.11 Availability events | Home cards for low stock, incoming transfers and open stocktakes are built (F25.10). Missing: the out of stock card with the affected products per channel (F10 §12.13) | — |
 
 ### F11 Recommendations, bundles, upsell: partly built
 
@@ -576,6 +576,14 @@ Spec: [F24 §16](../spec/features/F24-integrations.md#16-build-slices)
 |---|---|---|
 | F24.10 Storefront address ops & address adapters | Address autocomplete, Google Address Validation | — |
 | F24.12 P0 shipping connectors (BiH) | Tested against a fake API only; the carriers' API documentation is awaited | Carrier API documentation |
+
+### F25 Dashboard shell: partly built
+
+Spec: [F25 §16](../spec/features/F25-dashboard-shells.md#16-build-slices), as built note in [§12.4](../spec/features/F25-dashboard-shells.md#124-home-)
+
+| Slice | Still missing | Waits for |
+|---|---|---|
+| F25.10 Home & layouts | The home page, arranging it and the defaults per role and store are built, with 11 cards (orders, returns, deliveries, stock, transfers, stocktakes, checkouts, reviews, loyalty, quick actions). Missing cards: sales overview, top products, sales by channel and automations with the period selector; open disputes; recent activity; setup guide; notifications; integration problems; app cards. Also a warehouse and channel setting per card, and the time of the last refresh | F22.21 for sales; F16 for disputes; F25.14, F25.11, F25.9, F24 and F25.15 for the others; the settings can start |
 
 ### F26 Dashboard languages: partly built
 
@@ -870,11 +878,10 @@ Spec: [F25 §16](../spec/features/F25-dashboard-shells.md#16-build-slices)
 | Slice | What it brings | Waits for |
 |---|---|---|
 | F25.9 Notification inbox & router | Notifications in the dashboard, by email and Slack | — |
-| F25.10 Home & layouts | Dashboard home with widgets a user can arrange | F22 for the sales widgets; the rest can start |
-| F25.11 Setup guide | Setup guide with steps that tick themselves off | F25.10 |
+| F25.11 Setup guide | Setup guide with steps that tick themselves off | — |
 | F25.13 Job tracker & toasts | One place for running jobs and their progress | F23 for import and bulk jobs; the rest can start |
 | F25.14 Activity feed | Feed of recent changes made by staff | — |
-| F25.15 App extension mounts | Places in the dashboard where apps show their screens | F04.21, F25.10 |
+| F25.15 App extension mounts | Places in the dashboard where apps show their screens | F04.21 |
 | F25.16 AI assistant panel | AI assistant in the dashboard | An AI provider (F24) |
 | F25.17 Responsive & mobile flows | Dashboard on phones, packing orders on a phone | — |
 | F25.18 Accessibility & i18n hardening | Accessibility and language checks across the dashboard | Screens of the other slices |

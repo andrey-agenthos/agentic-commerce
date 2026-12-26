@@ -248,6 +248,8 @@ Indexes: `uq_snt_event (recipient_user_id, source_event_id, alert_type) WHERE so
 | `widgets` | jsonb | N | `[]` | schema §5.4.1; ≤ 40 widgets | |
 | ＋ std | | | | | (`version` for optimistic locking when admins edit shared layouts) |
 
+As built (F25.10): `layout_key` is only `home`; the analytics overview comes with F22.21.
+
 Indexes: `uq_layout (environment_id, layout_key, scope, coalesce(role_id, '0…'), coalesce(user_id, '0…'))`.
 
 #### 5.4.1 `widgets` schema
@@ -342,6 +344,7 @@ erDiagram
 
 **Layouts & widgets**
 - BR-F25-30 Layout resolution for a user: personal (`scope=user`) → role layout of the user's highest-precedence role with a layout (precedence = role `sort` order from F02; tie → most permissive) → `environment_default` → system default (§8.7.2).
+> **As built (F25.10):** roles have no `sort` order, so of the roles with a layout the one with super access comes first, then the one with more permissions, then the name.
 - BR-F25-31 Widgets render only if the user holds the widget's required permission; otherwise they are omitted at render (the layout keeps them).
 - BR-F25-32 Editing role or environment default layouts requires `dashboard:manage_layouts`; personal layouts are self-service.
 
@@ -718,6 +721,7 @@ Apps raise notifications only via F04 app problems (mapped to `app.problem`) —
 | `dashboard_layout.get` | `layout_key` | Resolved layout (§BR-F25-30) + `resolved_from: user\|role\|environment_default\|system` + widgets filtered by permission | any member | |
 | `dashboard_layout.save_mine` | `layout_key`, `widgets`, `expected_version?` | Layout | self | `LAYOUT_OVERLAP`, `WIDGET_UNKNOWN`, `WIDGET_CONFIG_INVALID`, `WIDGET_SIZE_INVALID` |
 | `dashboard_layout.reset_mine` | `layout_key` | resolved layout | self | |
+| `dashboard_layout.list_shared` | `layout_key` | `{ items: [{scope, role, version, updated_at}], roles: [{id, name}] }`: the shared layouts, and the roles that can get one | `dashboard:manage_layouts` | |
 | `dashboard_layout.save_shared` | `layout_key`, `scope: role\|environment_default`, `role_id?`, `widgets`, `expected_version?` | Layout | `dashboard:manage_layouts` | same + `CONFLICT` |
 | `dashboard_layout.delete_shared` | `layout_key`, `scope`, `role_id?` | `{ok}` | `dashboard:manage_layouts` | |
 | `home.widget_catalog` | — | widget definitions (§8.7.1) available to the user incl. app widgets | any member | |
@@ -775,7 +779,7 @@ None (F25 is admin-only).
 |---|---|---|---|
 | `staff_notification.created` / `.updated` (collapse) | router | notification (recipient-scoped) | Realtime gateway, F22 (internal ops metrics) |
 | `saved_view.created/updated/deleted` | view ops | view (no definition for private views in audit) | F02 audit |
-| `dashboard_layout.updated` | shared layout saved | layout | F02 audit |
+| `dashboard_layout.updated` | shared layout saved | layout | F02 audit. As built: the audit entry is written directly, like for saved views; no event |
 | `setup_guide.completed` | all required tasks done (first time per environment) | `{environment_id, completed_at, duration_days}` | F22 (product analytics), F03 (onboarding metrics) |
 | `assistant.tool_call.executed` | assistant executes a mutating tool | `{conversation_id, tool, mcp_tool_call_id}` | F02 audit (already via F04), F03 meter |
 
@@ -1007,6 +1011,16 @@ Rules: section order fixed as above; within sections modules may not reorder; pi
 - Grid of widgets per resolved layout (§8.7). Each widget card: title, info tooltip (metric definition from F22), last updated time, "⋯" menu (Configure, Remove, View report → deep link). Loading: skeleton matching widget shape; errors: inline "Couldn't load — Retry"; no permission: widget not rendered.
 - **Customize mode**: drag handles (and keyboard alternative: focus widget, arrow keys move, Shift+arrows resize — WCAG 2.5.7), "Add widget" side sheet (catalog cards with preview, permission-filtered, app widgets section), "Reset to default", "Save as role default…" (if `dashboard:manage_layouts`: choose role or environment default), Done/Cancel.
 - Empty-data states inside widgets: e.g. Sales overview with no orders → "No sales yet. Your first order will show up here." + link to setup guide.
+
+> **As built (F25.10).** The home page shows the cards of the resolved layout and has the customize mode: drag by the handle, resize by the corner, arrow keys on the handle (Shift resizes), "Add card", card settings, "Reset to default", and "Save as default…" for a role or the whole store.
+>
+> - **Where the data comes from.** Each card asks the operation of its own module (`order.list`, `return.list`, `shipment.list`, `stock.list`, `stock_transfer.list`, `stocktake.list`, `review.list`, `checkout.stats`, `loyalty_report.overview`), so there is no `home.widget_data`, and the permission check of AC-F25-17 is the one of that operation. The catalog (sizes, permissions, settings) is a constant in `packages/contracts/src/home-widgets.ts` instead of `home.widget_catalog`; a module that brings a widget adds it there and in `apps/admin/src/features/home`.
+> - **Widgets that exist:** `orders_to_fulfill`, `orders_to_capture`, `returns_to_process`, `low_stock`, `abandoned_checkouts`, `reviews_pending`, `loyalty_overview`, `quick_actions`, and three that §8.7.1 did not have: `delivery_exceptions` (parcels with a carrier problem or without news; `orders:read`), `incoming_transfers` and `open_stocktakes` (both `inventory:read`).
+> - **Not there yet, because their data is not:** `sales_overview`, `top_products`, `sales_by_channel` and `automation_performance` with the period selector (F22.21), `disputes_open` (F16), `recent_activity` (F25.14), `setup_guide` (F25.11), `notifications` (F25.9), `integration_health` (F24), app widgets (F25.15). The system layouts hold only existing widgets.
+> - `dashboard_layout.get` returns every widget with `visible`; the page does not show the ones the viewer has no permission for, asks nothing for them, and saves them back under the visible ones (BR-F25-31).
+> - "Orders to fulfil" counts all orders that are not fully fulfilled and not on hold, also unpaid ones: cash on delivery is paid at the door.
+> - `low_stock` has no `warehouse_ids` setting, `abandoned_checkouts` is one row per channel in the channel's currency for 7 or 30 days, and it links nowhere until the checkouts page (F15) is shown. `loyalty_overview` shows members and points, not the liability. Settings `channel_ids` per widget do not exist; the header channel filter applies to all cards but stock and loyalty, which have no channel.
+> - Cards refresh on their interval and have no "last updated" time. Arranging needs a wide screen (≥ 1024 px); below that the cards stand one under the other in reading order.
 
 ### 12.5 List page pattern (all entity lists)
 

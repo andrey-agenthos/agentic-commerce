@@ -483,7 +483,7 @@ export function stockHandlers(deps: InventoryDependencies) {
         sort: list.sort,
         extra: [
           input.channel_id ?? null,
-          input.stock_status ?? null,
+          input.stock_status?.join(',') ?? null,
           input.has_bin ?? null,
           input.bin_prefix ?? null,
           input.updated_since ?? null,
@@ -508,7 +508,9 @@ export function stockHandlers(deps: InventoryDependencies) {
           sql`s.warehouse_id in (select warehouse_id from channel_warehouse where channel_id = ${channelUuid})`,
         );
       }
-      if (input.stock_status !== undefined) conditions.push(statusSql(input.stock_status));
+      if (input.stock_status !== undefined) {
+        conditions.push(sql`(${sql.join(input.stock_status.map(statusSql), sql` or `)})`);
+      }
       if (input.has_bin !== undefined) {
         conditions.push(
           input.has_bin ? sql`s.bin_location is not null` : sql`s.bin_location is null`,

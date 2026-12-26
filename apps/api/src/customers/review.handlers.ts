@@ -1319,6 +1319,10 @@ export function reviewHandlers(deps: CustomerDependencies) {
       const offset = sortBy && input.after ? decodeOffset(input.after) : 0;
       const after = !sortBy && input.after ? decodePublicId('rev', input.after) : undefined;
       const oldest = input.order === 'oldest';
+      const total = input.include_total
+        ? await db.execute<{ count: number }>(sql`
+            select count(*)::int as count from product_review r where ${sql.join(conditions, sql` and `)}`)
+        : undefined;
       if (after) conditions.push(oldest ? sql`r.id > ${after}::uuid` : sql`r.id < ${after}::uuid`);
       const ids = await db.execute<{ id: string }>(sql`
         select r.id::text from product_review r where ${sql.join(conditions, sql` and `)}
@@ -1351,6 +1355,7 @@ export function reviewHandlers(deps: CustomerDependencies) {
               start_cursor: items[0]?.id ?? null,
               end_cursor: items.at(-1)?.id ?? null,
             },
+        ...(total === undefined ? {} : { total_count: total.rows[0]?.count ?? 0 }),
       };
     }) satisfies OperationHandler<typeof reviewList>,
 

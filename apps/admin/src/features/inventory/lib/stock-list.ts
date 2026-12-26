@@ -1,4 +1,4 @@
-import { stockList } from '@commerce/contracts';
+import { STOCK_STATUS_VALUES, stockList } from '@commerce/contracts';
 import { createElement } from 'react';
 import type { ListDefinition } from '../../../shared/list';
 import { BulkStocktake, BulkTransfer } from '../components/stock-bulk';
@@ -60,7 +60,24 @@ export const stockListDefinition: ListDefinition<StockRow> = {
       default: true,
     },
   ],
+  // The stock status is an input of its own, not a predicate.
+  filterMapping: (chips) => {
+    const status = chips.find((chip) => chip.field === 'stock_status')?.value;
+    return {
+      filter: chips.filter((chip) => chip.field !== 'stock_status'),
+      extra: status === undefined ? {} : { stock_status: [status].flat().map(String) },
+    };
+  },
   filterFields: [
+    {
+      key: 'stock_status',
+      label: m.stock.filter.status,
+      editor: 'multi_select',
+      options: STOCK_STATUS_VALUES.map((value) => ({
+        value,
+        label: m.stock.filter.statuses[value],
+      })),
+    },
     { key: 'sku', label: m.stock.filter.sku, editor: 'text', ops: ['contains', 'eq'] },
     { key: 'bin_location', label: m.stock.filter.bin, editor: 'text', ops: ['contains'] },
     { key: 'quantity_on_hand', label: m.stock.filter.onHand, editor: 'number_range' },

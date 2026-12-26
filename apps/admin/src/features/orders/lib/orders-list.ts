@@ -22,6 +22,11 @@ const CHARGE: Record<string, { label: Label; tone: StatusTone }> = {
   full: { label: m.charge.full, tone: 'ok' },
   overcharged: { label: m.charge.overcharged, tone: 'bad' },
 };
+const AUTHORIZE: Record<string, { label: Label }> = {
+  none: { label: m.authorize.none },
+  partial: { label: m.authorize.partial },
+  full: { label: m.authorize.full },
+};
 const SHIPMENT: Record<string, { label: Label; tone: StatusTone }> = {
   not_applicable: { label: m.shipment.not_applicable, tone: 'neutral' },
   none: { label: m.shipment.none, tone: 'warn' },
@@ -105,6 +110,13 @@ export const ordersList: ListDefinition<OrderRow> = {
       editor: 'multi_select',
       options: options(SHIPMENT),
     },
+    {
+      key: 'authorize_status',
+      label: m.filters.authorizeStatus,
+      editor: 'multi_select',
+      options: options(AUTHORIZE),
+    },
+    { key: 'is_on_hold', label: m.filters.onHold, editor: 'boolean' },
     { key: 'placed_at', label: m.filters.placedAt, editor: 'date_range' },
     { key: 'customer_id', label: m.filters.customer, editor: 'entity_picker' },
   ],
