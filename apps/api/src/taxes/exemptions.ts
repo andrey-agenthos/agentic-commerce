@@ -26,6 +26,7 @@ import {
 } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import type { Exemption } from './engine/engine.js';
+import { registerUsageEntity, syncAssetUsages } from '../media/usages.js';
 import { taxConfiguration } from './channel-tax.js';
 import { invalid } from './errors.js';
 import type { TaxesDependencies } from './ports.js';
@@ -209,6 +210,38 @@ function certificateValues(input: CertificateInput): Partial<Insert> {
   return out;
 }
 
+registerUsageEntity('tax_exemption', {
+  prefix: 'txe',
+  owner: 'F12',
+  detachable: false,
+  privateOnly: true,
+});
+
+/** The certificate is a live asset, and stays in the library while the exemption names it (F09 §8.9). */
+async function recordCertificate(row: TaxExemptionRow): Promise<void> {
+  try {
+    await syncAssetUsages({
+      entityType: 'tax_exemption',
+      entityId: row.id,
+      field: 'certificate',
+      refs: row.certificate_asset_id === null ? [] : [{ assetId: row.certificate_asset_id }],
+      isStorefrontVisible: false,
+    });
+  } catch (error) {
+    const first = error instanceof ApiError ? error.items[0] : undefined;
+    if (!(error instanceof ApiError) || first?.code.startsWith('ASSET_') !== true) throw error;
+    throw new ApiError(
+      {
+        code: first.code,
+        field: 'certificate_asset_id',
+        message: first.message,
+        messageKey: first.message_key,
+      },
+      { status: error.status },
+    );
+  }
+}
+
 /** Cross-field rules the database also enforces, reported per field. */
 function check(row: {
   reason: string;
@@ -346,7 +379,9 @@ export function exemptionHandlers(deps: TaxesDependencies) {
           updated_by_id: actor.id,
         })
         .returning();
-      return row as TaxExemptionRow;
+      const saved = row as TaxExemptionRow;
+      await recordCertificate(saved);
+      return saved;
     } catch (error) {
       throw foreignKeyError(error) ?? error;
     }
@@ -371,6 +406,7 @@ export function exemptionHandlers(deps: TaxesDependencies) {
         )})`,
       );
     }
+    if (input.kind) where.push(sql`${t.kind} = ${input.kind}`);
     if (input.subject_type) where.push(sql`${t.subject_type} = ${input.subject_type}`);
     if (input.customer_id) {
       where.push(sql`${t.customer_id} = ${decode('cus', input.customer_id, 'customer_id')}`);
@@ -495,6 +531,7 @@ export function exemptionHandlers(deps: TaxesDependencies) {
     } catch (error) {
       throw foreignKeyError(error) ?? error;
     }
+    if (input.certificate_asset_id !== undefined) await recordCertificate(row);
     const changed = Object.keys(diffFields(before, row, FIELDS));
     await announceExemption(context, 'tax_exemption.updated', row, { changed_fields: changed });
     await audit(context, 'tax_exemption.update', 'update', row, before);

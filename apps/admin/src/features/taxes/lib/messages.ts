@@ -9,6 +9,8 @@ export const taxMessages = {
   tabs: {
     classes: m('tab.classes', 'Tax classes'),
     rates: m('tab.rates', 'Countries & rates'),
+    vat: m('tab.vat', 'EU VAT & OSS'),
+    exemptions: m('tab.exemptions', 'Exemptions'),
     simulator: m('tab.simulator', 'Simulator'),
   },
   categories: {

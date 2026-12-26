@@ -197,7 +197,13 @@ const profileFields = {
 /** A list argument that a GET query string sends as one value (`a=x`) or repeated keys. */
 const queryList = <T extends z.ZodType>(items: T, max: number) =>
   z.preprocess((value) => (typeof value === 'string' ? [value] : value), z.array(items).max(max));
-const CUSTOMER_FILTER_STATUS = queryList(z.enum(CUSTOMER_STATUS_VALUES), 5);
+/** The same for codes, which hold no comma: the clients send a list as `a,b`. */
+const codeList = <T extends z.ZodType>(items: T, max: number) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' ? value.split(',') : value),
+    z.array(items).max(max),
+  );
+const CUSTOMER_FILTER_STATUS = codeList(z.enum(CUSTOMER_STATUS_VALUES), 5);
 
 export const customerList = registry.define({
   name: 'customer.list',
@@ -210,7 +216,7 @@ export const customerList = registry.define({
     status: CUSTOMER_FILTER_STATUS.optional(),
     tags_any: queryList(z.string().max(64), MAX_CUSTOMER_TAGS).optional(),
     tags_none: queryList(z.string().max(64), MAX_CUSTOMER_TAGS).optional(),
-    countries: queryList(z.string().length(2), 50).optional(),
+    countries: codeList(z.string().length(2), 50).optional(),
     city: z.string().min(1).max(256).optional(),
     has_vat_id: z
       .union([z.boolean(), z.enum(['true', 'false'])])

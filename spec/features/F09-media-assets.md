@@ -1163,6 +1163,7 @@ alerts: 80 % / 100 % of storage_gb entitlement → staff_notification + event me
 | `product_review` | F14 | `media` | delete review_media |
 | `loyalty_reward` | F20 | `image` | null |
 | `order_invoice` / `shipment_label` | F18/F17 | `file` | not detachable |
+| `tax_exemption` | F12 | `certificate` | not detachable (evidence of the exemption) |
 | `import_job` / `export_job` | F23 | `source_file` / `result_file` | not detachable (purged with job) |
 
 New modules register entries via code (F04 service registry); unknown `entity_type` ⇒ `INVALID`.

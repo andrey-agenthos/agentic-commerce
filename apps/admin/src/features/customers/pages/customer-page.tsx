@@ -14,6 +14,7 @@ import { useForm } from 'react-hook-form';
 import { can, dashboardContextQuery } from '../../dashboard';
 import { CustomerPrivacyCard } from '../../data-requests';
 import { StoreCreditPanel, storeCreditMessages } from '../../store-credit';
+import { CustomerExemptionsCard } from '../../taxes';
 import { useFormat, useT } from '../../../shared/i18n';
 import {
   Button,
@@ -307,6 +308,13 @@ export function CustomerPage() {
             <p>{customer.email}</p>
             <p>{customer.phone ?? t(m.contact.noPhone)}</p>
           </section>
+          {can(dashboard.permissions, 'taxes:read') ? (
+            <CustomerExemptionsCard
+              client={client}
+              customer={{ id: customer.id, name: customerName(customer) }}
+              canExempt={can(dashboard.permissions, 'taxes:exempt') && editable}
+            />
+          ) : null}
           <CustomerPrivacyCard
             client={client}
             customer={customer}

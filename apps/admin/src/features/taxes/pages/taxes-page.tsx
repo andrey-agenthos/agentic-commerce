@@ -31,12 +31,15 @@ import {
   TabsList,
   TabsTrigger,
 } from '../../../shared/ui';
+import { ExemptionsTab } from '../components/exemptions-tab';
 import { SimulatorTab } from '../components/simulator-tab';
+import { VatTab } from '../components/vat-tab';
 import { taxClassesQuery, taxRatesQuery } from '../api/queries';
+import { exemptionMessages } from '../lib/exemption-messages';
 import { taxMessages as m } from '../lib/messages';
+import { TAX_TABS, type TaxTab } from '../lib/search';
 
 const storeRoute = getRouteApi('/$orgSlug/$storeSlug/$envSlug/settings/taxes');
-const TABS = ['classes', 'rates', 'simulator'] as const;
 const DEFAULT_COLUMN = 'default';
 
 type ClassForm = {
@@ -71,20 +74,22 @@ function scheduledChange(rows: TaxRate[], today: string): boolean {
   );
 }
 
-/** F12 §12.1 Taxes: the Tax classes and Countries & rates tabs (F12.1). */
+/** F12 §12.1 Taxes: tax classes, country rates, VAT settings, exemptions and the simulator. */
 export function TaxesPage() {
   const t = useT();
   const router = useRouter();
   const navigate = storeRoute.useNavigate();
   const queryClient = useQueryClient();
   const { environmentId } = storeRoute.useRouteContext();
-  const { tab } = storeRoute.useSearch();
+  const search = storeRoute.useSearch();
+  const { tab } = search;
   const { api } = router.options.context;
   const client = { ...api, environmentId };
   const { data: classes } = useSuspenseQuery(taxClassesQuery(api, environmentId));
   const { data: rates } = useSuspenseQuery(taxRatesQuery(api, environmentId));
   const { data: dashboard } = useSuspenseQuery(dashboardContextQuery(api, environmentId));
   const canWrite = can(dashboard.permissions, 'taxes:write');
+  const canExempt = can(dashboard.permissions, 'taxes:exempt');
   const today = new Date().toISOString().slice(0, 10);
 
   const [problem, setProblem] = useState<string | null>(null);
@@ -247,7 +252,18 @@ export function TaxesPage() {
       <PageHeader
         title={t(m.title)}
         actions={
-          canWrite ? (
+          tab === 'exemptions' ? (
+            canExempt ? (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  void navigate({ search: (previous) => ({ ...previous, item: 'new' }) });
+                }}
+              >
+                {t(exemptionMessages.add)}
+              </Button>
+            ) : null
+          ) : canWrite && tab !== 'vat' && tab !== 'simulator' ? (
             tab === 'rates' ? (
               <Button
                 variant="primary"
@@ -271,15 +287,11 @@ export function TaxesPage() {
         <Tabs
           value={tab}
           onValueChange={(value) => {
-            void navigate({
-              search: {
-                tab: value === 'rates' || value === 'simulator' ? value : 'classes',
-              },
-            });
+            void navigate({ search: { tab: value as TaxTab } });
           }}
         >
           <TabsList>
-            {TABS.map((name) => (
+            {TAX_TABS.map((name) => (
               <TabsTrigger key={name} value={name}>
                 {t(m.tabs[name])}
               </TabsTrigger>
@@ -299,7 +311,7 @@ export function TaxesPage() {
           <p role="status">{notice}</p>
         </DataTableBar>
       ) : null}
-      {!canWrite ? (
+      {!canWrite && (tab === 'classes' || tab === 'rates') ? (
         <DataTableBar>
           <p>{t(m.readOnly)}</p>
         </DataTableBar>
@@ -309,6 +321,29 @@ export function TaxesPage() {
         <div className="bg-canvas min-h-0 flex-1 overflow-y-auto">
           <SimulatorTab classes={classes.items} />
         </div>
+      ) : null}
+
+      {tab === 'vat' ? (
+        <div className="bg-canvas min-h-0 flex-1 overflow-y-auto">
+          <VatTab
+            client={client}
+            classes={classes.items}
+            canWrite={canWrite}
+            canExempt={canExempt}
+          />
+        </div>
+      ) : null}
+
+      {tab === 'exemptions' ? (
+        <ExemptionsTab
+          client={client}
+          search={search}
+          onSearchChange={(patch) => {
+            void navigate({ search: (previous) => ({ ...previous, ...patch }) });
+          }}
+          canExempt={canExempt}
+          canReadCustomers={can(dashboard.permissions, 'customers:read')}
+        />
       ) : null}
 
       {tab === 'rates' ? (

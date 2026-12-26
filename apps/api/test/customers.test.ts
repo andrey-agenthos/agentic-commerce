@@ -452,6 +452,11 @@ describe('list, filters and search', () => {
     await post(`/customer/${live.id}/addresses`, ADDRESS);
     const inBa = ok<ListBody>(await get('/customer?countries=BA'));
     expect(inBa.items.map((c) => c.id)).toContain(live.id);
+    // A list of codes as the clients send it: comma-separated.
+    const both = ok<ListBody>(
+      await get(`/customer?status=active,deleted&first=100&countries=PL,BA&search=example.com`),
+    );
+    expect(both.items.map((c) => c.id)).toEqual(expect.arrayContaining([live.id, made.id]));
     const inPl = ok<ListBody>(await get('/customer?countries=PL'));
     expect(inPl.items.map((c) => c.id)).not.toContain(live.id);
   });
