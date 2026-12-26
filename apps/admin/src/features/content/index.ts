@@ -20,3 +20,5 @@ export {
   valuesOf as seoValuesOf,
 } from './lib/seo-form';
 export { seoSettingsQuery } from './api/queries';
+export { targetSearch } from './lib/target-search';
+export { PreviewLinkDialog } from './components/page-preview';

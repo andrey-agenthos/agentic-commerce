@@ -356,6 +356,8 @@ On main. Small leftovers are in the "as built" notes of the feature spec.
 - F27.5 Translations
 - F27.6 Storefront API
 - F27.7 Next.js SDK & CLI
+- F27.8 Dashboard: storefronts
+- F27.9 Dashboard: layout form editor
 
 ### F30 Hosted checkout
 
@@ -905,10 +907,8 @@ Spec: [F27 §16](../spec/features/F27-storefront-layouts.md#16-build-slices)
 
 | Slice | What it brings | Waits for |
 |---|---|---|
-| F27.8 Dashboard: storefronts | Dashboard: list and settings of storefronts | — |
-| F27.9 Dashboard: layout form editor | Dashboard: editing the shop's layout with forms | — |
 | F27.10 Reference index & "used in" | Which layouts use a product, category or image; warning before deletion | — |
-| F27.11 Visual editor | Visual editing on a live preview | F27.9 |
+| F27.11 Visual editor | Visual editing on a live preview | — |
 | F27.12 Scheduling & section visibility | Sections and layouts that appear on a date or for a customer group | — |
 | F27.13 Shared sections & saved presets | One section used in several layouts | — |
 | F27.14 Promotion & import/export | Moving layouts between environments, import and export | F02.18, F23.1 |

@@ -158,6 +158,24 @@ describe('storefront layout cleanup consumer', () => {
     });
   });
 
+  it('deletes the layouts of a deleted page', async () => {
+    const pageId = newId();
+    const layoutId = newId();
+    await inEnv(() =>
+      db.execute(sql`
+        insert into storefront_layout (id, environment_id, storefront_client_id,
+               draft_definition_version_id, preview_secret, target_type, target_id, template_key, draft_document)
+        select ${layoutId}::uuid, environment_id, storefront_client_id, draft_definition_version_id,
+               preview_secret, 'page', ${pageId}::uuid, 'page', '{"zones":{}}'::jsonb
+          from storefront_layout where id = ${homeLayout}::uuid`),
+    );
+    await handle(envelope('page.deleted', 'page', pageId, {}));
+    const left = await inEnv(() =>
+      db.execute(sql`select id from storefront_layout where id = ${layoutId}::uuid`),
+    );
+    expect(left.rows).toHaveLength(0);
+  });
+
   it('puts layouts that use a purged asset into needs_attention, once', async () => {
     const purged = envelope('asset.purged', 'asset', newId(), { asset_id: assetId });
     await handle(purged);

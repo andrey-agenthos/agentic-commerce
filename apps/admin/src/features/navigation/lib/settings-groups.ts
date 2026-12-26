@@ -28,7 +28,10 @@ export const SETTINGS_GROUPS: readonly { key: SettingsGroupKey; items: readonly 
     key: 'customers',
     items: ['notifications', 'messaging', 'customer_attributes', 'customer_data'],
   },
-  { key: 'content', items: ['media_settings', 'image_presets', 'seo_settings', 'search_settings'] },
+  {
+    key: 'content',
+    items: ['storefronts', 'media_settings', 'image_presets', 'seo_settings', 'search_settings'],
+  },
   { key: 'data', items: ['data', 'snapshots', 'data_retention'] },
   { key: 'developers', items: ['api_keys', 'webhooks', 'mcp', 'developer_logs'] },
 ];

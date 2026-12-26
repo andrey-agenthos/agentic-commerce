@@ -932,6 +932,7 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 | | *(app items `navigation.marketing`)* | | F04 | | |
 | Content (`content`) | Pages | `/pages` | F21 | `pages:read` | — |
 | | Menus | `/menus` | F21 | `menus:read` | — |
+| | Shop layouts | `/layouts` | F27 | `layouts:read` | — |
 | | ⚙ Page types (models) | `/page-types` | F21 | `page_types:read` | — |
 | | *(app items `navigation.content`)* | | F04 | | |
 | Analytics (`analytics`; hidden until its first page is built) | Overview — *planned* | `/analytics` | F22 | `analytics:read` | — |
@@ -964,6 +965,7 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 | | Notifications (customer emails/SMS) | `/settings/notifications` | F19 | `messages:read` | — |
 | | Messaging channels & senders | `/settings/messaging` | F19 | `messages:read` | — |
 | | Search settings (tabs: General · Fields & ranking · Facets · Synonyms & stop words · Redirects · Merchandising rules · Index status, `?tab=`) | `/settings/search` | F22 | `search_settings:read` | — |
+| | Storefronts | `/settings/storefronts` | F27 | `layout_definitions:read` | — |
 | | Developers › API keys | `/settings/developers/api-keys` | F04 | `api_keys:read` | — |
 | | Developers › Webhooks | `/settings/developers/webhooks` | F04 | `webhooks:read` | failing |
 | | Developers › MCP | `/settings/developers/mcp` | F04 | `api_keys:read` | — |

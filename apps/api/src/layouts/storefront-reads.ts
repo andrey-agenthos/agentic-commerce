@@ -8,12 +8,14 @@ import {
   storefrontCategoryProducts,
   storefrontCollectionGet,
   storefrontCollectionProducts,
+  storefrontPageGet,
   storefrontProductList,
   type Operation,
   type PublicAsset,
   type StorefrontBrand,
   type StorefrontCategory,
   type StorefrontCollection,
+  type StorefrontPage,
   type StorefrontProductSummary,
 } from '@commerce/contracts';
 import type { z } from 'zod';
@@ -60,6 +62,8 @@ export interface LayoutStorefrontReads {
   category(scope: StorefrontReadScope, ref: EntityRef): Promise<StorefrontCategory | null>;
   collection(scope: StorefrontReadScope, ref: EntityRef): Promise<StorefrontCollection | null>;
   brand(scope: StorefrontReadScope, ref: EntityRef): Promise<StorefrontBrand | null>;
+  /** A page published in the channel, by id or slug. */
+  page(scope: StorefrontReadScope, ref: EntityRef): Promise<StorefrontPage | null>;
   /** Public, deliverable assets by public id (`ast_…`). */
   assets(scope: StorefrontReadScope, ids: readonly string[]): Promise<Map<string, PublicAsset>>;
 }
@@ -197,6 +201,14 @@ export class OperationStorefrontReads implements LayoutStorefrontReads {
   brand(scope: StorefrontReadScope, ref: EntityRef) {
     return this.invoke(
       storefrontBrandGet,
+      { ...ref, channel: scope.channel, locale: scope.locale },
+      scope,
+    );
+  }
+
+  page(scope: StorefrontReadScope, ref: EntityRef) {
+    return this.invoke(
+      storefrontPageGet,
       { ...ref, channel: scope.channel, locale: scope.locale },
       scope,
     );

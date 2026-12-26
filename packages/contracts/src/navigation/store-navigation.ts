@@ -182,6 +182,7 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
   section('content', 'content', [
     node('pages', '/pages', 'pages:read'),
     node('menus', '/menus', 'menus:read'),
+    node('layouts', '/layouts', 'layouts:read'),
     node('page_types', '/page-types', 'page_types:read', { setup: true }),
   ]),
   section('analytics', 'analytics', [
@@ -256,6 +257,7 @@ export const STORE_NAVIGATION: readonly NavSectionDefinition[] = [
         node('search_index', '/settings/search?tab=index', 'search_settings:read'),
       ],
     }),
+    node('storefronts', '/settings/storefronts', 'layout_definitions:read'),
     node('api_keys', '/settings/developers/api-keys', 'api_keys:read', { planned: true }),
     node('webhooks', '/settings/developers/webhooks', 'webhooks:read', {
       badgeSource: 'webhooks_failing',

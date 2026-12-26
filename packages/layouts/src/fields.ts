@@ -22,7 +22,7 @@ const OPTIONS: Record<FieldType, readonly string[]> = {
   select: ['options'],
   date_time: ['min', 'max'],
   asset: ['kinds', 'aspect_ratio', 'min_width', 'min_height', 'alt'],
-  link: ['allow', 'entity_types', 'label_max'],
+  link: ['allow', 'entity_types', 'label_max', 'name'],
   product: ['allow_variant'],
   product_list: ['sources', 'min', 'max', 'sorts', 'exclude_out_of_stock'],
   category: [],
@@ -123,7 +123,8 @@ function checkFieldSpec(raw: unknown, path: string, issues: Issues, nested: bool
   if (raw['translatable'] === true && !TRANSLATABLE.includes(fieldType)) {
     issues.invalid(join(path, 'translatable'), 'translatable_not_allowed');
   }
-  // A link's `label` is its label mode (`none|optional|required`, §8.1 example); elsewhere a locale map.
+  // A link's `label` is its label mode (`none|optional|required`, §8.1 example) and its
+  // field label is `name`; elsewhere `label` is a locale map.
   if (fieldType === 'link' && typeof raw['label'] === 'string') {
     if (!LABEL_MODES.includes(raw['label'])) issues.invalid(join(path, 'label'), 'label_mode');
   } else {
@@ -287,6 +288,7 @@ function checkFieldSpec(raw: unknown, path: string, issues: Issues, nested: bool
         }
       }
       bound('label_max', 1, 200);
+      checkLabel(raw['name'], join(path, 'name'), issues);
       break;
     }
     case 'product':
@@ -438,7 +440,9 @@ function checkPublishRules(spec: FieldSpec, value: unknown, path: string, ctx: V
     if (value.length < min) ctx.issues.add('REQUIRED', path, { min });
   }
   if (spec.type === 'product_list' && isRecord(value) && value['source'] === 'manual') {
-    const min = typeof spec['min'] === 'number' ? spec['min'] : 0;
+    // A required list needs a product: an empty choice would show nothing.
+    const least = spec['required'] === true ? 1 : 0;
+    const min = typeof spec['min'] === 'number' ? spec['min'] : least;
     const count = Array.isArray(value['product_ids']) ? value['product_ids'].length : 0;
     if (count < min) ctx.issues.add('REQUIRED', path, { min });
   }

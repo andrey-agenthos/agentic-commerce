@@ -215,6 +215,12 @@ describe('storefront_client.create, get, list, update', () => {
       preview_url_template: 'http://shop.example.com/?token={token}&path={path}',
     });
     expect(errorOf(http.body)).toMatchObject({ code: 'INVALID', field: 'preview_url_template' });
+    const disguised = await admin('POST', '/storefront-client', {
+      key: 'app',
+      name: 'App',
+      preview_url_template: 'http://localhost.example.com/?token={token}&path={path}',
+    });
+    expect(disguised.status).toBe(422);
     const missingToken = await admin('POST', '/storefront-client', {
       key: 'app',
       name: 'App',
@@ -259,6 +265,8 @@ describe('storefront_client.create, get, list, update', () => {
       const made = await admin('POST', '/storefront-client', {
         key: `extra${String(index)}`,
         name: `Extra ${String(index)}`,
+        // §5.1: a shop under development has no https.
+        preview_url_template: 'http://shop.localhost:3200/api/draft?token={token}&path={path}',
       });
       expect(made.status).toBe(201);
     }

@@ -407,6 +407,9 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 200
+            },
+            "name": {
+              "$ref": "#/$defs/label"
             }
           }
         },
@@ -947,6 +950,9 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 200
+            },
+            "name": {
+              "$ref": "#/$defs/label"
             }
           }
         },

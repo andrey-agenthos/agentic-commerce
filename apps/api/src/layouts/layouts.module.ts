@@ -25,6 +25,7 @@ import {
   storefrontLayoutSetFields,
   storefrontLayoutSetSectionLayout,
   storefrontLayoutSetSlotBlock,
+  storefrontLayoutTargets,
   storefrontLayoutTranslate,
   storefrontLayoutUpdate,
   storefrontLayoutValidate,
@@ -108,7 +109,7 @@ export class LayoutsModule implements OnModuleInit {
       prefix: 'lay',
       owner: 'F27',
       detachable: false,
-      dashboardPath: '/content/layouts/{id}',
+      dashboardPath: '/layouts/{id}',
     });
     const l = storefrontLayoutHandlers(this.deps);
     this.handlers.implement(storefrontLayoutList, l.list);
@@ -122,6 +123,7 @@ export class LayoutsModule implements OnModuleInit {
     this.handlers.implement(storefrontLayoutSetSlotBlock, l.setSlotBlock);
     this.handlers.implement(storefrontLayoutSetFields, l.setFields);
     this.handlers.implement(storefrontLayoutAllowedActions, l.allowed);
+    this.handlers.implement(storefrontLayoutTargets, l.targets);
     this.handlers.implement(storefrontLayoutValidate, l.validate);
     this.handlers.implement(storefrontLayoutDelete, l.remove);
     const r = layoutRevisionHandlers(this.deps, l.core);
