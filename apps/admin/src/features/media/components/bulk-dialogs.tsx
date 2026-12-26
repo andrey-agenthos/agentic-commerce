@@ -3,7 +3,7 @@ import { assetBulkUpdate, assetMove } from '@commerce/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT } from '../../../shared/i18n';
-import { Button, Dialog, Input, Select, useToast } from '../../../shared/ui';
+import { Button, Dialog, Input, Select, useFailureToast, useToast } from '../../../shared/ui';
 import type { FolderNode } from '../lib/library';
 import { mediaMessages as m } from '../lib/messages';
 import { refreshAssets } from './delete-dialog';
@@ -56,6 +56,7 @@ export function MoveDialog({
 }: BulkProps & { tree: { user: FolderNode[]; system: FolderNode[] } }) {
   const t = useT();
   const toast = useToast();
+  const failed = useFailureToast();
   const queryClient = useQueryClient();
   const [target, setTarget] = useState(ROOT);
   const move = useMutation({
@@ -71,6 +72,11 @@ export function MoveDialog({
       await refreshAssets(queryClient);
       toast.show({ message: t(m.bulkDone, result) });
       onClose(true);
+    },
+    onError: async (error) => {
+      failed(error);
+      // An earlier batch may have gone through.
+      await refreshAssets(queryClient);
     },
   });
   return (
@@ -125,6 +131,7 @@ export function parseTags(text: string): string[] {
 export function TagsDialog({ api, ids, mode, onClose }: BulkProps & { mode: 'add' | 'remove' }) {
   const t = useT();
   const toast = useToast();
+  const failed = useFailureToast();
   const queryClient = useQueryClient();
   const [text, setText] = useState('');
   const tags = parseTags(text);
@@ -141,6 +148,11 @@ export function TagsDialog({ api, ids, mode, onClose }: BulkProps & { mode: 'add
       await refreshAssets(queryClient);
       toast.show({ message: t(m.bulkDone, result) });
       onClose(true);
+    },
+    onError: async (error) => {
+      failed(error);
+      // An earlier batch may have gone through.
+      await refreshAssets(queryClient);
     },
   });
   return (
@@ -188,6 +200,7 @@ export function TagsDialog({ api, ids, mode, onClose }: BulkProps & { mode: 'add
 export function useBulkVisibility(api: ApiClientOptions) {
   const t = useT();
   const toast = useToast();
+  const failed = useFailureToast();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ ids, visibility }: { ids: string[]; visibility: 'public' | 'private' }) =>
@@ -201,6 +214,11 @@ export function useBulkVisibility(api: ApiClientOptions) {
     onSuccess: async (result) => {
       await refreshAssets(queryClient);
       toast.show({ message: t(m.bulkDone, result) });
+    },
+    onError: async (error) => {
+      failed(error);
+      // An earlier batch may have gone through.
+      await refreshAssets(queryClient);
     },
   });
 }

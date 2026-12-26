@@ -1,14 +1,14 @@
-import { QueryClient } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApiOptions } from './app/api';
 import { Providers } from './app/providers';
+import { createQueryClient } from './app/query-client';
 import { createAppRouter } from './app/router';
 import { I18nRuntime, fetchCatalogSource } from './shared/i18n';
 import './styles/app.css';
 
-const queryClient = new QueryClient();
+const queryClient = createQueryClient();
 const i18n = new I18nRuntime({
   source: fetchCatalogSource(),
   allowDebug: import.meta.env.DEV,

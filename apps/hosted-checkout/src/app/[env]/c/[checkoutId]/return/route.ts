@@ -4,8 +4,10 @@ import { storefront } from '../../../../../lib/api';
 import { callerFor } from '../../../../../lib/page';
 import {
   CallFailed,
+  callFailed,
   completeAndConfirm,
   continuePayment,
+  isUndecided,
   paymentCookieName,
   type Call,
   type DeclineReason,
@@ -39,7 +41,7 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
   }
   const call: Call = async (method, path, body) => {
     const result = await storefront<unknown>(caller, method, path, body);
-    if (!result.ok) throw new CallFailed(result.errors[0]?.code ?? 'INTERNAL');
+    if (!result.ok) throw callFailed(result);
     return result.data as never;
   };
   try {
@@ -51,13 +53,12 @@ async function handle(request: NextRequest, { params }: Params): Promise<NextRes
     const next = await completeAndConfirm(call, {
       environment: env,
       checkoutId,
-      transactionId,
     });
-    jar.delete(paymentCookieName(checkoutId));
     return NextResponse.redirect(new URL(next, request.nextUrl.origin), 303);
   } catch (error) {
-    // §8.5: the payment is accepted but not final yet; the waiting view takes over.
-    if (error instanceof CallFailed && error.code === 'PAYMENT_PENDING') return back('pending');
+    // §8.5: the payment is accepted but not final yet, or its result could not be read; the
+    // waiting view takes over.
+    if (error instanceof CallFailed && isUndecided(error)) return back('pending');
     if (error instanceof CallFailed) return back('failed');
     throw error;
   }

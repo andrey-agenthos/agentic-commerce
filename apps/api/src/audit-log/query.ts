@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import {
   ApiError,
   decodeBase62,
@@ -125,9 +126,13 @@ export function auditWhere(filter: AuditFilter, notBefore: Date, search?: string
   if (filter.channel_ids?.length) {
     parts.push(uuidIn(sql`e.channel_id`, 'chn', filter.channel_ids, 'channel_ids'));
   }
+  if (filter.ip && isIP(filter.ip) === 0) throw new ApiError({ code: 'INVALID', field: 'ip' });
   if (filter.ip) parts.push(sql`e.ip = ${filter.ip}::inet`);
   if (filter.impersonated_only === true) parts.push(sql`e.impersonator_user_id is not null`);
   if (filter.support_access_grant_id) {
+    if (!UUID.test(filter.support_access_grant_id)) {
+      throw new ApiError({ code: 'INVALID', field: 'support_access_grant_id' });
+    }
     parts.push(sql`e.support_access_grant_id = ${filter.support_access_grant_id}::uuid`);
   }
   if (search) {

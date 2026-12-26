@@ -27,7 +27,8 @@
     "./catalog": {
       "types": "./dist/catalog/index.d.ts",
       "default": "./dist/catalog/index.js"
-    }
+    },
+    "./translations/*.json": "./translations/*.json"
   },
   "bin": {
     "commerce-messages": "./bin/commerce-messages.js"

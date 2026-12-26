@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from '../src/app/[env]/r/[token]/route';
 
 const storefront = vi.hoisted(() => vi.fn());
-vi.mock('../src/lib/api', () => ({ storefront }));
+vi.mock('../src/lib/api', () => ({ storefront, isTemporary: () => false }));
 vi.mock('../src/lib/caller', () => ({ keyCaller: () => ({}) }));
 
 const open = (query: string) =>

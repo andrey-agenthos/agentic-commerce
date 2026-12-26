@@ -21,6 +21,7 @@ import {
   Select,
   StatusBadge,
   Textarea,
+  useFailureToast,
   useToast,
 } from '../../../shared/ui';
 import { translationsQuery, usagesQuery, versionsQuery } from '../api/queries';
@@ -84,6 +85,7 @@ export function VersionsTab({ api, asset, canWrite }: TabProps) {
   const format = useFormat();
   const toast = useToast();
   const queryClient = useQueryClient();
+  const failed = useFailureToast();
   const versions = useQuery(versionsQuery(api, asset.id));
   const [reverting, setReverting] = useState<number | null>(null);
   const revert = useMutation({
@@ -93,6 +95,7 @@ export function VersionsTab({ api, asset, canWrite }: TabProps) {
       await refreshAssets(queryClient);
       toast.show({ message: t(m.versionReverted, { number }) });
     },
+    onError: failed,
   });
   const items = versions.data?.items ?? [];
   if (versions.isPending) return null;

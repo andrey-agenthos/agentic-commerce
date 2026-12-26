@@ -25,6 +25,7 @@ import {
   Input,
   PageHeader,
   Select,
+  useFailureToast,
   useToast,
 } from '../../../shared/ui';
 import { usePreviews } from '../../../shared/uploads';
@@ -83,6 +84,7 @@ export function MediaLibraryPage() {
 function LibraryBody({ search }: { search: MediaSearch }) {
   const t = useT();
   const toast = useToast();
+  const failed = useFailureToast();
   const router = useRouter();
   const navigate = route.useNavigate();
   const api = useMediaApi();
@@ -129,6 +131,11 @@ function LibraryBody({ search }: { search: MediaSearch }) {
     setSelected(next);
   };
 
+  // A run over several files may have done some of them before it failed.
+  const onError = async (error: unknown) => {
+    failed(error);
+    await refreshAssets(queryClient);
+  };
   const move = useMutation({
     mutationFn: ({ folderId, ids }: { folderId: string | null; ids: string[] }) =>
       callOperation(api, assetMove, { ids: ids.slice(0, 100), folder_id: folderId }),
@@ -137,6 +144,7 @@ function LibraryBody({ search }: { search: MediaSearch }) {
       const ok = answer.items.filter((item) => item.ok).length;
       toast.show({ message: t(m.bulkDone, { ok, failed: answer.items.length - ok }) });
     },
+    onError,
   });
   const restore = useMutation({
     mutationFn: async (items: readonly Asset[]) => {
@@ -150,6 +158,7 @@ function LibraryBody({ search }: { search: MediaSearch }) {
       if (items.length === 1 && first) toast.show({ message: t(m.restored, { name: first.name }) });
       else toast.show({ message: t(m.bulkDone, { ok: items.length, failed: 0 }) });
     },
+    onError,
   });
   const purge = useMutation({
     mutationFn: async (items: readonly Asset[]) => {
@@ -159,12 +168,14 @@ function LibraryBody({ search }: { search: MediaSearch }) {
       await refreshAssets(queryClient);
       setSelected(new Set());
     },
+    onError,
   });
   const emptyTrash = useMutation({
     mutationFn: () => callOperation(api, assetEmptyTrash, {}),
     onSuccess: async () => {
       await refreshAssets(queryClient);
     },
+    onError,
   });
 
   useEffect(() => {

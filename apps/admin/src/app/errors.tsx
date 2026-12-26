@@ -5,6 +5,7 @@ import { shellMessages } from './messages';
 import { useT } from '../shared/i18n';
 import { ForbiddenPage } from './pages/forbidden-page';
 import { MaintenancePage } from './pages/maintenance-page';
+import { NotFoundPage } from './pages/not-found-page';
 import { ServerErrorPage } from './pages/server-error-page';
 
 type RouteErrorProps = { error: unknown };
@@ -31,6 +32,8 @@ export function RouteError({ error }: RouteErrorProps) {
   if (error instanceof ApiRequestError && error.code === 'ENVIRONMENT_UNAVAILABLE') {
     return <MaintenancePage status={statusOf(error)} />;
   }
+  // A link to something deleted since, or an address with a mistyped id.
+  if (error instanceof ApiRequestError && error.status === 404) return <NotFoundPage />;
   return (
     <ServerErrorPage
       requestId={error instanceof ApiRequestError ? error.requestId : null}

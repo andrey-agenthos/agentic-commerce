@@ -1,9 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { storefront } from '../../../../lib/api';
+import { isTemporary, storefront } from '../../../../lib/api';
 import { keyCaller } from '../../../../lib/caller';
+import { linkProblem } from '../../../../lib/link-problem';
 
 // F30 §8.10 recovery link: F15 `checkout.recover` restores the cart, then 303 to its page. An
-// invalid or expired token, or a checkout that needs the shopper to sign in first, is a 404 (MVP).
+// invalid or expired token, or a checkout that needs the shopper to sign in first, ends on the page
+// that says the link is not valid (MVP).
 
 type Recovered = { checkout: { id: string; channel: { id: string } } | null };
 
@@ -25,5 +27,5 @@ export async function GET(
     const url = new URL(`/${env}/c/${recovered.data.checkout.id}`, request.nextUrl.origin);
     return NextResponse.redirect(url, 303);
   }
-  return new NextResponse(null, { status: 404 });
+  return linkProblem(request, env, isTemporary(recovered));
 }

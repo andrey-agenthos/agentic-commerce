@@ -3,7 +3,7 @@ import { assetUpdate, type Asset } from '@commerce/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useT } from '../../../shared/i18n';
-import { Button } from '../../../shared/ui';
+import { Button, useFailureToast } from '../../../shared/ui';
 import { mediaMessages as m } from '../lib/messages';
 import { refreshAssets } from './delete-dialog';
 
@@ -25,6 +25,7 @@ export function FocalPointEditor({ api, asset, url, canWrite }: FocalPointEditor
   const t = useT();
   const queryClient = useQueryClient();
   const [point, setPoint] = useState(asset.focal_point ?? { x: 0.5, y: 0.5 });
+  const failed = useFailureToast();
   const save = useMutation({
     mutationFn: (next: { x: number; y: number } | null) =>
       callOperation(api, assetUpdate, {
@@ -33,6 +34,10 @@ export function FocalPointEditor({ api, asset, url, canWrite }: FocalPointEditor
         focal_point: next,
       }),
     onSuccess: () => refreshAssets(queryClient),
+    onError: (error) => {
+      setPoint(asset.focal_point ?? { x: 0.5, y: 0.5 });
+      failed(error);
+    },
   });
   const commit = (next: { x: number; y: number }) => {
     const rounded = { x: round(next.x), y: round(next.y) };

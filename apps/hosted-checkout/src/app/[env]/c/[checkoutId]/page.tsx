@@ -1,8 +1,9 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
-import { storefront } from '../../../../lib/api';
+import { isTemporary, storefront } from '../../../../lib/api';
 import { callerFor, getCheckout } from '../../../../lib/page';
-import { parseDeclineReason } from '../../../../lib/payment';
+import { parseDeclineReason, paymentCookieName } from '../../../../lib/payment';
 import { lineImages } from '../../../../lib/images';
 import { m } from '../../../../lib/messages';
 import type { GiftOptions, LoyaltyQuote } from '../../../../lib/summary';
@@ -10,8 +11,10 @@ import { themeStyle, type Theme } from '../../../../lib/theme';
 import { translator } from '../../../../lib/translate';
 import { uiMessages } from '../../../../lib/ui-messages';
 import { CheckoutForm, type DeliveryOption, type PaymentOption } from './checkout-form';
+import { Finished } from './finished';
 import { Handoff } from './handoff';
 import { PendingPayment } from './pending-payment';
+import { Busy } from '../../../../shared/ui/busy';
 import { PageLanguage } from '../../../../shared/ui/page-language';
 import { StoreHeader } from '../../../../shared/ui/store-header';
 
@@ -59,6 +62,8 @@ export default async function CheckoutPage({
   if (caller === null) notFound();
   const checkout = await getCheckout(caller, checkoutId);
   if (!checkout.ok) {
+    if (isTemporary(checkout))
+      return <Busy ui={await uiMessages(caller, caller.context?.locale)} />;
     return (
       <Handoff
         environment={env}
@@ -76,6 +81,7 @@ export default async function CheckoutPage({
     'GET',
     `/hosted-checkout/config?channel=${encodeURIComponent(c.channel.id)}`,
   );
+  if (isTemporary(config)) return <Busy ui={ui} />;
   if (!config.ok) {
     return (
       <main className="hc-center" lang={ui.locale}>
@@ -119,6 +125,11 @@ export default async function CheckoutPage({
       c.lines.map((line) => line.variant?.thumbnail_asset_id),
     ),
   ]);
+  // Without these the page would claim that nothing can be delivered or paid.
+  if ([delivery, channel, payment].some((read) => read !== null && isTemporary(read))) {
+    return <Busy ui={ui} />;
+  }
+  const finished = c.status === 'completed' || c.status === 'expired';
 
   return (
     <div className="hc-theme" style={themeStyle(theme)} lang={ui.locale}>
@@ -136,10 +147,19 @@ export default async function CheckoutPage({
         storeUrl={config.data.store_url}
       />
       <h1 className="hc-sr">{t.t(m.title)}</h1>
-      {paymentNotice === 'pending' && c.status === 'active' ? (
+      {paymentNotice === 'pending' && c.status !== 'expired' ? (
         <PendingPayment
           environment={env}
           checkoutId={c.id}
+          storeUrl={config.data.store_url}
+          ui={ui}
+        />
+      ) : finished ? (
+        <Finished
+          environment={env}
+          checkoutId={c.id}
+          expired={c.status === 'expired'}
+          canOpen={c.status === 'completed' && (await cookies()).has(paymentCookieName(c.id))}
           storeUrl={config.data.store_url}
           ui={ui}
         />

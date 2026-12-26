@@ -10,7 +10,7 @@ import {
   type AddressField,
   type FieldProblem,
 } from '../../../../lib/field-errors';
-import { openSection, type StepId } from '../../../../lib/steps';
+import { isClosed, lostConnection, openSection, type StepId } from '../../../../lib/steps';
 import { CardIcon, CashIcon, CheckIcon, TruckIcon } from '../../../../shared/ui/icons';
 import { Input } from '../../../../shared/ui/input';
 import { Select } from '../../../../shared/ui/select';
@@ -174,9 +174,10 @@ export function CheckoutForm(props: Props) {
   ) => {
     setActing(button);
     start(async () => {
-      const result = await action();
+      const result = await action().catch(lostConnection);
       if (!result.ok) {
         setErrors(result.errors);
+        if (isClosed(result.errors)) router.refresh();
         return;
       }
       setErrors([]);
@@ -685,6 +686,7 @@ function errorMessage(t: Translator, error: ApiError): string {
 
 function messageOf(code: string) {
   if (code === 'PAYMENT_FAILED' || code === 'PAYMENT_ACTION_INVALID') return m.payment_failed;
+  if (code === 'CONNECTION_LOST') return m.connection_lost;
   if (code === 'PAYMENT_PENDING') return m.payment_pending;
   if (code === 'DELIVERY_METHOD_REQUIRED') return problemMessages[code] ?? m.error_generic;
   if (code === 'PAYMENT_METHOD_UNSUPPORTED') return m.payment_unsupported;

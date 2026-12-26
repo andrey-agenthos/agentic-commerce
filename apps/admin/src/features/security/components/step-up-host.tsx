@@ -4,7 +4,7 @@ import { startAuthentication } from '@simplewebauthn/browser';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '../../../shared/i18n';
-import { Button, Dialog, Input } from '../../../shared/ui';
+import { Button, Dialog, Input, useFailureToast } from '../../../shared/ui';
 import { stepUpGate } from '../lib/step-up-gate';
 import { stepUpMessages } from '../step-up-messages';
 
@@ -136,11 +136,13 @@ function MethodForm({ api, method, webauthn, onConfirmed }: MethodFormProps) {
     },
     onSuccess: onConfirmed,
   });
+  const failed = useFailureToast();
   const send = useMutation({
     mutationFn: () => accountApi.stepUpSendCode(api),
     onSuccess: (sent) => {
       setSentTo(sent.sent_to);
     },
+    onError: failed,
   });
 
   const failure =

@@ -336,6 +336,7 @@ On main. Small leftovers are in the "as built" notes of the feature spec.
 - F25.5 Saved views & preferences
 - F25.6 Detail/form framework
 - F25.7 Shared input components
+- Notice with a retry when any part of a page cannot be loaded, and when the session has ended (F25 §12.11)
 - F25.8 Channel filter context
 - F25.12 Command palette
 
@@ -367,6 +368,7 @@ On main. Small leftovers are in the "as built" notes of the feature spec.
 - F30.8 Confirmation & order page
 - Step by step design of the checkout and the order page (F30 §8.4.1)
 - F30.9 Links
+- Behaviour when the API or the connection fails, and for finished, expired and invalid checkouts (F30 §16)
 - F30.11 Dashboard
 
 ## 2. Partly built: what is still missing

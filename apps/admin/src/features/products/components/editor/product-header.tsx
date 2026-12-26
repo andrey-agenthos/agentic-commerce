@@ -10,7 +10,13 @@ import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { DetailHeader } from '../../../../shared/form';
 import { useT } from '../../../../shared/i18n';
-import { Button, ConfirmDialog, Popover, StatusBadge } from '../../../../shared/ui';
+import {
+  Button,
+  ConfirmDialog,
+  Popover,
+  StatusBadge,
+  useFailureToast,
+} from '../../../../shared/ui';
 import { editorMessages as m } from '../../lib/editor-messages';
 import { productMessages } from '../../lib/messages';
 import { readinessIssues, type ReadinessIssue } from '../../lib/readiness';
@@ -83,11 +89,13 @@ export function ProductHeader({
       onChanged(next);
     },
   });
+  const failed = useFailureToast();
   const trash = useMutation({
     mutationFn: () => callOperation(client, productDelete, { id: product.id }),
     onSuccess: () => {
       onOpen(`${base}/products`);
     },
+    onError: failed,
   });
   const blockers =
     lifecycle.error instanceof ApiRequestError

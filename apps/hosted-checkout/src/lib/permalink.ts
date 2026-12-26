@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Call } from './payment';
+import { CallFailed, type Call } from './payment';
 
 // F30 §8.7 cart permalinks: `/{env}/cart/{channel}?items=REF:QTY[,REF:QTY…]&code=…&email=…&locale=…`.
 
@@ -8,6 +8,15 @@ export type PermalinkItem = { ref: string; quantity: number };
 const MAX_QUANTITY = 999;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** A reference that was encoded twice, or as it is when a mangled link cannot be decoded. */
+function decoded(ref: string): string {
+  try {
+    return decodeURIComponent(ref);
+  } catch {
+    return ref;
+  }
+}
+
 /** The `items` parameter; null when it is missing, malformed or longer than `maxLines`. */
 export function parseItems(value: string | null, maxLines: number): PermalinkItem[] | null {
   if (value === null || value.trim() === '') return null;
@@ -15,7 +24,7 @@ export function parseItems(value: string | null, maxLines: number): PermalinkIte
   for (const part of value.split(',')) {
     const at = part.lastIndexOf(':');
     if (at <= 0) return null;
-    const ref = decodeURIComponent(part.slice(0, at)).trim();
+    const ref = decoded(part.slice(0, at)).trim();
     const quantity = Number(part.slice(at + 1));
     if (ref === '' || !Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) {
       return null;
@@ -75,7 +84,9 @@ export async function openPermalink(
         lines: [{ variant_id: item.ref, quantity: item.quantity }],
       });
       added += 1;
-    } catch {
+    } catch (error) {
+      // An item is only named as not available when the store said so.
+      if (error instanceof CallFailed && error.temporary) throw error;
       skipped.push(item.ref);
     }
   }

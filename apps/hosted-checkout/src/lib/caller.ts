@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { storefront, type Caller } from './api';
 import { apiUrlFor, keyFor, readConfig } from './config';
-import { CallFailed, type Call } from './payment';
+import { callFailed, type Call } from './payment';
 
 // Routes that start a checkout (permalinks §8.7, recovery §8.10) call with the managed key only.
 
@@ -17,7 +17,7 @@ export function keyCaller(environment: string): Caller | null {
 export function callWith(caller: Caller): Call {
   return async <T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', path: string, body: unknown) => {
     const result = await storefront<T>(caller, method, path, body);
-    if (!result.ok) throw new CallFailed(result.errors[0]?.code ?? 'INTERNAL');
+    if (!result.ok) throw callFailed(result);
     return result.data;
   };
 }

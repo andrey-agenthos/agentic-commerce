@@ -53,6 +53,13 @@ describe('system pages', () => {
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
   });
 
+  it('shows 404 for an address of something deleted since', async () => {
+    renderDashboard('/demo/webshop/production', {
+      contextFailure: { status: 404, code: 'NOT_FOUND' },
+    });
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+  });
+
   it('shows 500 with the request id and a retry', async () => {
     renderDashboard('/demo/webshop/production', {
       contextFailure: { status: 500, code: 'INTERNAL' },

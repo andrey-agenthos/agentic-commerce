@@ -13,6 +13,6 @@ export function problemText(error: unknown, t: T): string {
       error.body?.errors.map((problem) => problem.field ?? problem.message).join(', ') ?? '';
     return t(m.contrastTooLow, { pairs });
   }
-  if (first?.code === 'VERSION_CONFLICT') return t(m.conflict);
+  if (first?.code === 'CONFLICT') return t(m.conflict);
   return first?.field ? `${first.field}: ${first.message}` : (first?.message ?? t(m.failed));
 }

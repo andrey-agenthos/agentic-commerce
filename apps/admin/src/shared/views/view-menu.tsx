@@ -18,6 +18,7 @@ import { Checkbox } from '../ui/checkbox';
 import { ConfirmDialog } from '../ui/confirm-dialog';
 import { Dialog } from '../ui/dialog';
 import { Input } from '../ui/input';
+import { useFailureToast } from '../ui/use-failure-toast';
 import { viewMessages } from './messages';
 import { savedViewsQuery } from './queries';
 import type { ListState } from '../list/list-state';
@@ -92,6 +93,7 @@ export function ViewMenu({
       queryKey: savedViewsQuery(api, environmentId, resourceKey).queryKey,
     });
 
+  const failed = useFailureToast();
   const update = useMutation({
     mutationFn: (view: SavedView) =>
       callOperation(client, savedViewUpdate, {
@@ -100,6 +102,7 @@ export function ViewMenu({
         definition: stateToDefinition(state, { columns, density }),
       }),
     onSuccess: refresh,
+    onError: failed,
   });
   const remove = useMutation({
     mutationFn: (view: SavedView) => callOperation(client, savedViewDelete, { id: view.id }),
@@ -107,11 +110,13 @@ export function ViewMenu({
       onSelect(null);
       await refresh();
     },
+    onError: failed,
   });
   const makeDefault = useMutation({
     mutationFn: (id: string | null) =>
       callOperation(client, savedViewSetDefault, { resource_key: resourceKey, id }),
     onSuccess: refresh,
+    onError: failed,
   });
 
   const dirty = active ? isDirty(active, state) : false;

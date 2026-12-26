@@ -1,7 +1,7 @@
 'use server';
 
 import { cookies } from 'next/headers';
-import { storefront, type ApiError } from '../../../../lib/api';
+import { isTemporary, storefront, type ApiError } from '../../../../lib/api';
 import { callerFor } from '../../../../lib/page';
 import { chooseOnlyMethod } from '../../../../lib/delivery';
 import { internationalPhone, isLocalPhone } from '../../../../lib/phone';
@@ -9,6 +9,7 @@ import {
   CallFailed,
   checkPending,
   completeAndConfirm,
+  isUndecided,
   paymentCookieName,
   returnUrlFor,
   startPayment,
@@ -34,14 +35,17 @@ async function run(
   const caller = await callerFor(environment, checkoutId);
   if (caller === null) return notFound;
   class Failed extends CallFailed {
-    constructor(readonly errors: ApiError[]) {
-      super(errors[0]?.code ?? 'INTERNAL');
+    constructor(
+      readonly errors: ApiError[],
+      temporary: boolean,
+    ) {
+      super(errors[0]?.code ?? 'INTERNAL', temporary);
     }
   }
   try {
     return await step(async (method, path, body) => {
       const result = await storefront<unknown>(caller, method, path, body);
-      if (!result.ok) throw new Failed(result.errors);
+      if (!result.ok) throw new Failed(result.errors, isTemporary(result));
       return result.data as never;
     });
   } catch (error) {
@@ -164,12 +168,12 @@ export async function pay(
             next: await completeAndConfirm(call, {
               environment: env,
               checkoutId: id,
-              transactionId: step.transactionId,
             }),
           };
         } catch (error) {
-          // §8.5: accepted but not final; the waiting view takes over (no second Pay).
-          if (error instanceof CallFailed && error.code === 'PAYMENT_PENDING') {
+          // §8.5: accepted but not final, or the answer got lost; the waiting view takes over
+          // (no second Pay).
+          if (error instanceof CallFailed && isUndecided(error)) {
             return { ok: true, next: pendingPage(env, id) };
           }
           throw error;
@@ -195,8 +199,14 @@ export async function checkPendingPayment(
   id: string,
   final: boolean,
 ): Promise<PendingResult> {
+  const transactionId = (await cookies()).get(paymentCookieName(id))?.value;
   const result = await run(env, id, async (call) => {
-    const check = await checkPending(call, { environment: env, checkoutId: id, final });
+    const check = await checkPending(call, {
+      environment: env,
+      checkoutId: id,
+      final,
+      transactionId,
+    });
     return check.kind === 'done'
       ? { ok: true, next: check.next }
       : { ok: false, errors: [{ code: check.kind, message: '' }] };
@@ -204,6 +214,15 @@ export async function checkPendingPayment(
   if (result.ok) return { state: 'done', next: result.next ?? pendingPage(env, id) };
   // A failed read (network, expired session) keeps waiting; the next look tries again.
   return { state: result.errors[0]?.code === 'failed' ? 'failed' : 'waiting' };
+}
+
+/** The order of a completed checkout, for the shopper who paid it in this browser (§13). */
+export async function openOrder(env: string, id: string): Promise<StepResult> {
+  if (!(await cookies()).has(paymentCookieName(id))) return notFound;
+  return run(env, id, async (call) => ({
+    ok: true,
+    next: await completeAndConfirm(call, { environment: env, checkoutId: id }),
+  }));
 }
 
 /** The started transaction, for the return route (§8.5 "transaction from query/cookie"). */
