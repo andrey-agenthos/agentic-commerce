@@ -22,6 +22,8 @@ export const StockTransferLineSchema = z.object({
   id: z.string(),
   variant_id: z.string(),
   sku: z.string().nullable(),
+  /** Product and variant name, for screens and packing lists. */
+  name: z.string(),
   quantity: z.number().int(),
   quantity_received: z.number().int(),
   quantity_damaged: z.number().int(),
@@ -84,7 +86,7 @@ export const stockTransferList = registry.define({
   kind: 'list',
   title: 'List stock transfers',
   summary:
-    'Transfers between warehouses, newest first. Narrow with `status`, `source_warehouse_id`, `destination_warehouse_id` and `variant_id`; `search` matches the number and the tracking number.',
+    'Transfers between warehouses, newest first. Narrow with `status`, `source_warehouse_id`, `destination_warehouse_id` and `variant_id`; `filter` takes status, source_warehouse_id, destination_warehouse_id, is_overdue, expected_arrival_on, shipped_at and created_at; `search` matches the number, the tracking number and the SKUs of the lines. Sort by created_at or number.',
   input: listInput({
     status: z.enum(STOCK_TRANSFER_STATUS_VALUES).optional(),
     source_warehouse_id: Reference.optional(),

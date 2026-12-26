@@ -1,6 +1,10 @@
 import { stockList } from '@commerce/contracts';
+import { createElement } from 'react';
 import type { ListDefinition } from '../../../shared/list';
+import { BulkStocktake, BulkTransfer } from '../components/stock-bulk';
 import { inventoryMessages as m } from './messages';
+import { stocktakeMessages } from './stocktake-messages';
+import { transferMessages } from './transfer-messages';
 import type { StockRow } from './types';
 
 /** The stock list of F10 §12.2 on the F25.4 framework. */
@@ -60,6 +64,34 @@ export const stockListDefinition: ListDefinition<StockRow> = {
     { key: 'sku', label: m.stock.filter.sku, editor: 'text', ops: ['contains', 'eq'] },
     { key: 'bin_location', label: m.stock.filter.bin, editor: 'text', ops: ['contains'] },
     { key: 'quantity_on_hand', label: m.stock.filter.onHand, editor: 'number_range' },
+  ],
+  bulkActions: [
+    {
+      key: 'transfer',
+      label: transferMessages.form.selection,
+      permission: 'inventory:transfer',
+      idsOnly: true,
+      dialog: (props) => createElement(BulkTransfer, props),
+    },
+    {
+      key: 'stocktake',
+      label: stocktakeMessages.form.selection,
+      permission: 'inventory:stocktake',
+      idsOnly: true,
+      dialog: (props) => createElement(BulkStocktake, props),
+    },
+  ],
+  secondaryActions: [
+    {
+      label: transferMessages.create,
+      href: (base) => `${base}/inventory/transfers?item=new`,
+      permission: 'inventory:transfer',
+    },
+    {
+      label: stocktakeMessages.create,
+      href: (base) => `${base}/inventory/stocktakes?item=new`,
+      permission: 'inventory:stocktake',
+    },
   ],
   primaryAction: {
     label: m.stock.adjust,

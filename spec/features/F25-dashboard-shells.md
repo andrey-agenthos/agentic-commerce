@@ -891,8 +891,10 @@ Full left navigation (section key → items; route relative to `/{org}/{store}/{
 | | Categories | `/categories` | F08 | `categories:read` | — |
 | | Collections | `/collections` | F08 | `collections:read` | — |
 | | Brands | `/brands` | F08 | `brands:read` | — |
-| | Inventory (tabs: Inventory · Stock movements · Notify-me requests; Transfers arrive with F10.9) | `/inventory` | F10 | `inventory:read` | low stock |
+| | Inventory (tabs: Inventory · Stock movements · Transfers · Stocktakes · Notify-me requests) | `/inventory` | F10 | `inventory:read` | low stock |
 | | ↳ Stock movements | `/inventory/movements` | F10 | `inventory:read` | — |
+| | ↳ Transfers | `/inventory/transfers` | F10 | `inventory:read` | — |
+| | ↳ Stocktakes | `/inventory/stocktakes` | F10 | `inventory:read` | — |
 | | ↳ Notify-me requests | `/inventory/notify-me` | F10 | `inventory:read` | — |
 | | Price lists (channel pricing opens from its header) | `/price-lists` | F12 | `price_lists:read` | — |
 | | Media library | `/media` | F09 | `assets:read` | — |
