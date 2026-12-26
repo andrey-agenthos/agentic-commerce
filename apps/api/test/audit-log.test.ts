@@ -171,8 +171,10 @@ describe('audit_log.list and get (F02 §9.9)', () => {
     expect((searched.body['items'] as AuditEntry[]).map((e) => e.resource.display)).toEqual([
       'Order #1001',
     ]);
-    const bad = await list(caller, '?store_ids=nope');
-    expect(bad.status).toBe(422);
+    for (const filter of ['store_ids=nope', 'ip=10.0.0', 'support_access_grant_id=nope']) {
+      expect((await list(caller, `?${filter}`)).status).toBe(422);
+    }
+    expect((await list(caller, '?ip=2001:db8::1')).status).toBe(200);
   });
 
   it('pages with signed cursors and returns the full diff from audit_log.get', async () => {
