@@ -16,7 +16,7 @@ const TARGET_OF: Record<string, { type: string; prefix: string }> = {
   'category.deleted': { type: 'category', prefix: 'cat' },
   'collection.deleted': { type: 'collection', prefix: 'col' },
   'brand.deleted': { type: 'brand', prefix: 'brd' },
-  // `page.deleted` joins when F21 declares it.
+  'page.deleted': { type: 'page', prefix: 'pag' },
 };
 
 type LayoutRow = {

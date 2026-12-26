@@ -18,6 +18,7 @@ import {
   type storefrontLayoutSetFields,
   type storefrontLayoutSetSectionLayout,
   type storefrontLayoutSetSlotBlock,
+  type storefrontLayoutTargets,
   type storefrontLayoutUpdate,
   type storefrontLayoutValidate,
 } from '@commerce/contracts';
@@ -763,6 +764,33 @@ export function storefrontLayoutHandlers(deps: LayoutsDependencies) {
     };
   };
 
+  /** The clients with the templates a layout can use, for callers without `layout_definitions:read`. */
+  const targets: OperationHandler<typeof storefrontLayoutTargets> = async () => {
+    const { storefrontClient: c, layoutDefinitionVersion: v } = schema;
+    const rows = await db
+      .select({ client: c, definitions: v.definitions })
+      .from(c)
+      .leftJoin(v, sql`${v.id} = ${c.active_definition_version_id}`)
+      .orderBy(c.key);
+    return {
+      clients: rows.map(({ client, definitions }) => ({
+        key: client.key,
+        name: client.name,
+        channel_ids: client.channel_ids.map((id) => encodePublicId('chn', id)),
+        can_preview: client.preview_url_template !== null,
+        templates: Object.entries((definitions as unknown as Definitions | null)?.templates ?? {})
+          .filter(([, template]) => template.deprecated !== true)
+          .map(([key, template]) => ({
+            key,
+            ...(template.label ? { label: template.label } : {}),
+            ...(template.help ? { help: template.help } : {}),
+            targets: template.targets,
+            custom_keys: template.custom_keys ?? [],
+          })),
+      })),
+    };
+  };
+
   const validate: OperationHandler<typeof storefrontLayoutValidate> = async (input, context) => {
     const row = await loadLayout(input.id);
     await assertChannelRead(context, row);
@@ -818,6 +846,7 @@ export function storefrontLayoutHandlers(deps: LayoutsDependencies) {
     setSlotBlock,
     setFields,
     allowed,
+    targets,
     validate,
     remove,
     /** Shared with the publish and revision operations (F27.4). */

@@ -574,6 +574,28 @@ describe('channel restriction (AC-F27-15, BR-F27-18)', () => {
   });
 });
 
+describe('storefront_layout.targets (F27.9)', () => {
+  it('names the templates and placements to anyone who reads layouts', async () => {
+    const { clients } = ok<{ clients: Json[] }>(
+      await call(content, 'GET', '/storefront-layout-target'),
+    );
+    expect(clients).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: 'web',
+          name: 'Web',
+          channel_ids: [],
+          can_preview: false,
+          templates: expect.arrayContaining([
+            { key: 'home', label: { en: 'Home page' }, targets: ['home'], custom_keys: [] },
+            { key: 'cart_drawer', targets: ['custom'], custom_keys: ['cart_drawer'] },
+          ]) as unknown,
+        }),
+      ]),
+    );
+  });
+});
+
 describe('allowed actions over MCP (AC-F27-16)', () => {
   const audit = new RecordingAuditWriter();
   const handlers = storefrontLayoutHandlers(resolveLayoutsDependencies({ audit }));
@@ -634,6 +656,7 @@ describe('allowed actions over MCP (AC-F27-16)', () => {
     });
     expect(actions.zones.find((zone) => zone.key === 'top')?.can_add).toEqual([]);
     expect(Object.keys(actions.block_types)).toContain('promo');
+    expect(actions.sections[0]).toMatchObject({ label: { en: 'Hero' } });
   });
 
   it('lets the agent set fields and audits it with the user it acts for', async () => {
@@ -759,5 +782,45 @@ describe('events, delete and environment data', () => {
     );
     const restored = await readLayout(home.id);
     expect(restored.draft_document).toEqual(home.draft_document);
+  });
+});
+
+describe('definitions for the editor (F27.9)', () => {
+  it('answers the fields in the order the shop defines them', async () => {
+    const row = (shop()['sections'] as Record<string, { fields: Json }>)['product_row'];
+    const drawer = ok<Layout>(
+      await createLayout(admin, {
+        target: { type: 'custom', key: 'cart_drawer' },
+        template_key: 'cart_drawer',
+        channel_id: pl.id,
+      }),
+      201,
+    );
+    const added = ok<WriteResult>(
+      await op(admin, drawer.id, 'add-section', { zone: 'upsell', type: 'product_row' }),
+    );
+    const actions = ok<{ sections: { node_id: string; fields: Json }[] }>(
+      await call(admin, 'GET', `/storefront-layout/${drawer.id}/allowed-actions`),
+    );
+    const section = actions.sections.find((entry) => entry.node_id === added.node_id);
+    expect(Object.keys(section?.fields ?? {})).toEqual(Object.keys(row?.fields ?? {}));
+
+    // BR-F27-16: a required list needs a product before it can be published.
+    ok(
+      await op(admin, drawer.id, 'set-fields', {
+        node_id: added.node_id,
+        fields: { products: { source: 'manual', product_ids: [], limit: 4 } },
+      }),
+    );
+    const check = ok<{ errors: Json[] }>(
+      await op(admin, drawer.id, 'validate', { for_publish: true }),
+    );
+    expect(check.errors).toContainEqual(
+      expect.objectContaining({
+        code: 'REQUIRED',
+        field: expect.stringMatching(/fields\.products$/) as unknown,
+        details: { min: 1 },
+      }),
+    );
   });
 });

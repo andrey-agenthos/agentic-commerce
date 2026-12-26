@@ -164,10 +164,11 @@ export function storefrontLayoutResolveHandler(
     if (ref === undefined) throw new ApiError({ code: 'REQUIRED', field: 'target_id' });
     const notFound = () => new ApiError({ code: 'NOT_FOUND', field });
     if (type === 'page') {
-      // F21 pages do not exist yet (C-24 e): an id still finds a per-page layout.
-      const id = 'id' in ref ? decodePublicId('pag', ref.id) : undefined;
+      const page = await reads.page(scope, ref);
+      if (!page) throw notFound();
       return [
-        ...(id === undefined ? [] : [{ type, id, key: null }]),
+        { type, id: decodePublicId('pag', page.id) ?? null, key: null },
+        { type, id: null, key: page.page_type.slug },
         { type, id: null, key: null },
       ];
     }
@@ -698,9 +699,10 @@ class Presenter {
           ...(this.expand.has('brands') ? { brand } : {}),
         };
       }
-      case 'page':
-        // F21 pages are not built: a page reference is never visible yet (C-24 b, e).
-        return missing;
+      case 'page': {
+        const page = await this.reads.page(this.scope, { id });
+        return page ? { type, id, slug: page.slug, available: true, href: page.path } : missing;
+      }
     }
   }
 

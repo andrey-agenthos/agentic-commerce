@@ -8,6 +8,7 @@ import {
   check,
   index,
   integer,
+  json,
   jsonb,
   pgTable,
   primaryKey,
@@ -54,7 +55,7 @@ export const storefrontClient = pgTable(
     check('storefront_client_name_length', sql`char_length(${t.name}) between 1 and 128`),
     check(
       'storefront_client_preview_url',
-      sql`${t.preview_url_template} is null or (${t.preview_url_template} ~ '^https://' and char_length(${t.preview_url_template}) <= 2048 and position('{path}' in ${t.preview_url_template}) > 0 and position('{token}' in ${t.preview_url_template}) > 0)`,
+      sql`${t.preview_url_template} is null or (${t.preview_url_template} ~ '^(https://|http://([a-z0-9-]+[.])*localhost(:[0-9]+)?/)' and char_length(${t.preview_url_template}) <= 2048 and position('{path}' in ${t.preview_url_template}) > 0 and position('{token}' in ${t.preview_url_template}) > 0)`,
     ),
   ],
 );
@@ -68,7 +69,8 @@ export const layoutDefinitionVersion = pgTable(
       .notNull()
       .references(() => storefrontClient.id, { onDelete: 'cascade' }),
     number: integer('number').notNull(),
-    definitions: jsonb('definitions').$type<Record<string, unknown>>().notNull(),
+    // `json`, not `jsonb`: the order of the fields is the order of the form in the dashboard.
+    definitions: json('definitions').$type<Record<string, unknown>>().notNull(),
     definitions_hash: char('definitions_hash', { length: 64 }).notNull(),
     sdk_name: text('sdk_name').notNull(),
     sdk_version: text('sdk_version').notNull(),

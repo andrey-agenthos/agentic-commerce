@@ -548,3 +548,112 @@ describe('product resolution order and product lists (AC-F27-11)', () => {
     expect(list.products.map((ref) => ref.id)).toEqual([q, x]);
   });
 });
+
+describe('pages (F21) as link targets and layout targets', () => {
+  /** The fixture set plus a template for pages. */
+  const withPages = (defs: Json): Json => {
+    (defs['templates'] as Json)['page'] = {
+      targets: ['page'],
+      zones: [{ key: 'below', accepts: ['promo_strip', 'product_row'], max: 2 }],
+    };
+    return defs;
+  };
+  let type: { id: string; slug: string };
+  let about: { id: string; slug: string; path: string };
+  let hidden: { id: string; slug: string };
+
+  beforeAll(async () => {
+    await app.inEnvironment(() =>
+      db
+        .insert(schema.storeSettings)
+        .values({
+          environment_id: app.env.id,
+          store_name: 'Shop',
+          default_country: 'PL',
+          timezone: 'Europe/Warsaw',
+        })
+        .onConflictDoNothing(),
+    );
+    const publisher = await app.seedKey([
+      'pages:read',
+      'pages:write',
+      'pages:publish',
+      'page_types:read',
+      'page_types:write',
+    ]);
+    type = ok(
+      await app.call(publisher, 'POST', '/page-type', {
+        name: uniqueName('Info'),
+        slug: 'info',
+        url_prefix: 'info',
+      }),
+      201,
+    );
+    const page = async (body: Json) =>
+      ok<{ id: string; slug: string; path: string }>(
+        await app.call(publisher, 'POST', '/page', { page_type_id: type.id, ...body }),
+        201,
+      );
+    about = await page({ title: 'About us', status: 'published' });
+    hidden = await page({ title: 'Not yet' });
+    ok(await app.call(developer, 'POST', '/storefront-client', { key: 'pages', name: 'P' }), 201);
+    ok(
+      await app.call(developer, 'POST', '/layout-definition/push', {
+        client_key: 'pages',
+        definitions: withPages(definitions()),
+        sdk_name: '@commerce/storefront-sdk',
+        sdk_version: '1.0.0',
+      }),
+    );
+  });
+
+  it('resolves a link to a published page to its path, and none to an unpublished one', async () => {
+    const layout = await createLayout({
+      client_key: 'pages',
+      template_key: 'page',
+      target: { type: 'page', key: type.slug },
+    });
+    const links = [about.id, hidden.id];
+    for (const id of links) {
+      ok(
+        await op(layout.id, 'add-section', {
+          zone: 'below',
+          type: 'product_row',
+          fields: {
+            heading: 'More',
+            products: { source: 'manual', product_ids: [q], limit: 4 },
+            see_all: { href: `entity:page/${id}`, label: 'Read' },
+          },
+        }),
+      );
+    }
+    const unpublished = await op(layout.id, 'validate', { for_publish: true });
+    expect(JSON.stringify(unpublished.body)).toContain('REFERENCE_UNPUBLISHED');
+    await publish(layout.id);
+
+    // The layout of the page type serves every page of the type.
+    const found = await read({
+      client: 'pages',
+      target_type: 'page',
+      target_slug: about.slug,
+      channel: 'pl',
+    });
+    expect(found.layout?.layout_id).toBe(layout.id);
+    const [first, second] = found.layout?.zones['below'] ?? [];
+    expect(first?.fields['see_all']).toMatchObject({ href: about.path });
+    expect(second?.fields['see_all']).toMatchObject({ href: null, target: { available: false } });
+  });
+
+  it('prefers the layout of one page and hides unpublished pages', async () => {
+    const own = await createLayout({
+      client_key: 'pages',
+      template_key: 'page',
+      target: { type: 'page', id: about.id },
+    });
+    await publish(own.id);
+    const params = { client: 'pages', target_type: 'page', channel: 'pl' };
+    expect((await read({ ...params, target_id: about.id })).layout?.layout_id).toBe(own.id);
+    const missing = await read({ ...params, target_id: hidden.id });
+    expect(missing.status).toBe(404);
+  });
+});

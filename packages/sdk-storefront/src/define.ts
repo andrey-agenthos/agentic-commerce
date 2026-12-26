@@ -64,6 +64,8 @@ export type LinkField = Omit<Common, 'label'> & {
   allow?: readonly ('entity' | 'path' | 'url')[];
   entity_types?: readonly string[];
   label?: 'none' | 'optional' | 'required';
+  /** The label of the field in the dashboard. */
+  name?: Label;
   label_max?: number;
   translatable?: boolean;
 };

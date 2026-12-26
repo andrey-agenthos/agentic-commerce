@@ -49,6 +49,7 @@ export const settingsDescriptionMessages: Readonly<Record<string, MessageDescrip
   image_presets: m('image_presets', 'Image sizes your storefront can ask for'),
   seo_settings: m('seo', 'Search engine defaults for your pages'),
   search_settings: m('search_settings', 'How search works in your storefront'),
+  storefronts: m('storefronts', 'The shops and apps that show your layouts'),
   data: m('data', 'Bring data in, take it out and follow jobs'),
   snapshots: m('snapshots', 'Back up, restore or reset this environment'),
   data_retention: m('data_retention', 'How long personal data and logs are kept'),

@@ -679,6 +679,8 @@ export const LayoutAllowedActionsSchema = z.object({
       zone: z.string(),
       position: z.number().int(),
       type: z.string(),
+      label: LabelSchema.optional(),
+      help: LabelSchema.optional(),
       layout: z.string(),
       variant: z.string().nullable(),
       deprecated: z.boolean(),
@@ -712,7 +714,12 @@ export const LayoutAllowedActionsSchema = z.object({
   /** Field schemas of the block types in the draft or accepted by its slots. */
   block_types: z.record(
     z.string(),
-    z.object({ label: LabelSchema.optional(), fields: FieldSchemas, deprecated: z.boolean() }),
+    z.object({
+      label: LabelSchema.optional(),
+      help: LabelSchema.optional(),
+      fields: FieldSchemas,
+      deprecated: z.boolean(),
+    }),
   ),
   /** Paths of translatable values, per node. */
   translatable_paths: z.array(z.object({ node_id: z.string(), path: z.string() })),
@@ -733,6 +740,44 @@ export const storefrontLayoutAllowedActions = registry.define({
   input: z.object({ id: LayoutId, node_id: NodeId.optional() }),
   output: LayoutAllowedActionsSchema,
   permissions: ['layouts:read'],
+});
+
+/** What a layout can be made for (F27.9): the clients with the templates of their active definitions. */
+export const LayoutTargetsSchema = z.object({
+  clients: z.array(
+    z.object({
+      key: z.string(),
+      name: z.string(),
+      /** Public channel ids the client serves; empty = all channels. */
+      channel_ids: z.array(z.string()),
+      /** Whether the client has a preview URL template, so `preview_token` can answer a link. */
+      can_preview: z.boolean(),
+      templates: z.array(
+        z.object({
+          key: z.string(),
+          label: LabelSchema.optional(),
+          help: LabelSchema.optional(),
+          targets: z.array(z.enum(LAYOUT_TARGET_TYPES)),
+          /** The placement keys of a `custom` target. */
+          custom_keys: z.array(z.string()),
+        }),
+      ),
+    }),
+  ),
+});
+export type LayoutTargets = z.infer<typeof LayoutTargetsSchema>;
+
+export const storefrontLayoutTargets = registry.define({
+  name: 'storefront_layout.targets',
+  surface: 'admin',
+  kind: 'read_action',
+  title: 'What can have a layout?',
+  summary:
+    'The storefront clients with the templates of their active definitions: which targets each template fits and the placement keys of custom targets. Use it before `storefront_layout_create`. Deprecated templates are left out; a client without definitions has no templates.',
+  input: z.object({}),
+  output: LayoutTargetsSchema,
+  permissions: ['layouts:read'],
+  http: { method: 'GET', path: '/storefront-layout-target' },
 });
 
 export const storefrontLayoutValidate = registry.define({

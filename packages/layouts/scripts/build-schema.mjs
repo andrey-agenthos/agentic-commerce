@@ -87,6 +87,7 @@ const baseFields = [
       allow: strings({ enum: ['entity', 'path', 'url'] }),
       entity_types: strings({ enum: entityTypes }),
       label_max: int(1, 200),
+      name: { $ref: '#/$defs/label' },
     },
     { label: { oneOf: [{ $ref: '#/$defs/label' }, { enum: ['none', 'optional', 'required'] }] } },
   ),

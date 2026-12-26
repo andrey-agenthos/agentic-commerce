@@ -70,11 +70,13 @@ function needsStepUp(context: OperationContext): boolean {
   return environmentOf(context).kind === 'production' && context.principal.actor.type === 'user';
 }
 
-/** BR-F27: a preview URL is https and carries both placeholders. */
+const PREVIEW_ORIGIN = /^(https:\/\/|http:\/\/([a-z0-9-]+\.)*localhost(:\d+)?\/)/;
+
+/** §5.1: a preview URL is https (http on localhost) and carries both placeholders. */
 export function previewTemplateProblem(template: string): boolean {
   return (
     template.length > 2048 ||
-    !template.startsWith('https://') ||
+    !PREVIEW_ORIGIN.test(template) ||
     !template.includes('{path}') ||
     !template.includes('{token}')
   );

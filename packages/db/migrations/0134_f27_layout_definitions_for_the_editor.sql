@@ -1,0 +1,3 @@
+ALTER TABLE "storefront_client" DROP CONSTRAINT "storefront_client_preview_url";--> statement-breakpoint
+ALTER TABLE "layout_definition_version" ALTER COLUMN "definitions" SET DATA TYPE json;--> statement-breakpoint
+ALTER TABLE "storefront_client" ADD CONSTRAINT "storefront_client_preview_url" CHECK ("storefront_client"."preview_url_template" is null or ("storefront_client"."preview_url_template" ~ '^(https://|http://([a-z0-9-]+[.])*localhost(:[0-9]+)?/)' and char_length("storefront_client"."preview_url_template") <= 2048 and position('{path}' in "storefront_client"."preview_url_template") > 0 and position('{token}' in "storefront_client"."preview_url_template") > 0));

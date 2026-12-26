@@ -134,6 +134,8 @@ export function allowedActions(input: {
         zone: zone.key,
         position,
         type: section.type,
+        ...(definition?.label ? { label: definition.label } : {}),
+        ...(definition?.help ? { help: definition.help } : {}),
         layout: section.layout,
         variant: section.variant ?? null,
         deprecated: definition?.deprecated === true,
@@ -157,6 +159,7 @@ export function allowedActions(input: {
     if (!definition) continue;
     block_types[type] = {
       ...(definition.label ? { label: definition.label } : {}),
+      ...(definition.help ? { help: definition.help } : {}),
       fields: definition.fields ?? {},
       deprecated: definition.deprecated === true,
     };

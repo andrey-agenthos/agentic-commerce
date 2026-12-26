@@ -96,8 +96,7 @@ export const ENTITY_PREFIXES: Record<EntityTargetType | 'variant', string> = {
 /**
  * What the owners of referenced things say about them: F09 for assets, F07/F08 (and F21 for
  * pages) for entities (03 C-24 b). The default reads the owners' published state until they
- * expose the internal `is_visible` predicate; pages do not exist before F21, so page references
- * and page targets are not found.
+ * expose the internal `is_visible` predicate.
  */
 export interface LayoutReferenceDirectory {
   /** Facts about the assets and entities of a document, keyed as `checkReferences` expects. */
@@ -150,11 +149,11 @@ export class CatalogReferenceDirectory implements LayoutReferenceDirectory {
   }
 
   async groupExists(type: 'product' | 'page', key: string): Promise<boolean> {
-    if (type === 'page') return false;
+    const table = type === 'page' ? schema.pageType : schema.productType;
     const rows = await db
-      .select({ id: schema.productType.id })
-      .from(schema.productType)
-      .where(sql`${schema.productType.slug} = ${key}`)
+      .select({ id: table.id })
+      .from(table)
+      .where(sql`${table.slug} = ${key}`)
       .limit(1);
     return rows.length > 0;
   }
@@ -165,7 +164,7 @@ export class CatalogReferenceDirectory implements LayoutReferenceDirectory {
     ids: readonly string[],
   ): Promise<Map<string, boolean>> {
     const valid = ids.filter((id) => UUID.test(id));
-    if (valid.length === 0 || type === 'page') return new Map();
+    if (valid.length === 0) return new Map();
     const list = sql.join(
       valid.map((id) => sql`${id}::uuid`),
       sql`, `,
@@ -178,6 +177,7 @@ export class CatalogReferenceDirectory implements LayoutReferenceDirectory {
       collection: sql`select c.id, exists (select 1 from collection_channel_listing l
           where l.collection_id = c.id and l.is_published) as published
         from collection c where c.id in (${list})`,
+      page: sql`select id, status = 'published' as published from page where id in (${list}) and deleted_at is null`,
     }[type];
     const found = await db.execute<{ id: string; published: boolean }>(query);
     return new Map(found.rows.map((row) => [row.id, row.published]));

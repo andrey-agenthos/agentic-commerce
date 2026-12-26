@@ -16,21 +16,47 @@ const HOURS = [1, 24] as const;
 
 type Link = { preview_url: string | null; expires_at: string };
 
-/** F21 §12.4 **Preview**: a link that shows the saved page in the shop before it is published. */
-export function PagePreviewDialog({
-  page,
-  client,
-  channels,
-  canRevoke,
-  open,
-  onOpenChange,
-}: {
-  page: Page;
-  client: ApiClientOptions;
+type SurfaceProps = {
   channels: DashboardContext['channels'];
   canRevoke: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+};
+
+/** F21 §12.4 **Preview**: a link that shows the saved page in the shop before it is published. */
+export function PagePreviewDialog({
+  page,
+  client,
+  ...surface
+}: SurfaceProps & { page: Page; client: ApiClientOptions }) {
+  const t = useT();
+  return (
+    <PreviewLinkDialog
+      {...surface}
+      body={t(m.body)}
+      noAddress={t(m.noAddress)}
+      createLink={(input) => callOperation(client, pagePreviewToken, { id: page.id, ...input })}
+      revokeLinks={() => callOperation(client, pageRotatePreviewSecret, { id: page.id })}
+    />
+  );
+}
+
+/** Makes, copies and revokes a preview link for a channel and a time; pages and layouts (F27.9) use it. */
+export function PreviewLinkDialog({
+  channels,
+  canRevoke,
+  open,
+  onOpenChange,
+  body,
+  noAddress,
+  createLink,
+  revokeLinks,
+}: SurfaceProps & {
+  body: string;
+  /** Shown when the draft has no address to open. */
+  noAddress: string;
+  createLink: (input: { ttl_s: number; channel_id?: string }) => Promise<Link>;
+  revokeLinks: () => Promise<unknown>;
 }) {
   const t = useT();
   const format = useFormat();
@@ -55,8 +81,7 @@ export function PagePreviewDialog({
   const create = () =>
     run(async () => {
       setLink(
-        await callOperation(client, pagePreviewToken, {
-          id: page.id,
+        await createLink({
           ttl_s: Number(hours) * 3600,
           ...(channelId === '' ? {} : { channel_id: channelId }),
         }),
@@ -64,7 +89,7 @@ export function PagePreviewDialog({
     });
   const revoke = () =>
     run(async () => {
-      await callOperation(client, pageRotatePreviewSecret, { id: page.id });
+      await revokeLinks();
       setLink(null);
       toast.show({ message: t(m.revoked) });
     });
@@ -75,7 +100,7 @@ export function PagePreviewDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={t(m.title)}
-      description={t(m.body)}
+      description={body}
       footerStart={
         canRevoke ? (
           <Button disabled={busy} onClick={() => void revoke()}>
@@ -124,7 +149,7 @@ export function PagePreviewDialog({
         ) : null}
         {link !== null && url === null ? (
           <p role="status" className="text-muted-fg text-sm">
-            {t(m.noAddress)}
+            {noAddress}
           </p>
         ) : null}
         {link !== null && url !== null ? (
