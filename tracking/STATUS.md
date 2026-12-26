@@ -429,7 +429,7 @@ Spec: [F08 §16](../spec/features/F08-categories-collections.md#16-build-slices)
 
 | Slice | Still missing | Waits for |
 |---|---|---|
-| F08.11 Dashboard — categories | Drag and drop in the tree, detail tabs (products, facets, SEO) | — |
+| F08.11 Dashboard — categories | The tree with drag and drop, products with pins, filters and SEO are built. Missing: import and export of the tree; channel, brand and type columns, filters and bulk actions in the products of a category; layout key, external reference, metadata, history and "used in" on the page; loading per level for trees over 2 000 categories | F23.1 for import and export |
 
 ### F10 Inventory and warehouses: partly built
 
