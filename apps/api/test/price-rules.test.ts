@@ -266,6 +266,21 @@ describe('channel_price_rule runs', () => {
 });
 
 describe('channel_price_rule constraints', () => {
+  it('answers a step the status does not allow, and a stale version, with 409', async () => {
+    const draft = await rule();
+    for (const step of ['pause', 'resume']) {
+      const refused = await post(`/channel-price-rule/${draft.id}/${step}`, {});
+      expect(refused.status).toBe(409);
+      expect(errorOf(refused)?.code).toBe('STATE_TRANSITION');
+    }
+    const stale = await app.call(admin, 'PATCH', `/channel-price-rule/${draft.id}`, {
+      expected_version: 99,
+    });
+    expect(stale.status).toBe(409);
+    expect(errorOf(stale)?.code).toBe('CONFLICT');
+    await removeRule(draft.id);
+  });
+
   it('refuses a second active rule for the target and a cycle', async () => {
     const first = await rule();
     ok(await post(`/channel-price-rule/${first.id}/activate`, { run_now: false }));

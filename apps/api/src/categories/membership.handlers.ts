@@ -211,7 +211,7 @@ export function membershipHandlers(deps: CategoryDependencies) {
       const pinOrder = strategy === 'default' ? sql`pin.position asc nulls last,` : sql``;
       const rows = await db.execute<ProductRow>(sql`
         select p.id, p.name, p.slug, p.status, p.primary_category_id,
-          (p.primary_category_id in ${cats}) as is_primary,
+          coalesce(p.primary_category_id in ${cats}, false) as is_primary,
           exists (select 1 from product_category pc
                   where pc.product_id = p.id and pc.category_id in ${cats}) as is_additional,
           coalesce(

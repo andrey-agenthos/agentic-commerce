@@ -699,7 +699,7 @@ Spec: [F07 §16](../spec/features/F07-products-variants.md#16-build-slices)
 | Slice | What it brings | Waits for |
 |---|---|---|
 | F07.16 AI content & MCP composites | AI product texts and MCP tools for product work | — |
-| F07.18 Search document & integrations | Product data document for search and the other modules, purge of deleted products | — |
+| F07.18 Search document & integrations | Product data document for search and the other modules, the daily job that purges products 30 days after deletion (BR-F07-50; `product.purge` by hand works, stock included) | — |
 
 ### F09 Media: not started
 

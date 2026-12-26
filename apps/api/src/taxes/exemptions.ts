@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   ApiError,
+  customerError,
   decodePublicId,
   encodePublicId,
   type taxExemptionApprove,
@@ -478,10 +479,11 @@ export function exemptionHandlers(deps: TaxesDependencies) {
   const update: OperationHandler<typeof taxExemptionUpdate> = async (input, context) => {
     const before = await load(input.id, true);
     if (input.expected_version !== undefined && input.expected_version !== before.version) {
-      throw new ApiError(
-        { code: 'VERSION_CONFLICT', details: { current_version: before.version } },
-        { status: 409 },
-      );
+      throw new ApiError({
+        code: 'CONFLICT',
+        field: 'expected_version',
+        details: { current_version: before.version },
+      });
     }
     if (before.status === 'rejected' || before.status === 'revoked') {
       throw new ApiError(
@@ -600,7 +602,7 @@ export function exemptionHandlers(deps: TaxesDependencies) {
 
   function shopperOf(context: OperationContext): string {
     const shopper = context.customer;
-    if (!shopper) throw new ApiError({ code: 'CUSTOMER_TOKEN_INVALID' }, { status: 401 });
+    if (!shopper) throw customerError('CUSTOMER_TOKEN_INVALID');
     return shopper.customerId;
   }
 

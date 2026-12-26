@@ -66,6 +66,17 @@ beforeAll(async () => {
 afterAll(() => app.stop());
 
 describe('product membership (F08.3)', () => {
+  it('lists a product that has no primary category', async () => {
+    const extra = await category('Only extra');
+    const p = await product();
+    expect((await assign(extra, [p], 'additional')).status).toBe(200);
+    expect((await listed(extra))[0]).toMatchObject({
+      id: p,
+      primary_category: null,
+      membership: { primary: false, additional: true, via_category_id: extra },
+    });
+  });
+
   it('lists descendants through their own category (AC-F08-10)', async () => {
     const shoes = await category('Shoes');
     const sneakers = await category('Sneakers', shoes);

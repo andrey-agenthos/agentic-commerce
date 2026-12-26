@@ -1,7 +1,7 @@
 import {
   ApiError,
   encodePublicId,
-  type ErrorItemInput,
+  type StandardErrorItem,
   type LayoutTranslation,
   type storefrontLayoutTranslate,
 } from '@commerce/contracts';
@@ -232,7 +232,7 @@ export function layoutTranslationHandlers(deps: LayoutsDependencies, core: Layou
         if (entries.has(keyOf(nodeId, path))) (values[nodeId] ??= {})[path] = stored;
       }
     }
-    const issues: ErrorItemInput[] = [];
+    const issues: StandardErrorItem[] = [];
     const changed: { node_id: string; path: string }[] = [];
     for (const [nodeId, paths] of Object.entries(input.values)) {
       for (const [path, value] of Object.entries(paths)) {

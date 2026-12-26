@@ -60,10 +60,12 @@ describe('ApiError', () => {
   });
 
   it('needs status and message for a domain code', () => {
+    // The types refuse both; code without types gets a clear error.
+    // @ts-expect-error -- no message
     expect(() => new ApiError({ code: 'INSUFFICIENT_STOCK' })).toThrow(/explicit message/);
-    expect(
-      () => new ApiError({ code: 'INSUFFICIENT_STOCK', message: 'Not enough stock.' }),
-    ).toThrow(/explicit status/);
+    const item = { code: 'INSUFFICIENT_STOCK', message: 'Not enough stock.' };
+    // @ts-expect-error -- no status
+    expect(() => new ApiError(item)).toThrow(/explicit status/);
     const error = new ApiError(
       {
         code: 'INSUFFICIENT_STOCK',
@@ -78,7 +80,7 @@ describe('ApiError', () => {
 
   it('caps the list at 50 errors', () => {
     const many = Array.from({ length: 80 }, (_, i) => ({
-      code: 'INVALID',
+      code: 'INVALID' as const,
       field: `f${String(i)}`,
     }));
     expect(new ApiError(many).items).toHaveLength(MAX_ERRORS_PER_RESPONSE);

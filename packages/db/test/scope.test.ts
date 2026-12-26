@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   afterCommit,
+  beforeCommit,
   closeDatabase,
   configureDatabase,
   currentScope,
@@ -143,6 +144,57 @@ describe('afterCommit (TN-10)', () => {
     failed.mockRestore();
     expect(() => {
       afterCommit(() => undefined);
+    }).toThrow(ScopeError);
+  });
+});
+
+describe('beforeCommit', () => {
+  it('runs last in the transaction, and its failure rolls everything back', async () => {
+    const ran: string[] = [];
+    await runInScope(ENV_A, async () => {
+      beforeCommit(async () => {
+        await insertEnv('before-commit');
+        ran.push('before');
+      });
+      afterCommit(() => void ran.push('after'));
+      ran.push('body');
+      await Promise.resolve();
+    });
+    expect(ran).toEqual(['body', 'before', 'after']);
+    expect(await runInScope(ENV_A, () => names('probe_env'))).toContain('before-commit');
+
+    await expect(
+      runInScope(ENV_A, async () => {
+        await insertEnv('undone');
+        beforeCommit(() => Promise.reject(new Error('chain broken')));
+      }),
+    ).rejects.toThrow('chain broken');
+    expect(await runInScope(ENV_A, () => names('probe_env'))).not.toContain('undone');
+    await runInScope(ENV_A, () => db.execute(sql`delete from probe_env`));
+  });
+
+  it('forgets the callbacks of a savepoint that rolled back', async () => {
+    const ran: string[] = [];
+    const register = (name: string) => {
+      beforeCommit(() => Promise.resolve(ran.push(`before ${name}`)));
+      afterCommit(() => void ran.push(`after ${name}`));
+    };
+    await runInScope(ENV_A, async () => {
+      register('outer');
+      await db.transaction(() => {
+        register('kept');
+        return Promise.resolve();
+      });
+      await expect(
+        db.transaction(() => {
+          register('dropped');
+          return Promise.reject(new Error('item refused'));
+        }),
+      ).rejects.toThrow('item refused');
+    });
+    expect(ran).toEqual(['before outer', 'before kept', 'after outer', 'after kept']);
+    expect(() => {
+      beforeCommit(() => Promise.resolve());
     }).toThrow(ScopeError);
   });
 });

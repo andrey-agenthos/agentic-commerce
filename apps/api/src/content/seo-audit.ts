@@ -962,6 +962,15 @@ export function seoAuditHandlers(
     context: OperationContext,
     scope: SeoAuditScope = {},
   ): Promise<RunRow> {
+    const unknown =
+      scope.channels?.findIndex((id) => decodePublicId('chn', id) === undefined) ?? -1;
+    if (unknown >= 0) {
+      throw new ApiError({
+        code: 'INVALID_REFERENCE',
+        field: `scope.channels[${String(unknown)}]`,
+        details: { reference_type: 'channel' },
+      });
+    }
     const running = await db
       .select({ id: schema.seoAuditRun.id })
       .from(schema.seoAuditRun)

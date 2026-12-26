@@ -70,6 +70,7 @@ beforeAll(async () => {
           return Promise.resolve();
         },
         copyRows: () => Promise.resolve(),
+        purge: () => Promise.resolve(),
       },
     },
   });

@@ -9,6 +9,7 @@ import {
 import { db, sql } from '@commerce/db';
 import { environmentOf } from '../attributes/support.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
+import { parseInput } from '../gateway/invoke.js';
 import type { LayoutStorefrontReads } from '../layouts/storefront-reads.js';
 import { resolveStorefrontChannel } from '../storefront/channel.js';
 import { channelUrls } from './entity-urls.js';
@@ -188,7 +189,7 @@ export function storefrontRedirectHandlers(
             try {
               found = storefrontCategoryGet.output.parse(
                 await handler(
-                  storefrontCategoryGet.input.parse({ slug_path: matched.value, locale }),
+                  parseInput(storefrontCategoryGet.input, { slug_path: matched.value, locale }),
                   {
                     ...context,
                     operation: storefrontCategoryGet.name,

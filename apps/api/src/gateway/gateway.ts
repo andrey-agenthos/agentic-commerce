@@ -66,7 +66,9 @@ import {
   RATE_LIMIT_STORE,
   type GatewayConfig,
 } from './tokens.js';
+import { runTransaction } from './transaction.js';
 import { RateLimiter, rateLimitHeaders, type RateLimitStore } from './rate-limit.js';
+import { assertStorableText } from './storable-text.js';
 
 async function capturedEvents(requestId: string): Promise<CapturedEvent[]> {
   const rows = await db.execute<CapturedEvent>(sql`
@@ -528,7 +530,8 @@ export class Gateway implements OnApplicationBootstrap {
     // 9. Only declared output fields leave the server (BR-F04-51).
     let body: unknown;
     try {
-      const outcome = await runInScope(scope, async () => {
+      const outcome = await runTransaction(operation, scope, async () => {
+        responseHeaders.length = 0;
         let value: Awaited<ReturnType<typeof handler>>;
         try {
           value = await handler(input, context);
@@ -629,6 +632,7 @@ export class Gateway implements OnApplicationBootstrap {
         details: { missing_permissions: missing, reason: 'missing_permissions' },
       });
     }
+    assertStorableText(call.input);
     const parsed = operation.input.safeParse(call.input);
     if (!parsed.success) throw zodErrorToApiError(parsed.error, call.input);
     const input = parsed.data;
@@ -673,7 +677,7 @@ export class Gateway implements OnApplicationBootstrap {
     };
     let outcome: { ok: true; result: unknown } | { ok: false; error: ApiError };
     try {
-      outcome = await runInScope(scope, async () => {
+      outcome = await runTransaction(operation, scope, async () => {
         try {
           const value = await handler(input, context);
           const result = operation.output.parse(value);
@@ -865,6 +869,7 @@ export class Gateway implements OnApplicationBootstrap {
         raw['expected_version'] = ifMatch;
       }
     }
+    assertStorableText(raw);
     const parsed = operation.input.safeParse(raw);
     if (!parsed.success) throw zodErrorToApiError(parsed.error, raw);
     return parsed.data;

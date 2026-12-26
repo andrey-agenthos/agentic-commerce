@@ -18,6 +18,7 @@ import {
 } from '@commerce/contracts';
 import type { z } from 'zod';
 import type { OperationContext, OperationHandlers } from '../gateway/handlers.js';
+import { parseInput } from '../gateway/invoke.js';
 
 // F27.6: what the Storefront layout read needs from the owners of referenced things (03 C-24 b):
 // visibility in the request channel, public summaries for `expand`, and the products of a
@@ -95,7 +96,7 @@ export class OperationStorefrontReads implements LayoutStorefrontReads {
       response: { append: () => undefined },
     };
     try {
-      const value = await handler(operation.input.parse(input), context);
+      const value = await handler(parseInput(operation.input, input), context);
       return operation.output.parse(value) as z.output<O['output']>;
     } catch (error) {
       if (isNotFound(error)) return null;

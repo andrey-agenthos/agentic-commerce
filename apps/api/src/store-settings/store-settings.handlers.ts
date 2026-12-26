@@ -11,6 +11,7 @@ import {
   type storeSettingsPreviewNumber,
   type storeSettingsUpdate,
   type StoreSettings,
+  type StandardErrorCode,
 } from '@commerce/contracts';
 import { db, schema, sql } from '@commerce/db';
 import { emitEvent } from '@commerce/events';
@@ -41,7 +42,7 @@ function domainError(
   );
 }
 
-function invalid(field: string, reason: string, code = 'INVALID'): ApiError {
+function invalid(field: string, reason: string, code: StandardErrorCode = 'INVALID'): ApiError {
   return new ApiError({ code, field, details: { reason } });
 }
 

@@ -17,6 +17,7 @@ import {
 import type { z } from 'zod';
 import { environmentOf } from '../attributes/support.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
+import { parseInput } from '../gateway/invoke.js';
 import { CATEGORY_ROUTE_PREFIX } from '../categories/ports.js';
 import { resolveStorefrontChannel, type StorefrontChannel } from '../storefront/channel.js';
 import {
@@ -264,7 +265,7 @@ export function sitemapHandlers(
   ): Promise<z.output<O['output']>> {
     const handler = handlers.get(operation.name);
     if (!handler) throw new ApiError({ code: 'INTERNAL' });
-    const value = await handler(operation.input.parse(input), {
+    const value = await handler(parseInput(operation.input, input), {
       ...context,
       operation: operation.name,
       response: { append: () => undefined },

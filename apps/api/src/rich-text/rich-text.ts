@@ -1,4 +1,4 @@
-import { ApiError } from '@commerce/contracts';
+import { ApiError, isStandardErrorCode, type ErrorItemInput } from '@commerce/contracts';
 import {
   checkReferences,
   FIELD_POLICIES,
@@ -126,9 +126,9 @@ function rejection(prefix: string, issues: readonly Issue[]): ApiError {
   const first = issues[0];
   const status = first && (STATUS[first.code] ?? 422);
   return new ApiError(
-    items.map((entry, index) => {
+    items.map((entry, index): ErrorItemInput => {
       const code = issues[index]?.code ?? entry.code;
-      return STANDARD.has(code)
+      return isStandardErrorCode(code) && STANDARD.has(code)
         ? { code, field: entry.field, ...(entry.details ? { details: entry.details } : {}) }
         : { ...entry, message: entry.message ?? code };
     }),

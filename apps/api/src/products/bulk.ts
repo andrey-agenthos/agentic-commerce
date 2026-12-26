@@ -255,6 +255,10 @@ export function bulkHandlers(
       context,
     );
     await deps.assetUsages.sync({ type: 'product', id: product.id }, 'media', []);
+    await deps.stock.purge(
+      variants.map((variant) => variant.id),
+      context,
+    );
     // Listings, media, translations and variants go with the row (ON DELETE CASCADE); the price
     // history is kept until its retention ends (BR-F07-50).
     await db.delete(schema.product).where(eq(schema.product.id, product.id));

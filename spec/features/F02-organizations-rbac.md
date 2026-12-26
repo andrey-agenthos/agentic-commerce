@@ -1527,6 +1527,8 @@ function audit.write(ctx, op, resource, before?, after?, extras):
   entry.channel_id = resource.channel_id ?? null
   entry.changes = build_diff(before, after, schema(resource_type))
   entry.hash_prev = chain_head(org, region); entry.hash = sha256(canonical_json(entry) ∥ entry.hash_prev)
+  // the chain head is locked and the row inserted as the last step before commit, so two mutations
+  // of one organization do not wait for each other (or deadlock) while they still work
   insert in the SAME transaction as the mutation (region of environment_id, or org home region)
   update last_admin_activity_at (debounced, hourly)
 

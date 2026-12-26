@@ -10,6 +10,8 @@ import {
 } from '@commerce/contracts';
 import { db, schema, sql, type SQL } from '@commerce/db';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
+import { parseInput } from '../gateway/invoke.js';
+import { assertStorableText } from '../gateway/storable-text.js';
 import { DatabaseAssetDelivery, type ChannelAccess } from '../products/ports.js';
 import { uuidArray } from './assignment-store.js';
 import { DatabaseAttributeFilters } from './filters.js';
@@ -66,6 +68,8 @@ export function jsonInput<T>(
       throw new ApiError({ code: 'INVALID', field, details: { reason: 'invalid_json' } });
     }
   }
+  // The text was JSON inside JSON, so its escapes were not visible to the gateway's check.
+  assertStorableText(raw);
   try {
     return parse(raw);
   } catch {
@@ -97,6 +101,14 @@ function page<T>(items: readonly T[], offset: number, first: number) {
     total_count: items.length,
   };
 }
+
+/** The inputs of `storefront_product.facets` that arrive as JSON text in the query. */
+const FacetsJsonSchema = StorefrontFacetsInputSchema.pick({
+  context: true,
+  filter: true,
+  facets: true,
+  units: true,
+});
 
 export function attributeStorefrontHandlers(deps: AttributeDependencies, channels: ChannelAccess) {
   const filters = new DatabaseAttributeFilters();
@@ -378,12 +390,7 @@ export function attributeStorefrontHandlers(deps: AttributeDependencies, channel
   const facets: OperationHandler<typeof storefrontProductFacets> = async (input, context) => {
     const environment = environmentOf(context);
     const channel = await channelOf(context, input.channel, input.locale);
-    const parsed = StorefrontFacetsInputSchema.pick({
-      context: true,
-      filter: true,
-      facets: true,
-      units: true,
-    }).parse({
+    const parsed = parseInput(FacetsJsonSchema, {
       context: jsonInput(input.context, 'context', (raw) => raw),
       filter: jsonInput(input.filter, 'filter', (raw) => raw),
       facets: jsonInput(input.facets, 'facets', (raw) => raw),

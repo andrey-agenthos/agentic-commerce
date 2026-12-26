@@ -233,6 +233,16 @@ beforeAll(async () => {
 }, 180_000);
 afterAll(() => app.stop());
 
+it('refuses facet input of the wrong shape as a field error', async () => {
+  for (const params of [
+    { facets: JSON.stringify(['']) },
+    { context: JSON.stringify({ bs: [] }) },
+  ]) {
+    const refused = await store(`/product/facets?${query({ channel: 'pl', ...params })}`);
+    expect(refused.status, JSON.stringify(refused.body)).toBe(422);
+  }
+});
+
 describe('facets', () => {
   it('counts disjunctively and reports the total (AC-F06-44)', async () => {
     const result = await facets({ filter: { attributes: [{ slug: 'color', values: ['red'] }] } });

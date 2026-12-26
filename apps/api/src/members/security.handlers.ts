@@ -170,7 +170,11 @@ export function securityHandlers(deps: MemberDeps) {
     for (const [key, required] of need) {
       if (required && !(await deps.entitlements.has(org.id, key))) {
         throw new ApiError(
-          { code: 'FEATURE_NOT_IN_PLAN', details: { feature: key } },
+          {
+            code: 'FEATURE_NOT_IN_PLAN',
+            message: 'Your plan does not include this security setting.',
+            details: { feature: key },
+          },
           { status: 402 },
         );
       }

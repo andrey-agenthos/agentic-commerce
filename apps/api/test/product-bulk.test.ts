@@ -326,6 +326,13 @@ describe('product.duplicate (§8.9)', () => {
       ),
     ).toEqual([[warehouse, 0]]);
 
+    // BR-F07-50: a purge takes the stock rows along.
+    expect((await catalogPost('/product/bulk-delete', { ids: [copy.id] })).status).toBe(200);
+    const before = (await app.eventsOf('stock.deleted')).length;
+    const purged = await app.call(catalogKey, 'DELETE', `/product/${copy.id}/purge`, {});
+    expect(purged.status, JSON.stringify(purged.body)).toBe(200);
+    expect((await app.eventsOf('stock.deleted')).length).toBe(before + 1);
+
     // Leaving the options off copies none of them.
     const bare = await catalogPost(`/product/${source.id}/duplicate`, {
       name: uniqueName('Bare'),
@@ -855,6 +862,7 @@ describe('product bulk operations', () => {
       'failed',
     ]);
     expect((await app.call(noPurge, 'DELETE', `/product/${a.id}/purge`, {})).status).toBe(403);
+    const purges = (await app.eventsOf('product.purged')).length;
     const purged = await app.call(key, 'DELETE', `/product/${a.id}/purge`, {});
     expect(purged.status, JSON.stringify(purged.body)).toBe(200);
     const rows = await app.inEnvironment(() =>
@@ -864,7 +872,7 @@ describe('product bulk operations', () => {
         .where(eq(schema.productVariant.product_id, decodePublicId('prd', a.id) as string)),
     );
     expect(rows).toHaveLength(0);
-    expect((await app.eventsOf('product.purged')).length).toBe(1);
+    expect((await app.eventsOf('product.purged')).length).toBe(purges + 1);
     expect((await app.call(key, 'GET', `/product/${a.id}`)).status).toBe(404);
     expect((await post('/product/bulk-delete', { ids: [b.id] }, reader)).status).toBe(403);
   });

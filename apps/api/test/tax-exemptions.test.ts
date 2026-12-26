@@ -203,6 +203,29 @@ describe('matching (BR-F12-30)', () => {
 });
 
 describe('lifecycle (§7.1, BR-F12-32)', () => {
+  it('asks a visitor to sign in, and names a stale version', async () => {
+    for (const method of ['GET', 'POST']) {
+      const refused = await sf(
+        '/customer/me/tax-exemptions',
+        method === 'POST' ? { reason: 'resale' } : undefined,
+        undefined,
+        method,
+      );
+      expect(refused.status).toBe(401);
+      expect(refused.body['errors']).toMatchObject([{ code: 'CUSTOMER_TOKEN_INVALID' }]);
+    }
+    const mine = await exempt({
+      subject_type: 'customer',
+      customer_id: await customer(),
+    });
+    const stale = await call('PATCH', `/tax-exemption/${mine.id}`, {
+      reason: 'resale',
+      expected_version: 99,
+    });
+    expect(stale.status).toBe(409);
+    expect(stale.body['errors']).toMatchObject([{ code: 'CONFLICT', field: 'expected_version' }]);
+  });
+
   it('a submitted certificate applies only once approved, and stops when revoked', async () => {
     const me = await shopper();
     const submitted = ok<Exemption>(

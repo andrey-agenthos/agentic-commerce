@@ -111,6 +111,11 @@ const EMPTY: Counts = {
   with_text_count: 0,
 };
 
+function pickCounts(row: Counts): Counts {
+  const keys = Object.keys(EMPTY) as (keyof Counts)[];
+  return Object.fromEntries(keys.map((key) => [key, row[key]])) as Counts;
+}
+
 function add(counts: Counts, state: NonNullable<SummaryState>, sign: 1 | -1): Counts {
   const key = `count_${state.rating}` as 'count_1';
   return {
@@ -199,6 +204,12 @@ export async function applyDelta(
   let counts: Counts = row ?? EMPTY;
   if (before) counts = add(counts, before, -1);
   if (after) counts = add(counts, after, 1);
+  // The stored summary does not hold the review that moves (it was loaded by a seed, or the
+  // counts drifted): count the product again from its reviews.
+  if (Object.values(pickCounts(counts)).some((value) => value < 0)) {
+    await recompute(context, environmentId, productId, deps);
+    return;
+  }
   const lastPublishedAt = after && !before ? deps.now : (row?.last_published_at ?? null);
   await store(context, environmentId, productId, counts, lastPublishedAt, deps);
 }

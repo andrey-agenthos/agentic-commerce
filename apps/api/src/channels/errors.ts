@@ -1,4 +1,4 @@
-import { ApiError } from '@commerce/contracts';
+import { ApiError, type StandardErrorCode } from '@commerce/contracts';
 
 const MESSAGES = {
   CHANNEL_NOT_FOUND: ['The channel does not exist.', 404],
@@ -55,7 +55,11 @@ export function channelError(
   );
 }
 
-export function invalid(field: string, reason: string, code = 'INVALID'): ApiError {
+export function invalid(
+  field: string,
+  reason: string,
+  code: StandardErrorCode = 'INVALID',
+): ApiError {
   return new ApiError({ code, field, details: { reason } });
 }
 

@@ -1,4 +1,11 @@
-import { ApiError, isStandardErrorCode, type LayoutIssue } from '@commerce/contracts';
+import {
+  ApiError,
+  isStandardErrorCode,
+  STANDARD_ERROR_CODES,
+  type ErrorItemInput,
+  type LayoutIssue,
+  type StandardErrorCode,
+} from '@commerce/contracts';
 import type { Issue } from '@commerce/layouts';
 
 const MESSAGES = {
@@ -73,7 +80,7 @@ export function invalidDefinitions(
   return new ApiError(items, { status: 422 });
 }
 
-const codeOf = (code: string): string =>
+const codeOf = (code: string): LayoutErrorCode | StandardErrorCode =>
   isLayoutCode(code) || isStandardErrorCode(code) ? code : 'INVALID';
 
 /** A document issue as the API shows it: `errors[]` of `validate`, `warnings[]` of every write. */
@@ -92,21 +99,25 @@ export function presentIssue(issue: Issue): LayoutIssue {
  * path (`zones.top[0].slots.a`) on every write path, whole-document or granular.
  */
 export function documentIssues(issues: readonly Issue[]): ApiError {
-  const items = issues.slice(0, 50).map((issue) => {
+  const items = issues.slice(0, 50).map((issue): ErrorItemInput => {
     const code = codeOf(issue.code);
-    return {
-      code,
+    const rest = {
       ...(issue.path === '' ? {} : { field: issue.path }),
-      ...(isLayoutCode(code) ? { message: MESSAGES[code][0] } : {}),
       messageKey: `errors.${code}`,
       details: issue.details ?? {},
     };
+    return isLayoutCode(code) ? { code, message: MESSAGES[code][0], ...rest } : { code, ...rest };
   });
   const first = codeOf(issues[0]?.code ?? 'INVALID');
-  return new ApiError(items, isLayoutCode(first) ? { status: MESSAGES[first][1] } : {});
+  const status = isLayoutCode(first) ? MESSAGES[first][1] : STANDARD_ERROR_CODES[first].status;
+  return new ApiError(items, { status });
 }
 
-export function invalid(field: string, reason: string, code = 'INVALID'): ApiError {
+export function invalid(
+  field: string,
+  reason: string,
+  code: StandardErrorCode = 'INVALID',
+): ApiError {
   return new ApiError({ code, field, details: { reason } });
 }
 

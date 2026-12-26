@@ -18,7 +18,6 @@ import {
   variantList,
   PERMALINK_BUTTON_LABEL,
   type HostedCheckoutSettings,
-  type Operation,
   type hostedCheckoutChannelSettingsList,
   type hostedCheckoutChannelSettingsUpdate,
   type hostedCheckoutConfigGet,
@@ -44,6 +43,7 @@ import {
   writeAudit,
 } from '../attributes/support.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
+import { invoke } from '../gateway/invoke.js';
 import { resolveStorefrontChannel } from '../storefront/channel.js';
 import {
   HANDOFF_TTL_MS,
@@ -67,22 +67,6 @@ import { contrastProblems, resolveColors, type ColorKey } from './theme.js';
 // F30 §9 (slices F30.1, F30.2, F30.4 server side; MVP part). Other modules are read through
 // their operations (03 C-27): store branding and legal settings (F05), channels (F05), payment
 // methods (F16), delivery methods (F17), the checkout (F15), the managed key (F04).
-
-async function invoke<O extends Operation>(
-  handlers: OperationHandlers,
-  operation: O,
-  input: z.input<O['input']>,
-  context: OperationContext,
-): Promise<z.output<O['output']>> {
-  const handler = handlers.get(operation.name);
-  if (!handler) throw new Error(`${operation.name} has no handler`);
-  const value = await handler(operation.input.parse(input), {
-    ...context,
-    operation: operation.name,
-    response: { append: () => undefined },
-  });
-  return operation.output.parse(value) as z.output<O['output']>;
-}
 
 type Store = z.output<typeof storeSettingsGet.output> | null;
 

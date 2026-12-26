@@ -7,6 +7,7 @@ import {
 import { db, runInScope, schema } from '@commerce/db';
 import type { DeveloperSettingsReader } from '../developer-settings/settings.js';
 import { DEFAULT_DEVELOPER_SETTINGS } from '../developer-settings/settings.js';
+import { storableCopy } from '../gateway/storable-text.js';
 import type { Principal, ResolvedEnvironment } from '../gateway/ports.js';
 
 /** A request slower than this is logged without bodies whatever the sample rate (§8.20). */
@@ -70,12 +71,12 @@ export function shouldLog(
     : null;
 }
 
-/** Secrets out, at most 32 KB. */
+/** Secrets and characters Postgres cannot store out, at most 32 KB. */
 export function loggedBody(body: unknown): unknown {
   if (body === undefined || body === null) return null;
   const redacted = redactSecrets(body);
   const bytes = Buffer.byteLength(JSON.stringify(redacted));
-  return bytes > MAX_LOGGED_BODY_BYTES ? { truncated: true, bytes } : redacted;
+  return bytes > MAX_LOGGED_BODY_BYTES ? { truncated: true, bytes } : storableCopy(redacted);
 }
 
 /** The path with the values of secret-looking query parameters replaced. */

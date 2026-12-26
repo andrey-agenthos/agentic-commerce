@@ -583,6 +583,8 @@ export interface StockWriter {
     pairs: readonly { from: string; to: string }[],
     context: OperationContext,
   ): Promise<void>;
+  /** BR-F07-50: removes the stock rows of purged variants; DEPENDENCY while units are promised. */
+  purge(variantIds: readonly string[], context: OperationContext): Promise<void>;
 }
 
 export class UnavailableStock implements StockWriter {
@@ -599,6 +601,10 @@ export class UnavailableStock implements StockWriter {
     return Promise.reject(
       new ApiError({ code: 'INVALID', field: 'stock', details: { reason: 'stock_unavailable' } }),
     );
+  }
+  /** Without F10 there are no stock rows to remove. */
+  purge(): Promise<void> {
+    return Promise.resolve();
   }
 }
 

@@ -90,21 +90,26 @@ export const ErrorBodySchema = z.object({
 });
 export type ErrorBody = z.infer<typeof ErrorBodySchema>;
 
-export type ErrorItemInput = {
-  /** A standard code, or a domain code the owning module documents in its spec. */
-  code: string;
+type ErrorItemFields = {
   field?: string;
   params?: Record<string, string>;
   details?: Record<string, unknown>;
-  /** Overrides the message for a domain code; standard codes have one. */
-  message?: string;
   /** Overrides `errors.<CODE>` for a domain code's own message. */
   messageKey?: string;
 };
 
+/** A standard code has a message and a status of its own; `message` overrides the first. */
+export type StandardErrorItem = ErrorItemFields & { code: StandardErrorCode; message?: string };
+
+/** A standard code, or a domain code the owning module documents in its spec, with its message. */
+export type ErrorItemInput =
+  StandardErrorItem | (ErrorItemFields & { code: string; message: string });
+
+type ApiErrorOptions = { headers?: Record<string, string>; cause?: unknown };
+
 /**
  * The one way to fail an operation. Handlers throw it; the gateway renders the envelope.
- * Domain codes (`INSUFFICIENT_STOCK`) must give `status` and `message`.
+ * Domain codes (`INSUFFICIENT_STOCK`) must give `status` and `message`; the types require it.
  */
 export class ApiError extends Error {
   readonly status: number;
@@ -113,8 +118,16 @@ export class ApiError extends Error {
   readonly headers: Readonly<Record<string, string>>;
 
   constructor(
+    items: StandardErrorItem | readonly StandardErrorItem[],
+    options?: ApiErrorOptions & { status?: number },
+  );
+  constructor(
     items: ErrorItemInput | readonly ErrorItemInput[],
-    options: { status?: number; headers?: Record<string, string>; cause?: unknown } = {},
+    options: ApiErrorOptions & { status: number },
+  );
+  constructor(
+    items: ErrorItemInput | readonly ErrorItemInput[],
+    options: ApiErrorOptions & { status?: number } = {},
   ) {
     const list = Array.isArray(items)
       ? (items as readonly ErrorItemInput[])
@@ -194,7 +207,7 @@ function fieldPath(path: readonly PropertyKey[]): string | undefined {
   }, '');
 }
 
-function issueToItem(issue: z.core.$ZodIssue, input: unknown): ErrorItemInput {
+function issueToItem(issue: z.core.$ZodIssue, input: unknown): StandardErrorItem {
   const field = fieldPath(issue.path);
   const base = field === undefined ? {} : { field };
   switch (issue.code) {
