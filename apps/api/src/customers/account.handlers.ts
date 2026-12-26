@@ -18,11 +18,12 @@ import {
 } from '@commerce/contracts';
 import { verifyShopperPassword } from '@commerce/auth';
 import { and, db, eq, schema, sql } from '@commerce/db';
-import { emit, environmentOf, notFound, writeAudit } from '../attributes/support.js';
+import { emit, environmentOf, notFound } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { loadAccountSettings } from './account-settings.js';
 import { addressHandlers } from './address.handlers.js';
 import { customerHandlers } from './customer.handlers.js';
+import { DAY_MS, deleteCustomer } from './deletion.js';
 import { recordTimeline } from './lookup.js';
 import { consumeToken, issueToken } from './one-time-tokens.js';
 import type { CustomerDependencies } from './ports.js';
@@ -36,7 +37,7 @@ import {
   customerById,
   mailBuckets,
 } from './shopper-accounts.js';
-import { presentSession, revokeAllWithEvent, revokeSessions } from './shopper-sessions.js';
+import { presentSession, revokeSessions } from './shopper-sessions.js';
 
 // F14 §9.6 storefront account self-service (slice F14.5). Every operation acts on the shopper of
 // the X-Customer-Token only: ids from the request are checked against that customer, and an
@@ -275,40 +276,14 @@ export function accountHandlers(deps: CustomerDependencies) {
       ) {
         throw customerError('INVALID_TOKEN', 'token');
       }
-      const environment = environmentOf(context);
-      const settings = await loadAccountSettings(environment.id);
+      const settings = await loadAccountSettings(environmentOf(context).id);
       const now = deps.now();
-      const scheduled = new Date(now.getTime() + settings.account_deletion_grace_days * 86_400_000);
-      const actor = asCustomer(context, row.id);
-      const [updated] = await db
-        .update(schema.customer)
-        .set({
-          status: 'deleted',
-          deleted_at: now,
-          erasure_scheduled_for: scheduled,
-          version: sql`${schema.customer.version} + 1`,
-          updated_by_type: 'customer',
-          updated_by_id: row.id,
-        })
-        .where(eq(schema.customer.id, row.id))
-        .returning();
-      if (!updated) throw customerError('INVALID_TOKEN', 'token');
-      await revokeAllWithEvent(actor, row.id, 'deleted');
-      await recordTimeline(environment.id, row.id, 'account_deleted', actor, {
-        data: { erasure_scheduled_for: scheduled.toISOString(), source: 'customer' },
-      });
-      await writeAudit(deps.audit, actor, {
+      const scheduled = new Date(now.getTime() + settings.account_deletion_grace_days * DAY_MS);
+      await deleteCustomer(deps.audit, asCustomer(context, row.id), row, {
         operation: 'customer.deletion_confirm',
-        action: 'delete',
-        resource: { type: 'customer', id: row.id, display: row.email },
-        before: row,
-        after: updated,
-        context: { grace_days: settings.account_deletion_grace_days },
-      });
-      await emit(actor, 'customer.deleted', row.id, {
-        id: cus(row.id),
-        email: row.email,
-        erasure_scheduled_for: scheduled.toISOString(),
+        now,
+        scheduledFor: scheduled,
+        auditContext: { grace_days: settings.account_deletion_grace_days },
       });
       return { deleted: true as const, erasure_scheduled_for: scheduled.toISOString() };
     }) satisfies OperationHandler<typeof customerDeletionConfirm>,

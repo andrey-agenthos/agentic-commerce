@@ -1,5 +1,7 @@
 import { LateBoundMarketingOptIn, type MarketingOptIn } from '../automations/marketing-opt-in.js';
 import { DatabaseReviewCatalog } from '../products/review-links.js';
+import { customerSections } from './privacy/customer-data.js';
+import type { PersonalDataSection } from './privacy/personal-data.js';
 import {
   NoReviewModerationApps,
   NoReviewPurchases,
@@ -248,6 +250,8 @@ export type CustomerDependencies = {
   marketingOptIn: MarketingOptIn;
   /** F20.11: a friend's referral code given at registration. */
   signupReferrals: SignupReferrals;
+  /** F14.10: the personal data of every module, in the order an erasure runs; F14's own last. */
+  personalData: readonly PersonalDataSection[];
   now: () => Date;
 };
 
@@ -259,6 +263,7 @@ export type CustomersModuleOptions = Partial<CustomerDependencies> & {
 export function resolveCustomerDependencies(
   options: Partial<CustomerDependencies> = {},
 ): CustomerDependencies {
+  const reviewCatalog = options.reviewCatalog ?? new DatabaseReviewCatalog();
   return {
     audit: options.audit ?? new DatabaseAuditWriter(),
     references: options.references ?? new DbCustomerReferences(),
@@ -274,11 +279,12 @@ export function resolveCustomerDependencies(
     breach: options.breach ?? new UnavailableBreachChecker(),
     orders: options.orders ?? new NoOrderHistory(),
     groupReferences: options.groupReferences ?? new PriceListGroupReferences(),
-    reviewCatalog: options.reviewCatalog ?? new DatabaseReviewCatalog(),
+    reviewCatalog,
     reviewPurchases: options.reviewPurchases ?? new NoReviewPurchases(),
     reviewModeration: options.reviewModeration ?? new NoReviewModerationApps(),
     marketingOptIn: options.marketingOptIn ?? new LateBoundMarketingOptIn(),
     signupReferrals: options.signupReferrals ?? new LateBoundSignupReferrals(),
+    personalData: [...(options.personalData ?? []), ...customerSections(reviewCatalog)],
     now: options.now ?? (() => new Date()),
   };
 }

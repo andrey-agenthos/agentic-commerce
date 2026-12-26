@@ -1062,7 +1062,7 @@ erDiagram
 - **BR-F22-046** A schedule runs with `run_as_user_id`'s permissions at run time; if the user lost `reports:read` or left the org, the run is `skipped`, the schedule disabled, and its owner (and environment admins) notified via F25 `staff_notification`.
 - **BR-F22-047** Report query guardrails (§8.17): max 5 dimensions, 20 measures, 10 filters, date range ≤ 3 years (plan: Enterprise 5), result rows ≤ 10 000 interactive / 1 000 000 export, timeout 15 s interactive / 10 min export, ≤ 30 concurrent queries per environment.
 - **BR-F22-048** Forwarding to external analytics only occurs in `production` environments unless the connection has `allow_non_production = true` and only for events whose consent passes §8.19; raw IP and user agent are forwarded only to destinations requiring them (Meta, TikTok) when marketing consent is granted, and never persisted by F22.
-- **BR-F22-049** Erasure: on `customer.deleted` with erasure (F14 `gdpr_request` completed), F22 nulls `customer_id`, `customer_key`, `session_id`, UTM fields in facts and `visitor_id/customer_id/session_id/ip_truncated` in `search_query_log` for that person, and `person_key`/`customer_id`/`visitor_id`/`properties` in the event analytics store (§5.2.10); aggregates are kept. Completion within 72 h; confirmation reported back to F14 via `analytics_job(kind=erase_subject)` status.
+- **BR-F22-049** Erasure: when F14 runs an erasure (section `searches`, F14 §8.17), F22 nulls `customer_id`, `customer_key`, `session_id`, UTM fields in facts and `visitor_id/customer_id/session_id/ip_truncated` in `search_query_log` for that person, and `person_key`/`customer_id`/`visitor_id`/`properties` in the event analytics store (§5.2.10); aggregates are kept. Completion within 72 h; confirmation reported back to F14 via `analytics_job(kind=erase_subject)` status.
 - **BR-F22-050** Rollups are deterministic: recomputing a date range from facts yields byte-identical rows (except `computed_at`).
 
 #### 6.2a Behaviour & customer insights
@@ -2823,7 +2823,7 @@ Navigation (F25): **Analytics** (Overview · Reports · Live view · Search anal
 >   - `hit_count` and `last_matched_at` of synonyms and rules;
 >   - the search analytics screen (§12.7), first part built (see part 2a below).
 >
-> - **Erasure (BR-F22-049, AC-F22-44).** The worker consumer `search_privacy` takes `customer.deleted` with `erased` and nulls `customer_id`, `visitor_id`, `session_id` and `ip_truncated` in the customer's rows and in the signed-out rows of the same visitors; a deletion in its grace period changes nothing. The rows stay. The rollup updates its rows in place and never lowers `unique_sessions`, so the days it still recounts keep their aggregates. The confirmation through `analytics_job(kind=erase_subject)` waits for that table (F22.14).
+> - **Erasure (BR-F22-049, AC-F22-44).** The section `searches` of an F14 data request nulls `customer_id`, `visitor_id`, `session_id` and `ip_truncated` in the customer's rows and in the signed-out rows of the same visitors; a deletion in its grace period changes nothing. The rows stay. The rollup updates its rows in place and never lowers `unique_sessions`, so the days it still recounts keep their aggregates. The confirmation through `analytics_job(kind=erase_subject)` waits for that table (F22.14).
 >
 > **F22.10 as built, part 2a (search insights, §12.7).** No migration.
 >

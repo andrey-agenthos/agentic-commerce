@@ -1756,7 +1756,7 @@ Payload example (`variant.back_in_stock`):
 | `bundle.components_changed` | F11 | recompute bundle availability |
 | `order.paid` | F18 | `allocate_on = payment` conversion (§8.5.1) — invoked synchronously by F18; the event is a safety net (idempotent) |
 | `checkout.expired` / `checkout.deleted` | F15 | `release_checkout` (safety net) |
-| `customer.deleted` with `erased` | F14 | delete notify-me requests of customer/email |
+| F14 erasure (section `back_in_stock`, F14 §8.17) | F14 | delete notify-me requests of customer/email |
 | `message.bounced` (hard) / `message.unsubscribed` with topic `back_in_stock` | F19 | cancel pending requests for that recipient |
 
 ---
@@ -2116,7 +2116,7 @@ Differences from the sections above: F10 does not set `is_preorder = false` when
 
 **F10.12 dashboard (as built):** *Catalog › Inventory › Notify-me requests* (a tab of Inventory, F25 §12.2; `/inventory/notify-me`, `inventory:read`) as §12.12 with a channel filter. **Summary** from `stock_notification_request.summary`: SKU, channel, pending requests, oldest request, *View requests* and, with `inventory:write_notifications`, *Notify now* (confirmation with the count; NOT_AVAILABLE is explained). **Requests** from `stock_notification_request.list` (only with `customers:read`; without it a notice says so): email or phone, channel, status, created, notified at, source; status filter, the variant from *View requests*, 50 per page with *Load more*; with `inventory:write_notifications` row selection and *Cancel* (confirmation, refusals counted). *Create request* (support): variant ID, channel, email, consent source (required: phone, email, in store). The summary shows the product's image and name, the variant, SKU, current state and sellable quantity; *Notify now* is offered only while the variant can be bought. Requests show product and variant, a link to the customer and to the message in the F19 log, and filter by status, channel, variant and creation date. *Create request* searches variants and takes email or SMS with an optional language. The warning banner follows `email_delivery`.
 Differences from the sections above: guests' consent proof stays on the request (`consent_text_version`, `request_ip_hash`) because F19 records consent only for customers; with the notification off (or with `push`) requests stay `pending`.
-**Privacy (as built):** the worker consumer `inventory_privacy` hard-deletes the requests of an erased customer, by customer and by email, when F14 emits `customer.deleted` with `erased` (as F19 does for its data); a deletion that is still in its grace period keeps them. For the export, `stock_notification_request.list` by `customer_id` and by `email` is the F10 section; F14.10 puts it in the bundle.
+**Privacy (as built):** the section `back_in_stock` of a data request (F14 §8.16, §8.17) exports the requests of a person, by customer and by email, and hard-deletes them when the person is erased; a deletion that is still in its grace period keeps them.
 
 Parallelization: F10.1 → (F10.2 ∥ F10.3) → (F10.4 ∥ F10.5 ∥ F10.9 ∥ F10.10 ∥ F10.14) → F10.6 → F10.7 → (F10.8 ∥ F10.11 ∥ F10.13 ∥ F10.15) → F10.12.
 

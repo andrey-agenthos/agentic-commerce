@@ -23,7 +23,7 @@ describe('navigation (AC-F25-01)', () => {
     for (const name of ['Customers', 'Customer groups']) {
       expect(nav.getByRole('link', { name })).toBeInTheDocument();
     }
-    for (const name of ['Wishlists', 'GDPR requests', 'Products']) {
+    for (const name of ['Wishlists', 'Products']) {
       expect(nav.queryByRole('link', { name })).toBeNull();
     }
     expect(nav.getByRole('link', { name: 'Settings' })).toBeInTheDocument();
@@ -95,11 +95,11 @@ const ALL_READS = [
 ];
 
 describe('the short sidebar (F25 12.2)', () => {
-  it('lists 29 links for someone who may open everything, each with a page behind it', async () => {
+  it('lists 30 links for someone who may open everything, each with a page behind it', async () => {
     const { router } = renderDashboard('/demo/webshop/production', { permissions: ALL_READS });
     const nav = within(await sidebar());
     const links = nav.getAllByRole('link', { hidden: true });
-    expect(links).toHaveLength(29);
+    expect(links).toHaveLength(30);
     for (const link of links) {
       const path = new URL(link.getAttribute('href') ?? '', 'http://x').pathname;
       const route = router.matchRoutes(path).at(-1)?.routeId;

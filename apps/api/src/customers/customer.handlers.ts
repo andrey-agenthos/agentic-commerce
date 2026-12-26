@@ -32,6 +32,7 @@ import {
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { insertAddress, cleanAddress } from './address-core.js';
+import { cancelErasureOf, DAY_MS, deleteCustomer } from './deletion.js';
 import { refreshMemberships } from './groups.js';
 import {
   actorColumns,
@@ -479,38 +480,14 @@ export function customerHandlers(deps: CustomerDependencies) {
     const current = await findCustomer(environment.id, ref, { lock: true, field: 'id' });
     assertEditable(current);
     const days = eraseAfterDays ?? DEFAULT_ERASE_AFTER_DAYS;
-    const now = new Date();
-    const scheduled = new Date(now.getTime() + days * 86_400_000);
-    const [updated] = await db
-      .update(schema.customer)
-      .set({
-        status: 'deleted',
-        deleted_at: now,
-        erasure_scheduled_for: scheduled,
-        version: sql`${schema.customer.version} + 1`,
-        ...actorColumns(context),
-      })
-      .where(eq(schema.customer.id, current.id))
-      .returning();
-    if (!updated) throw notFound();
-    await revokeAllWithEvent(context, current.id, 'deleted');
-    await recordTimeline(environment.id, current.id, 'account_deleted', context, {
-      data: { erasure_scheduled_for: scheduled.toISOString() },
-    });
-    await writeAudit(deps.audit, context, {
+    const now = deps.now();
+    const { customer } = await deleteCustomer(deps.audit, context, current, {
       operation: 'customer.delete',
-      action: 'delete',
-      resource: { type: 'customer', id: current.id, display: current.email },
-      before: current,
-      after: updated,
-      context: { erase_after_days: days },
+      now,
+      scheduledFor: new Date(now.getTime() + days * DAY_MS),
+      auditContext: { erase_after_days: days },
     });
-    await emit(context, 'customer.deleted', current.id, {
-      id: cus(current.id),
-      email: current.email,
-      erasure_scheduled_for: scheduled.toISOString(),
-    });
-    return updated;
+    return customer;
   }
 
   /** Runs `fn` per id in its own savepoint and collects failures (reject_failed_rows). */
@@ -697,6 +674,7 @@ export function customerHandlers(deps: CustomerDependencies) {
           details: { from: current.status, to: 'active' },
         });
       }
+      await cancelErasureOf(context, current.id);
       let restored: CustomerRow | undefined;
       try {
         [restored] = await db

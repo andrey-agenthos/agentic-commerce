@@ -301,6 +301,8 @@ export const customerAccountSettings = pgTable(
       .notNull()
       .default('/account/delete/confirm'),
     account_deletion_grace_days: smallint('account_deletion_grace_days').notNull().default(14),
+    /** F14.10: how long an export can be downloaded (F09 links live at most 7 days). */
+    gdpr_export_link_ttl_days: smallint('gdpr_export_link_ttl_days').notNull().default(7),
     max_wishlists_per_customer: smallint('max_wishlists_per_customer').notNull().default(20),
     anonymous_wishlist_ttl_days: smallint('anonymous_wishlist_ttl_days').notNull().default(90),
     price_drop_threshold_percent: numeric('price_drop_threshold_percent', {
@@ -338,6 +340,7 @@ export const customerAccountSettings = pgTable(
     check('cas_lockout_threshold', sql`${t.lockout_threshold} BETWEEN 3 AND 50`),
     check('cas_lockout_minutes', sql`${t.lockout_minutes} BETWEEN 1 AND 1440`),
     check('cas_redirect_urls_limit', sql`cardinality(${t.allowed_redirect_urls}) <= 50`),
+    check('cas_gdpr_export_ttl', sql`${t.gdpr_export_link_ttl_days} BETWEEN 1 AND 7`),
     check('cas_deletion_grace_days', sql`${t.account_deletion_grace_days} BETWEEN 0 AND 90`),
   ],
 );

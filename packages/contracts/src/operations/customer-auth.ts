@@ -279,6 +279,7 @@ export const CustomerAccountSettingsSchema = z.object({
   allowed_redirect_urls: z.array(z.string()),
   account_deletion_path: z.string(),
   account_deletion_grace_days: z.number().int(),
+  gdpr_export_link_ttl_days: z.number().int(),
   version: z.number().int(),
   updated_at: z.iso.datetime().nullable(),
 });
@@ -319,6 +320,7 @@ export const customerAccountSettingsUpdate = registry.define({
     allowed_redirect_urls: z.array(z.string().min(1).max(2048)).max(50).optional(),
     account_deletion_path: z.string().min(1).max(200).optional(),
     account_deletion_grace_days: z.number().int().min(0).max(90).optional(),
+    gdpr_export_link_ttl_days: z.number().int().min(1).max(7).optional(),
     expected_version: z.number().int().optional(),
   }),
   output: CustomerAccountSettingsSchema,
@@ -634,6 +636,7 @@ export const customerAccountSettingsUpdated = eventRegistry.define({
     allowed_redirect_urls: [],
     account_deletion_path: '/account/delete/confirm',
     account_deletion_grace_days: 14,
+    gdpr_export_link_ttl_days: 7,
     version: 2,
     updated_at: '2026-12-08T10:00:00.000Z',
   },

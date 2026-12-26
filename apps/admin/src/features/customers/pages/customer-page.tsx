@@ -12,6 +12,7 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { can, dashboardContextQuery } from '../../dashboard';
+import { CustomerPrivacyCard } from '../../data-requests';
 import { StoreCreditPanel, storeCreditMessages } from '../../store-credit';
 import { useFormat, useT } from '../../../shared/i18n';
 import {
@@ -306,6 +307,12 @@ export function CustomerPage() {
             <p>{customer.email}</p>
             <p>{customer.phone ?? t(m.contact.noPhone)}</p>
           </section>
+          <CustomerPrivacyCard
+            client={client}
+            customer={customer}
+            canExport={can(dashboard.permissions, 'customers:export')}
+            canErase={can(dashboard.permissions, 'customers:erase')}
+          />
         </aside>
       </div>
       <Dialog

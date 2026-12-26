@@ -23,6 +23,17 @@ import { AppReviewModeration } from './extensions/review-moderation.js';
 import { AppRiskExtensions } from './extensions/order-risk.js';
 import { OrderFromCheckout } from './orders/from-checkout.js';
 import { OrdersModule } from './orders/orders.module.js';
+import { shipmentData } from './shipping/personal-data.js';
+import { downloadData } from './products/personal-data.js';
+import { orderData } from './orders/personal-data.js';
+import { checkoutData } from './checkout/personal-data.js';
+import { paymentData } from './payments/personal-data.js';
+import { giftCardAndCreditData } from './discounts/personal-data.js';
+import { loyaltyData } from './loyalty/personal-data.js';
+import { messagingData } from './automations/personal-data.js';
+import { stockNotificationData } from './inventory/personal-data.js';
+import { searchData } from './search/personal-data.js';
+import { taxExemptionData } from './taxes/personal-data.js';
 import { OrderHistoryOfF18 } from './orders/history.js';
 import { OrderNumberSequences } from './orders/numbering.js';
 import {
@@ -407,6 +418,21 @@ export class AppModule implements OnApplicationShutdown {
               }),
               CustomersModule.forRoot({
                 orders: new OrderHistoryOfF18(),
+                // F14.10: what an export and an erasure cover. Shipments and downloads find a guest's
+                // orders by the email the orders section removes, so they come first.
+                personalData: [
+                  shipmentData,
+                  downloadData,
+                  orderData,
+                  checkoutData,
+                  paymentData,
+                  giftCardAndCreditData,
+                  loyaltyData,
+                  messagingData,
+                  stockNotificationData,
+                  searchData,
+                  taxExemptionData,
+                ],
                 // F14.13: moderation apps answer `review.moderate` through the extension framework.
                 reviewModeration: new AppReviewModeration(extensionClient),
                 ...customers,

@@ -1,4 +1,3 @@
-import { decodePublicId } from '@commerce/contracts';
 import { db, runInScope, sql } from '@commerce/db';
 import type { ConsumerDefinition } from '@commerce/events';
 
@@ -34,29 +33,6 @@ export const inventoryAvailabilityConsumer: ConsumerDefinition = {
             where variant_id = ${variantId}::uuid
         ) as affected
         on conflict (variant_id, channel_id) do update set requested_at = excluded.requested_at`);
-    });
-  },
-};
-
-/**
- * F10 §5.14 GDPR (F10.12): when F14 has erased a customer, their back-in-stock requests are deleted,
- * the ones made as a guest with the same email included. A deletion still in its grace period
- * carries no `erased` and keeps them.
- */
-export const inventoryPrivacyConsumer: ConsumerDefinition = {
-  key: 'inventory_privacy',
-  types: ['customer.deleted'],
-  async handle(envelope, { scope }) {
-    if (scope.kind !== 'environment') return;
-    const data = (envelope.data ?? {}) as { erased?: unknown; email?: unknown };
-    if (data.erased !== true) return;
-    const raw = envelope.subject.id;
-    const customerId = raw.startsWith('cus_') ? decodePublicId('cus', raw) : raw;
-    const email = typeof data.email === 'string' ? data.email : null;
-    await runInScope(scope, async () => {
-      await db.execute(sql`
-        delete from stock_notification_request
-        where customer_id = ${customerId}::uuid or email = ${email}::citext`);
     });
   },
 };
