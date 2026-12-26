@@ -93,7 +93,7 @@ runInScope(scope, fn)
 
 - **TN-09** **Lookups that establish a scope** cannot themselves run in that scope: finding an environment by hostname, an API key or publishable key by hash. These go through `SECURITY DEFINER` functions in a dedicated `scope_resolution` schema that take one value and return only ids and status. They are the only place `commerce_app` reads across tenants. **Default.**
 
-- **TN-10** Keep slow outside calls (payment providers, email, HTTP lookups such as the breached-password check) out of the scoped transaction, because the transaction holds a pooled connection for its whole life. An operation that needs one runs it before the transaction or between two transactions. Password hashing (about 250 ms) is the accepted exception.
+- **TN-10** Keep slow outside calls (payment providers, email, HTTP lookups such as the breached-password check) out of the scoped transaction, because the transaction holds a pooled connection for its whole life. An operation that needs one runs it before the transaction or between two transactions. Password hashing (about 250 ms) is the accepted exception. A lock that many transactions want (the head of the audit chain) is taken in `beforeCommit`, not in the middle of the work.
 
 ---
 

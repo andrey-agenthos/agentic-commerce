@@ -39,7 +39,12 @@ type State = {
   platformDb: AppDatabase | undefined;
 };
 
-type Context = { tx: Transaction; scope: ActiveScope; afterCommit: Array<() => unknown> };
+type Context = {
+  tx: Transaction;
+  scope: ActiveScope;
+  beforeCommit: Array<() => Promise<unknown>>;
+  afterCommit: Array<() => unknown>;
+};
 
 const storage = new AsyncLocalStorage<Context>();
 let state: State | undefined;
@@ -113,15 +118,57 @@ export async function runInScope<T>(scope: Scope, fn: () => Promise<T>): Promise
   }
   const organizationId = scope.kind === 'platform' ? '' : scope.organizationId;
   const environmentId = scope.kind === 'environment' ? scope.environmentId : '';
-  const afterCommit: Array<() => unknown> = [];
+  const hooks = { beforeCommit: [], afterCommit: [] };
   const result = await appDb.transaction(async (tx) => {
     await tx.execute(
       sql`select set_config('app.organization_id', ${organizationId}, true), set_config('app.environment_id', ${environmentId}, true)`,
     );
-    return storage.run({ tx, scope, afterCommit }, fn);
+    return runWithHooks({ tx, scope, ...hooks }, fn);
   });
-  await runAfterCommit(afterCommit);
+  await runAfterCommit(hooks.afterCommit);
   return result;
+}
+
+/** Runs `fn`, then the `beforeCommit` callbacks it registered, all in the transaction of `context`. */
+function runWithHooks<T>(context: Context, fn: () => Promise<T>): Promise<T> {
+  return storage.run(context, async () => {
+    const result = await fn();
+    // A callback may register another one, so the list is read until it is empty.
+    for (let next = context.beforeCommit.shift(); next; next = context.beforeCommit.shift()) {
+      await next();
+    }
+    return result;
+  });
+}
+
+/**
+ * Runs `fn` at the end of the current transaction, just before it commits; a failure rolls the
+ * transaction back. For writes that take a lock many transactions share, such as the head of an
+ * audit chain: taken last, the lock is held for a moment and cannot close a deadlock cycle with the
+ * row locks of the business writes. Only valid inside `runInScope` or `runCrossEnv`.
+ */
+export function beforeCommit(fn: () => Promise<unknown>): void {
+  const active = storage.getStore();
+  if (!active) {
+    throw new ScopeError('beforeCommit was called outside runInScope or runCrossEnv.');
+  }
+  active.beforeCommit.push(fn);
+}
+
+/**
+ * `db.transaction` inside a scope is a savepoint. When it rolls back, the callbacks registered in it
+ * describe work that no longer exists, so they are dropped with it.
+ */
+async function savepoint<T>(context: Context, run: () => Promise<T>): Promise<T> {
+  const before = context.beforeCommit.length;
+  const after = context.afterCommit.length;
+  try {
+    return await run();
+  } catch (error) {
+    context.beforeCommit.length = Math.min(before, context.beforeCommit.length);
+    context.afterCommit.length = Math.min(after, context.afterCommit.length);
+    throw error;
+  }
 }
 
 /**
@@ -165,11 +212,11 @@ export async function runCrossEnv<T>(reason: CrossEnvReason, fn: () => Promise<T
   if (storage.getStore()) {
     throw new ScopeError('runCrossEnv called inside a scope; start it from top-level job code.');
   }
-  const afterCommit: Array<() => unknown> = [];
+  const hooks = { beforeCommit: [], afterCommit: [] };
   const result = await platformDb.transaction((tx) =>
-    storage.run({ tx, scope: { kind: 'cross_env', reason }, afterCommit }, fn),
+    runWithHooks({ tx, scope: { kind: 'cross_env', reason }, ...hooks }, fn),
   );
-  await runAfterCommit(afterCommit);
+  await runAfterCommit(hooks.afterCommit);
   return result;
 }
 
@@ -213,6 +260,10 @@ export const db = new Proxy<object>(Object.create(null) as object, {
       throw new ScopeError(
         `db.${prop} was used outside runInScope or runCrossEnv. All database access runs in a scoped transaction (06 TN-05).`,
       );
+    }
+    if (prop === 'transaction') {
+      return (...args: Parameters<Transaction['transaction']>) =>
+        savepoint(context, () => context.tx.transaction(...args));
     }
     const value = Reflect.get(context.tx, prop) as unknown;
     return typeof value === 'function'

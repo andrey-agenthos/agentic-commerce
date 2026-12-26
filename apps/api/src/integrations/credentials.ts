@@ -4,7 +4,7 @@ import {
   ApiError,
   integrationError,
   secretCredentialFields,
-  type ErrorItemInput,
+  type StandardErrorItem,
 } from '@commerce/contracts';
 import type { SecretVault } from '@commerce/events';
 import { z } from 'zod';
@@ -32,7 +32,7 @@ export function validateAgainstSchema(
   prefix: string,
   options: { partial?: boolean } = {},
 ): void {
-  const errors: ErrorItemInput[] = [];
+  const errors: StandardErrorItem[] = [];
   const properties = propertiesOf(schema) ?? {};
   for (const key of Object.keys(value)) {
     if (!Object.hasOwn(properties, key)) {

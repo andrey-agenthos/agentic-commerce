@@ -27,6 +27,7 @@ import {
 import type { AppliedMovement } from './ledger.js';
 import type { InventoryDependencies } from './ports.js';
 import { variantIds } from './reservation.handlers.js';
+import { cleanAmount } from './stock.handlers.js';
 import { refId } from './stock-locks.js';
 
 // F10 §9.9 the allocation operations (slice F10.7): public ids in, uuids to the service. Until F18
@@ -345,7 +346,10 @@ export function allocationHandlers(deps: InventoryDependencies) {
             item.order_id === undefined
               ? undefined
               : refId('ord', item.order_id, `items.${String(index)}.order_id`),
-          unitCost: item.unit_cost,
+          unitCost: item.unit_cost && {
+            ...item.unit_cost,
+            amount: cleanAmount(item.unit_cost.amount, `items.${String(index)}.unit_cost.amount`),
+          },
         });
       }
       const movements = await service.restock(context, items);

@@ -1,6 +1,7 @@
 import { ApiError, type Operation } from '@commerce/contracts';
 import type { z } from 'zod';
 import type { OperationContext, OperationHandlers } from '../gateway/handlers.js';
+import { parseInput } from '../gateway/invoke.js';
 
 type Handler = (input: unknown, context: OperationContext) => Promise<unknown>;
 
@@ -34,7 +35,7 @@ export async function serviceCall<O extends Operation>(
     principal: { ...context.principal, permissions },
   } as OperationContext;
   try {
-    return (await handler(operation.input.parse(input), service)) as z.output<O['output']>;
+    return (await handler(parseInput(operation.input, input), service)) as z.output<O['output']>;
   } catch (error) {
     if (error instanceof ApiError) throw options.fail({ code: error.items[0]?.code });
     throw error;

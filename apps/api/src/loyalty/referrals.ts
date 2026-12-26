@@ -44,6 +44,7 @@ import { jobContext } from '../checkout/auto-complete.js';
 import type { SignupReferrals } from '../customers/ports.js';
 import { voucherCodeExists, voucherCodeUnused } from '../discounts/referral-links.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
+import { parseInput } from '../gateway/invoke.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import { recentDeliveryAddresses } from '../orders/referral-links.js';
 import { creditPoints, lle } from './points.js';
@@ -359,7 +360,7 @@ async function service<O extends Operation>(
     operation: operation.name,
     principal: { ...context.principal, permissions },
   } as OperationContext;
-  return (await handler(operation.input.parse(input), call)) as z.output<O['output']>;
+  return (await handler(parseInput(operation.input, input), call)) as z.output<O['output']>;
 }
 
 type Party = 'referrer' | 'referee';

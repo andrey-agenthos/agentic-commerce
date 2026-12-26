@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { decodePublicId, encodePublicId, type Allocation } from '@commerce/contracts';
 import { db, sql } from '@commerce/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DbEnvironmentLocales } from '../src/channels/db-ports.js';
+import { provisionStoreSettings } from '../src/store-settings/provisioning.js';
 import {
   errorOf,
   startCatalogApp,
@@ -131,6 +133,12 @@ const movementsOf = async (orderRef: string, reason: string) =>
 
 beforeAll(async () => {
   app = await startCatalogApp({ slug: 'inventory-allocations' });
+  await app.inEnvironment(() =>
+    provisionStoreSettings(
+      { storeName: 'Olymp', timezone: 'Europe/Sarajevo', regionCode: 'eu-central' },
+      new DbEnvironmentLocales(),
+    ),
+  );
   admin = await app.seedKey([
     'warehouses:read',
     'warehouses:write',
@@ -627,6 +635,44 @@ describe('deduction and restock (§8.7, §8.8)', () => {
     expect(again.allocations[0]?.source).toBe('reallocation');
     expect(await movementsOf(placed.id, 'fulfillment_cancel')).toEqual([
       { on_hand_delta: 2, allocated_delta: 0, reference_type: 'fulfillment' },
+    ]);
+  });
+
+  it('copies the warehouses of a duplicated channel in their order', async () => {
+    const [a, b] = [await warehouse(), await warehouse()];
+    const source = await channelWith([b, a]);
+    const channelId = decodePublicId('chn', source.id);
+    await query(sql`
+      insert into channel_country (environment_id, channel_id, country_code)
+      select environment_id, id, default_country from channel where id = ${channelId}::uuid`);
+    await query(sql`
+      insert into channel_locale (environment_id, channel_id, locale)
+      select environment_id, id, default_locale from channel where id = ${channelId}::uuid`);
+    const copy = ok<{ id: string }>(
+      await post(`/channel/${source.id}/duplicate`, { name: 'Copied warehouses' }),
+    );
+    const rows = await query<{ warehouse_id: string }>(sql`
+      select warehouse_id from channel_warehouse
+      where channel_id = ${decodePublicId('chn', copy.id)}::uuid order by sort`);
+    expect(rows.rows.map((row) => encodePublicId('wh', row.warehouse_id))).toEqual([b.id, a.id]);
+  });
+
+  it('refuses a unit cost that is not an amount', async () => {
+    const refused = await post('/inventory/restock', {
+      items: [
+        {
+          variant_id: await variant(),
+          warehouse_id: (await warehouse()).id,
+          quantity: 1,
+          reason: 'return_restock',
+          reference: { type: 'return', id: encodePublicId('ret', randomUUID()) },
+          unit_cost: { amount: 'ten', currency: 'BAM' },
+        },
+      ],
+    });
+    expect(refused.status).toBe(422);
+    expect(refused.body['errors']).toMatchObject([
+      { code: 'INVALID', field: 'items.0.unit_cost.amount' },
     ]);
   });
 

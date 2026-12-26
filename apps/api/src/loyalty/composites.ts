@@ -26,6 +26,7 @@ import { and, db, eq, inArray, schema, sql } from '@commerce/db';
 import type { z } from 'zod';
 import { environmentOf, invalid } from '../attributes/support.js';
 import type { OperationContext, OperationHandler, OperationHandlers } from '../gateway/handlers.js';
+import { parseInput } from '../gateway/invoke.js';
 import { orderTotalsByChannel } from '../orders/loyalty-links.js';
 
 // F20 §9.7 MCP composites (slice F20.14). Setup and the balance explanation run the loyalty
@@ -68,7 +69,7 @@ export function compositeHandlers(handlers: OperationHandlers) {
       operation: operation.name,
       principal: { ...context.principal, permissions },
     } as OperationContext;
-    return (await handler(operation.input.parse(input), service)) as z.output<O['output']>;
+    return (await handler(parseInput(operation.input, input), service)) as z.output<O['output']>;
   }
 
   // -------------------------------------------------------------------------------------------

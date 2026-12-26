@@ -1,4 +1,4 @@
-import { ApiError, type ErrorItemInput } from './errors.js';
+import { ApiError, type StandardErrorItem } from './errors.js';
 
 /**
  * The predicate DSL (F04 §8.10). One grammar for list `filter` objects, webhook filters, MCP
@@ -100,7 +100,7 @@ function allowedOps(fields: FilterFields, path: string): readonly ComparisonOp[]
  */
 export function parsePredicate(input: unknown, options: ParseOptions = {}): Predicate {
   const prefix = options.fieldPrefix ?? 'filter';
-  const errors: ErrorItemInput[] = [];
+  const errors: StandardErrorItem[] = [];
   let comparisons = 0;
 
   const bytes = new TextEncoder().encode(JSON.stringify(input)).length;

@@ -14,6 +14,7 @@ import {
 import { formatMoney } from '@commerce/messages/runtime';
 import type { z } from 'zod';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
+import { parseInput } from '../gateway/invoke.js';
 import { evaluator, type Evaluation } from './evaluate.handlers.js';
 import { formatDecimal, parseDecimal, roundMinor, sum } from './money.js';
 import type { DiscountDependencies } from './ports.js';
@@ -57,7 +58,7 @@ export function simulateHandlers(deps: DiscountDependencies) {
     shippingPrice: string | null,
   ): Promise<DiscountSimulation> {
     const evaluation = await run(
-      discountEvaluate.input.parse({
+      parseInput(discountEvaluate.input, {
         ...input,
         trace: true,
         hints: true,

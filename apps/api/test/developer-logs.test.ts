@@ -104,6 +104,18 @@ describe('request logs', () => {
     expect((unmasked.body['request_body'] as Json)['email']).toBe('jane@example.com');
   });
 
+  it('logs a body with characters the database cannot store', async () => {
+    const failed = await call(admin, 'PATCH', '/developer-settings', { note: 'a\u0000b\uD800' });
+    expect(failed.status).toBe(422);
+    await flush();
+    const detail = await call(
+      admin,
+      'GET',
+      `/api-request-logs/${String(failed.headers['x-request-id'])}`,
+    );
+    expect(detail.body['request_body']).toEqual({ note: 'a\uFFFDb\uFFFD' });
+  });
+
   it('logs every mutation and samples reads (8.20)', async () => {
     await call(admin, 'PATCH', '/developer-settings', { request_log_sample_rate: 0 });
     const read = await call(admin, 'GET', '/developer-settings');

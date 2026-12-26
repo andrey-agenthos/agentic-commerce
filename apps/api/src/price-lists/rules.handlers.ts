@@ -239,7 +239,11 @@ export function channelPriceRuleHandlers(deps: PriceListDependencies) {
   const update: OperationHandler<typeof channelPriceRuleUpdate> = async (input, context) => {
     const row = await findRule(input.id, true);
     if (input.expected_version !== undefined && input.expected_version !== row.version) {
-      throw new ApiError({ code: 'VERSION_CONFLICT', details: { current_version: row.version } });
+      throw new ApiError({
+        code: 'CONFLICT',
+        field: 'expected_version',
+        details: { current_version: row.version },
+      });
     }
     const sourceId = input.source_channel_id
       ? decodeChannel(input.source_channel_id, 'source_channel_id')
@@ -283,7 +287,11 @@ export function channelPriceRuleHandlers(deps: PriceListDependencies) {
   const activate: OperationHandler<typeof channelPriceRuleActivate> = async (input, context) => {
     let row = await findRule(input.id, true);
     if (row.status !== 'draft') {
-      throw new ApiError({ code: 'INVALID_STATE', field: 'id', details: { status: row.status } });
+      throw new ApiError({
+        code: 'STATE_TRANSITION',
+        field: 'id',
+        details: { from: row.status, to: 'active' },
+      });
     }
     await assertTargetFree(row);
     await assertNoCycle(row.id, row.source_channel_id, row.target_channel_id);
@@ -309,7 +317,11 @@ export function channelPriceRuleHandlers(deps: PriceListDependencies) {
     const row = await findRule(input.id, true);
     if (row.status === 'paused') return presentRule(deps, row);
     if (row.status !== 'active') {
-      throw new ApiError({ code: 'INVALID_STATE', field: 'id', details: { status: row.status } });
+      throw new ApiError({
+        code: 'STATE_TRANSITION',
+        field: 'id',
+        details: { from: row.status, to: 'paused' },
+      });
     }
     return presentRule(deps, await setStatus(context, row, 'paused', 'manual'));
   };
@@ -317,7 +329,11 @@ export function channelPriceRuleHandlers(deps: PriceListDependencies) {
   const resume: OperationHandler<typeof channelPriceRuleResume> = async (input, context) => {
     let row = await findRule(input.id, true);
     if (row.status !== 'paused') {
-      throw new ApiError({ code: 'INVALID_STATE', field: 'id', details: { status: row.status } });
+      throw new ApiError({
+        code: 'STATE_TRANSITION',
+        field: 'id',
+        details: { from: row.status, to: 'active' },
+      });
     }
     const guard = row.paused_reason === 'RATE_GUARD';
     if (guard && input.confirm_rate !== true) {

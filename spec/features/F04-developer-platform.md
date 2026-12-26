@@ -1703,6 +1703,12 @@ Rules: `code` from the lists below; `field` is a JSON path into the operation in
 | `SERVICE_UNAVAILABLE` | 503 | yes | Transient platform unavailability |
 | `INTERNAL` | 500 | yes | Unexpected; always logged with request_id |
 
+An operation never answers `INTERNAL` for something the caller sent:
+
+- **Text the database cannot store** (the null character, half of a surrogate pair) is refused before the input schema, in any field: `INVALID` with `details.reason: "unsupported_characters"`. The request log stores such a body with the characters replaced.
+- **A constraint the handler did not check itself** is mapped by the gateway: foreign key on write `INVALID_REFERENCE`, foreign key on delete `DEPENDENCY` (`details.references[].type`), unique `UNIQUE`, number range `OUT_OF_RANGE`, other refused values `INVALID`; `field` is set when the constraint names one input column.
+- **A deadlock or serialization failure** runs the transaction again, up to 3 attempts. Operations with external effects or money movement are not repeated.
+
 #### 9.3.3 Lists, filters, sorting
 
 Input (every `*.list`):

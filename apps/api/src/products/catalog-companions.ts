@@ -1,5 +1,6 @@
-import { ApiError, encodePublicId } from '@commerce/contracts';
+import { ApiError, categoryError, encodePublicId } from '@commerce/contracts';
 import { additionalCategoriesOf } from '../categories/membership.js';
+import { purgeStock } from '../inventory/purge.js';
 import { tagsOfProduct } from '../brands/tag.handlers.js';
 import type { OperationContext, OperationHandlers } from '../gateway/handlers.js';
 import type { CatalogMemberships, MembershipField, StockWriter } from './ports.js';
@@ -64,7 +65,8 @@ export class OperationCatalogMemberships implements CatalogMemberships {
         product_ids: [product],
       })) as { errors?: { code: string }[] };
       const error = result.errors?.[0];
-      if (error) throw new ApiError({ code: error.code, field: 'value' });
+      if (error?.code === 'TOO_MANY_TAGS') throw categoryError('TOO_MANY_TAGS', 'value');
+      if (error) throw new ApiError({ code: 'NOT_FOUND', field: 'value' });
       return;
     }
     for (const ref of refs) {
@@ -75,7 +77,7 @@ export class OperationCatalogMemberships implements CatalogMemberships {
         )) as { skipped: Skipped[] };
         // BR-F07-46: the primary category and a category already held are left out silently.
         if (result.skipped.some((item) => item.reason === 'TOO_MANY_CATEGORIES')) {
-          throw new ApiError({ code: 'TOO_MANY_CATEGORIES', field: 'value' });
+          throw categoryError('TOO_MANY_CATEGORIES', 'value');
         }
       } else {
         await call(op === 'add' ? 'collection.add_products' : 'collection.remove_products', {
@@ -144,5 +146,9 @@ export class OperationStock implements StockWriter {
         after = page.page_info.has_next_page ? (page.page_info.end_cursor ?? undefined) : undefined;
       } while (after);
     }
+  }
+
+  purge(variantIds: readonly string[], context: OperationContext): Promise<void> {
+    return purgeStock(context, variantIds);
   }
 }

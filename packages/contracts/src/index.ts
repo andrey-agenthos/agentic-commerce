@@ -36,6 +36,7 @@ export {
   type ErrorBody,
   type ErrorItem,
   type ErrorItemInput,
+  type StandardErrorItem,
   type StandardErrorCode,
 } from './errors.js';
 export {

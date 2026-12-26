@@ -381,10 +381,10 @@ export class ImportRunner {
       }
       const max = (settings.max_bytes as Record<string, number | undefined>)[kind];
       if (max !== undefined && fetched.bytes.byteLength > max) {
-        throw new ApiError({
-          code: 'FILE_TOO_LARGE',
-          message: 'The file is larger than the limit for its kind.',
-        });
+        throw new ApiError(
+          { code: 'FILE_TOO_LARGE', message: 'The file is larger than the limit for its kind.' },
+          { status: 422 },
+        );
       }
       const sha = createHash('sha256').update(fetched.bytes).digest('hex');
       if (session.metadata['on_duplicate'] !== 'create') {
@@ -444,10 +444,13 @@ export class ImportRunner {
   private async runExternalVideo(job: Claimed, session: SessionRow): Promise<void> {
     const video = parseExternalVideo(session.source_url ?? '');
     if (!video) {
-      throw new ApiError({
-        code: 'EXTERNAL_VIDEO_UNSUPPORTED',
-        message: 'The link is not a YouTube, Vimeo or Wistia video.',
-      });
+      throw new ApiError(
+        {
+          code: 'EXTERNAL_VIDEO_UNSUPPORTED',
+          message: 'The link is not a YouTube, Vimeo or Wistia video.',
+        },
+        { status: 422 },
+      );
     }
     let oembed: Record<string, unknown> | null = null;
     let status: 'available' | 'unavailable' | 'unknown' = 'unknown';
@@ -673,7 +676,7 @@ export class ImportRunner {
     const filename = entry.path.split('/').pop() ?? entry.path;
     const bytes = extractEntry(archive, entry);
     if (bytes.byteLength === 0) {
-      throw new ApiError({ code: 'EMPTY_FILE', message: 'The entry is empty.' });
+      throw new ApiError({ code: 'EMPTY_FILE', message: 'The entry is empty.' }, { status: 422 });
     }
     const sniffed = await sniffFile(bytes.subarray(0, 4100), filename);
     // A ZIP inside the ZIP is stored as an `other` asset, never expanded (depth 1).
@@ -681,10 +684,10 @@ export class ImportRunner {
     if (kind === null) throw new ApiError({ code: 'UNSUPPORTED_MEDIA_TYPE' });
     const max = (settings.max_bytes as Record<string, number | undefined>)[kind];
     if (max !== undefined && bytes.byteLength > max) {
-      throw new ApiError({
-        code: 'FILE_TOO_LARGE',
-        message: 'The file is larger than the limit for its kind.',
-      });
+      throw new ApiError(
+        { code: 'FILE_TOO_LARGE', message: 'The file is larger than the limit for its kind.' },
+        { status: 422 },
+      );
     }
     const manifestFolder = manifestRow?.['folder'];
     const folder = manifestFolder

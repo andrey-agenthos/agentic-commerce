@@ -104,7 +104,14 @@ export function segmentHandlers(deps: AutomationDependencies, usage: AudienceUsa
            where environment_id = ${environment.id}::uuid and archived_at is null`)
       ).rows;
       if (Number(total?.n ?? 0) >= MAX_AUDIENCES) {
-        throw new ApiError({ code: 'LIMIT_EXCEEDED', details: { limit: MAX_AUDIENCES } });
+        throw new ApiError(
+          {
+            code: 'LIMIT_EXCEEDED',
+            message: `An environment can have at most ${String(MAX_AUDIENCES)} audiences.`,
+            details: { limit: MAX_AUDIENCES },
+          },
+          { status: 422 },
+        );
       }
       await assertNameFree(environment.id, input.name);
       const [row] = await db

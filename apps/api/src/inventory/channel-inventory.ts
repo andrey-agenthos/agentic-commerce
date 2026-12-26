@@ -175,7 +175,11 @@ export class ChannelInventorySettingsProvider implements ChannelSettingsProvider
       .onConflictDoNothing();
   }
 
-  /** Copies the settings and the warehouse assignment (§5.4 `clone`). */
+  /**
+   * Copies the settings and the warehouse assignment (§5.4 `clone`). No `on conflict` for the
+   * second: the unique order of a channel's warehouses is deferrable, and Postgres refuses such a
+   * constraint as an arbiter.
+   */
   async clone(source: ChannelRow, target: ChannelRow): Promise<void> {
     const [row] = await db
       .select()
@@ -193,9 +197,9 @@ export class ChannelInventorySettingsProvider implements ChannelSettingsProvider
     }
     await db.execute(sql`insert into channel_warehouse
         (environment_id, channel_id, warehouse_id, sort, created_by_type)
-      select ${target.environment_id}, ${target.id}, warehouse_id, sort, 'system'
-      from channel_warehouse where channel_id = ${source.id}
-      on conflict do nothing`);
+      select ${target.environment_id}, ${target.id}, cw.warehouse_id, cw.sort, 'system'
+      from channel_warehouse cw where cw.channel_id = ${source.id}
+        and not exists (select 1 from channel_warehouse held where held.channel_id = ${target.id})`);
   }
 
   async reference(channelId: string): Promise<string | null> {

@@ -228,7 +228,8 @@ export function notificationHandlers(
         (before?.version ?? 0) !== input.expected_version
       ) {
         throw new ApiError({
-          code: 'VERSION_CONFLICT',
+          code: 'CONFLICT',
+          field: 'expected_version',
           details: { current_version: before?.version ?? 0 },
         });
       }

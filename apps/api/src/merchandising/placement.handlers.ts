@@ -41,6 +41,7 @@ import {
   writeAudit,
 } from '../attributes/support.js';
 import type { OperationContext, OperationHandler } from '../gateway/handlers.js';
+import { parseInput } from '../gateway/invoke.js';
 import { buildPage, keysetWhere, orderBy, type SortColumns } from '../lists/index.js';
 import type { MerchandisingDependencies } from './ports.js';
 import { normalizeSelectors } from './recommend.js';
@@ -210,7 +211,7 @@ export function placementHandlers(deps: MerchandisingDependencies) {
       }
       return null;
     }
-    const parsed = PlacementExperimentInputSchema.parse(input);
+    const parsed = parseInput(PlacementExperimentInputSchema, input);
     if (current !== null && assignmentShape(current) === assignmentShape(parsed)) {
       return { ...current, ...parsed };
     }

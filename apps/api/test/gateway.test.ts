@@ -161,6 +161,46 @@ const widgetConflict = registry.define({
   output: z.object({}),
   permissions: ['widgets:write'],
 });
+const widgetSwap = registry.define({
+  name: 'widget.swap',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Swap',
+  summary: 'Takes two locks in the order given.',
+  input: z.object({ first: z.number().int(), second: z.number().int() }),
+  output: z.object({ attempts: z.number() }),
+  permissions: ['widgets:write'],
+});
+const widgetSend = registry.define({
+  name: 'widget.send',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Send',
+  summary: 'Like swap, for an operation that reaches outside the database.',
+  input: z.object({ first: z.number().int(), second: z.number().int() }),
+  output: z.object({ attempts: z.number() }),
+  permissions: ['widgets:write'],
+  externalEffects: true,
+});
+const REFUSED = {
+  unique: `insert into gadget (environment_id, slug, n) values (gen_random_uuid(), 'a', 1), (gen_random_uuid(), 'a', 1)`,
+  missing_parent: `insert into gadget_part (gadget_slug) values ('nowhere')`,
+  still_used: `delete from gadget where slug = 'used'`,
+  check: `insert into gadget (environment_id, slug, n) values (gen_random_uuid(), 'c', -1)`,
+  range: `select 99999999999::bigint::int`,
+  null: `insert into gadget (environment_id, slug, n) values (gen_random_uuid(), null, 1)`,
+  broken: `select from where`,
+} as const;
+const widgetRefuse = registry.define({
+  name: 'widget.refuse',
+  surface: 'admin',
+  kind: 'action',
+  title: 'Refuse',
+  summary: 'Runs a statement the database refuses.',
+  input: z.object({ kind: z.enum(Object.keys(REFUSED) as (keyof typeof REFUSED)[]) }),
+  output: z.object({}),
+  permissions: ['widgets:write'],
+});
 const shopView = registry.define({
   name: 'shop.view',
   surface: 'storefront',
@@ -182,6 +222,7 @@ const orgThing = registry.define({
   permissions: ['widgets:read'],
 });
 
+const attempts = new Map<string, number>();
 let database: TestDatabase;
 let app: NestFastifyApplication;
 
@@ -219,6 +260,27 @@ beforeAll(async () => {
   handlers.implement(widgetConflict, () =>
     Promise.reject(new ApiError({ code: 'CONFLICT', details: { current_version: 4 } })),
   );
+  const swap = async (input: { first: number; second: number }) => {
+    const key = [input.first, input.second].sort().join('-');
+    attempts.set(key, (attempts.get(key) ?? 0) + 1);
+    await db.execute(sql`select pg_advisory_xact_lock(${input.first})`);
+    // Both requests hold their first lock before either asks for its second.
+    await db.execute(sql`select pg_sleep(0.2)`);
+    await db.execute(sql`select pg_advisory_xact_lock(${input.second})`);
+    return { attempts: attempts.get(key) ?? 0 };
+  };
+  handlers.implement(widgetSwap, swap);
+  handlers.implement(widgetSend, swap);
+  handlers.implement(widgetRefuse, async (input) => {
+    await db.execute(sql`create temp table gadget (environment_id uuid not null, slug text not null
+      constraint gadget_slug unique, n int check (n > 0)) on commit drop`);
+    await db.execute(sql`create temp table gadget_part (gadget_slug text references gadget (slug))
+      on commit drop`);
+    await db.execute(sql`insert into gadget values (gen_random_uuid(), 'used', 1)`);
+    await db.execute(sql`insert into gadget_part values ('used')`);
+    await db.execute(sql.raw(REFUSED[input.kind]));
+    return {};
+  });
   handlers.implement(shopView, (input) => Promise.resolve({ id: input.id, name: 'Shop item' }));
   handlers.implement(orgThing, (input, context) =>
     Promise.resolve({ id: input.id, organizationId: context.principal.organizationId }),
@@ -415,6 +477,81 @@ describe('error envelope (9.3.1)', () => {
   it('keeps the infrastructure probes outside the envelope', async () => {
     const response = await app.inject({ method: 'GET', url: '/healthz' });
     expect(response.json()).toEqual({ status: 'ok' });
+  });
+});
+
+describe('refusals of the database (9.3.2)', () => {
+  const refuse = (kind: keyof typeof REFUSED) =>
+    call({ method: 'POST', url: '/admin/api/widget/refuse', payload: { kind } });
+
+  it.each([
+    ['unique', 409, 'UNIQUE', 'slug'],
+    ['missing_parent', 422, 'INVALID_REFERENCE', 'gadget_slug'],
+    ['still_used', 409, 'DEPENDENCY', undefined],
+    ['check', 422, 'INVALID', undefined],
+    ['range', 422, 'OUT_OF_RANGE', undefined],
+    ['null', 422, 'REQUIRED', 'slug'],
+  ] as const)('answers %s with %i %s', async (kind, status, code, field) => {
+    const response = await refuse(kind);
+    expect(response.statusCode).toBe(status);
+    const [error] = errorBody(response).errors;
+    expect(error?.code).toBe(code);
+    expect(error?.field).toBe(field);
+    expect(response.body).not.toContain('gen_random_uuid');
+  });
+
+  it('names what still refers to a row', async () => {
+    expect(errorBody(await refuse('still_used')).errors[0]?.details).toEqual({
+      references: [{ type: 'gadget_part' }],
+    });
+  });
+
+  it('keeps a wrong statement a 500', async () => {
+    const response = await refuse('broken');
+    expect(response.statusCode).toBe(500);
+    expect(codes(errorBody(response))).toEqual(['INTERNAL']);
+  });
+
+  it('runs the victim of a deadlock again, so both callers succeed', async () => {
+    const swap = (first: number, second: number) =>
+      call({ method: 'POST', url: '/admin/api/widget/swap', payload: { first, second } });
+    const both = await Promise.all([swap(1, 2), swap(2, 1)]);
+    expect(both.map((response) => response.statusCode)).toEqual([200, 200]);
+    expect(attempts.get('1-2')).toBe(3);
+  });
+
+  it('does not repeat an operation that reaches outside the database', async () => {
+    const send = (first: number, second: number) =>
+      call({ method: 'POST', url: '/admin/api/widget/send', payload: { first, second } });
+    const both = await Promise.all([send(3, 4), send(4, 3)]);
+    expect(both.map((response) => response.statusCode).sort()).toEqual([200, 409]);
+    const refused = both.find((response) => response.statusCode === 409);
+    expect(refused && codes(errorBody(refused))).toEqual(['CONFLICT']);
+    expect(attempts.get('3-4')).toBe(2);
+  });
+});
+
+describe('text the database cannot store', () => {
+  it.each([
+    ['a null character', { name: 'a\u0000b' }, 'name'],
+    ['half a surrogate pair', { name: 'a\ud800' }, 'name'],
+    ['a nested value', { name: 'abc', tags: [{ label: 'x\u0000' }] }, 'tags[0].label'],
+  ])('refuses %s with its field', async (_case, payload, field) => {
+    const response = await call({ method: 'POST', url: '/admin/api/widget', payload });
+    expect(response.statusCode).toBe(422);
+    expect(errorBody(response).errors).toMatchObject([
+      { code: 'INVALID', field, details: { reason: 'unsupported_characters' } },
+    ]);
+  });
+
+  it('refuses it in an address and accepts every other character', async () => {
+    expect((await call({ url: '/admin/api/widget/a%00b' })).statusCode).toBe(422);
+    const emoji = await call({
+      method: 'POST',
+      url: '/admin/api/widget',
+      payload: { name: 'š🎁' },
+    });
+    expect(emoji.statusCode).toBe(201);
   });
 });
 

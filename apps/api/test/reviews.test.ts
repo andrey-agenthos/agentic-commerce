@@ -680,6 +680,14 @@ describe('F14.12 reviews', () => {
     expect(featured.rating).toBe(3);
     expect((await summaryOf(product(5))).rating_average).toBe('3.00');
 
+    // A summary that lost count is counted again from the reviews instead of going below zero.
+    await app.inEnvironment(() =>
+      db.execute(sql`update product_rating_summary set review_count = 0, rating_sum = 0, count_3 = 0,
+        with_text_count = 0 where product_id = ${decodePublicId('prd', product(5).id)}::uuid`),
+    );
+    ok(await patch(`/review/${pending.review.id}`, { rating: 4 }));
+    expect(await summaryOf(product(5))).toMatchObject({ review_count: 1, rating_average: '4.00' });
+
     // The author's edit is moderated again: an unverified review goes back to the queue.
     const edited = ok<Submitted>(
       await sf(

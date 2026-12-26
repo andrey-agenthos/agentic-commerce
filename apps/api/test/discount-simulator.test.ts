@@ -237,6 +237,17 @@ describe('near-miss hints of a cart (AC-F13-09)', () => {
 });
 
 describe('discount.simulate (AC-F13-37)', () => {
+  it('refuses a quantity no cart can hold, with its field', async () => {
+    const refused = await app.call(reader, 'POST', '/discount/simulate', {
+      channel: pl.id,
+      lines: [{ variant_id: variantId, quantity: 1_000_000 }],
+    });
+    expect(refused.status).toBe(422);
+    expect(refused.body['errors']).toMatchObject([
+      { code: 'OUT_OF_RANGE', field: 'lines[0].quantity' },
+    ]);
+  });
+
   it('evaluates drafts and scheduled promotions as live at `at`, labelled in the trace', async () => {
     const friday = new Date(Date.now() + 7 * 86_400_000).toISOString();
     const draft = await orderPromotion(null);

@@ -506,15 +506,11 @@ export function translationsHandlers(deps: TranslationsDependencies) {
         results.push({ index, ok: true });
         continue;
       }
-      await db.execute(sql`savepoint translation_item`);
       try {
-        await run(item);
-        await db.execute(sql`release savepoint translation_item`);
+        await db.transaction(() => run(item));
         results.push({ index, ok: true });
       } catch (error) {
-        const failure = failureOf(error);
-        await db.execute(sql`rollback to savepoint translation_item`);
-        results.push({ index, ok: false, error: failure });
+        results.push({ index, ok: false, error: failureOf(error) });
       }
     }
     return { results };

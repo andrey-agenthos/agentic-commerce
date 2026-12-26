@@ -1,5 +1,6 @@
 export {
   afterCommit,
+  beforeCommit,
   closeDatabase,
   configureDatabase,
   currentScope,
@@ -38,7 +39,7 @@ export {
   type MonthVerdict,
 } from './audit-maintenance.js';
 export { CROSS_ENV_REASONS, type CrossEnvReason } from './cross-env.js';
-export { ScopeError } from './errors.js';
+export { databaseErrorOf, isRetryableConflict, ScopeError, type DatabaseError } from './errors.js';
 export {
   MCP_IDLE_TIMEOUT_MINUTES,
   MCP_MAX_LIFETIME_HOURS,

@@ -14,6 +14,7 @@ import { asc, db, eq, inArray, schema, sql } from '@commerce/db';
 import type { z } from 'zod';
 import { invalid, notFound } from '../attributes/support.js';
 import type { OperationContext, OperationHandlers } from '../gateway/handlers.js';
+import { parseInput } from '../gateway/invoke.js';
 
 // F21 §5.2 `page_type_attribute` (slice F21.2): the attributes of a page type. The attributes
 // themselves are F06's; they are read through `attribute.get` and `attribute_group.list`.
@@ -52,7 +53,7 @@ async function call<O extends Operation>(
 ): Promise<z.output<O['output']>> {
   const handler = handlers.get(operation.name);
   if (!handler) throw new ApiError({ code: 'SERVICE_UNAVAILABLE' });
-  const parsed: unknown = operation.input.parse(input);
+  const parsed: unknown = parseInput(operation.input, input);
   return (await handler(parsed as never, { ...context, operation: operation.name })) as z.output<
     O['output']
   >;

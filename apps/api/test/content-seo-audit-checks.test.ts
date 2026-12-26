@@ -367,6 +367,14 @@ describe('SEO audit of products, menus, files and languages (F21 §8.9.2)', () =
     ]);
   });
 
+  it('refuses a scope with a channel that is not one', async () => {
+    const refused = await app.call(key, 'POST', '/seo-audit/run', { scope: { channels: ['pl'] } });
+    expect(refused.status).toBe(422);
+    expect(refused.body['errors']).toMatchObject([
+      { code: 'INVALID_REFERENCE', field: 'scope.channels[0]' },
+    ]);
+  });
+
   it('checks a part of the store and leaves the other issues as they are', async () => {
     const before = await audit();
     const run = await post('/seo-audit/run', {

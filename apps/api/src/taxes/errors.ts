@@ -1,4 +1,4 @@
-import { ApiError } from '@commerce/contracts';
+import { ApiError, type StandardErrorCode } from '@commerce/contracts';
 
 const MESSAGES = {
   TAX_CLASS_IS_DEFAULT: [
@@ -48,7 +48,11 @@ export function taxError(
   );
 }
 
-export function invalid(field: string, reason: string, code = 'INVALID'): ApiError {
+export function invalid(
+  field: string,
+  reason: string,
+  code: StandardErrorCode = 'INVALID',
+): ApiError {
   return new ApiError({ code, field, details: { reason } });
 }
 

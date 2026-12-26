@@ -4,6 +4,7 @@ import {
   decodePublicId,
   type Asset,
   type assetUpdate,
+  type StandardErrorCode,
 } from '@commerce/contracts';
 import { db, eq, inArray, schema, sql, type Transaction } from '@commerce/db';
 import { emitEvent } from '@commerce/events';
@@ -28,7 +29,11 @@ export type AssetPatch = Omit<z.output<typeof assetUpdate.input>, 'id' | 'expect
 type Row = AssetRow;
 export type MediaTransaction = Transaction;
 
-export function invalid(field: string, reason: string, code = 'INVALID'): ApiError {
+export function invalid(
+  field: string,
+  reason: string,
+  code: StandardErrorCode = 'INVALID',
+): ApiError {
   return new ApiError({ code, field, details: { reason } });
 }
 

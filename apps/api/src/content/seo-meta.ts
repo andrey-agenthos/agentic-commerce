@@ -16,6 +16,7 @@ import { plaintextOf } from '@commerce/rich-text';
 import type { z } from 'zod';
 import { environmentOf } from '../attributes/support.js';
 import type { OperationContext, OperationHandlers } from '../gateway/handlers.js';
+import { parseInput } from '../gateway/invoke.js';
 import type { LayoutStorefrontReads, StorefrontReadScope } from '../layouts/storefront-reads.js';
 import { resolveStorefrontChannel } from '../storefront/channel.js';
 import { channelUrls, type ChannelUrls, type EntityKind } from './entity-urls.js';
@@ -134,7 +135,7 @@ async function invoke<O extends Operation>(
   const handler = handlers.get(operation.name);
   if (!handler) throw new ApiError({ code: 'INTERNAL' });
   try {
-    const value = await handler(operation.input.parse(input), {
+    const value = await handler(parseInput(operation.input, input), {
       ...context,
       operation: operation.name,
       response: { append: () => undefined },

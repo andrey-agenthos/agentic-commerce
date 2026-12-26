@@ -411,9 +411,16 @@ export function digitalHandlers(deps: ProductDependencies, signAsset: () => Sign
       sortable: ['created_at'],
       defaultSort: [{ field: 'created_at', direction: 'desc' }],
     });
-    const order = input.order_id ? (decodePublicId('ord', input.order_id) ?? '') : null;
-    const line = input.order_line_id ? (decodePublicId('orl', input.order_line_id) ?? '') : null;
-    const customer = input.customer_id ? (decodePublicId('cus', input.customer_id) ?? '') : null;
+    const idOf = (prefix: string, field: 'order_id' | 'order_line_id' | 'customer_id') => {
+      const value = input[field];
+      if (!value) return null;
+      const id = decodePublicId(prefix, value);
+      if (id === undefined) throw new ApiError({ code: 'INVALID_REFERENCE', field });
+      return id;
+    };
+    const order = idOf('ord', 'order_id');
+    const line = idOf('orl', 'order_line_id');
+    const customer = idOf('cus', 'customer_id');
     const cursorQuery = {
       op: 'digital_download_link.list',
       filter: { order, line, customer, status: input.status ?? null },

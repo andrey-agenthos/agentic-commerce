@@ -167,6 +167,12 @@ describe('digital content (F07.11)', () => {
       await app.call(admin, 'GET', `/digital-download-link?order_id=${order.id}`),
     );
     expect(listed.items).toHaveLength(1);
+    const wrong = await app.call(
+      admin,
+      'GET',
+      `/digital-download-link?order_id=prd_2KqX7mQ2nWc9RtYb1KzLpE`,
+    );
+    expect(errorOf(wrong)).toMatchObject({ code: 'INVALID_REFERENCE', field: 'order_id' });
     expect(listed.items[0]).toMatchObject({ status: 'active', max_downloads: 2 });
     const created = await app.eventsOf('digital_download.link_created');
     expect(created.length).toBeGreaterThanOrEqual(1);
